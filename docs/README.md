@@ -30,6 +30,7 @@
 - [3 分钟 Demo 脚本](demo-3min.md) — 固定用例、时间轴、旁白、点击路径与应急
 - [3 分钟演示视频](demo/agenthub-demo-3min.mp4) — 2:03，中文旁白；封面 [poster.jpg](demo/poster.jpg)
 - [架构拆解图](diagrams/agenthub-architecture.html) — 可编辑 HTML；[PNG](diagrams/agenthub-architecture.png) 2880×2200（2x）
+- [Legacy Inventory](design/legacy-inventory.md) — 已退役/未接线代码清单；删除或复用前先读
 
 ## 参考资料
 

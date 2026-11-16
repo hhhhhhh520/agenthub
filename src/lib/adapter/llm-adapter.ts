@@ -11,6 +11,11 @@ export function detectUseAnthropic(baseUrl?: string, model?: string): boolean {
   return !/^(gpt-|o1-|o3-)/.test(model || '')
 }
 
+/**
+ * @deprecated 原型期直连 SDK 适配器；createAdapter 已只返回 CLI 适配器。
+ * `detectUseAnthropic` 仍被 llm-connection.ts 生产使用，删文件前先拆 helper。
+ * 见 docs/design/legacy-inventory.md。
+ */
 export class LLMAdapter implements AgentAdapter {
   private config: AdapterConfig = { platform: 'claude-code' }
   private abortController = new AbortController()

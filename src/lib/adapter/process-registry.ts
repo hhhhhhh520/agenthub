@@ -40,7 +40,8 @@ interface ProcessEntry {
   cleanedUp: boolean
   format: 'claude' | 'ndjson'  // stdout 协议格式
   stderrBuffer: string         // 累积 stderr 输出，用于错误诊断
-  promptAsArg: boolean         // prompt 已作为 CLI 位置参数，不要写 stdin
+  /** @deprecated 生产从未设为 true；仅测试覆盖 no-stdin 分支。删除需同步配置指纹。 */
+  promptAsArg: boolean
   ownerSessionId: string | null // chat session 归属（delete/stop 按此取消进程）
   cancelled: boolean            // 已被会话取消：禁止重试/重建，只允许终止
   // P2-08: 父进程已退出但 taskkill /T 未确认进程树退出。entry 必须保留到后续

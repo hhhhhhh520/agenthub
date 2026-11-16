@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1689%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1687%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -96,7 +96,7 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2026-11-04): **161 test files, 1,689 passed / 3 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
+Baseline (2026-11-16): **162 test files, 1,687 passed / 3 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
 
 ## Status and roadmap
 

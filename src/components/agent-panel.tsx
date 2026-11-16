@@ -7,7 +7,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
-import { getAgentStyle, STATUS_COLORS } from '@/lib/agent-colors'
+import { getAgentStyle } from '@/lib/agent-colors'
 import { createTaskPoller } from '@/lib/task-poller'
 import { assertOkResponse } from '@/lib/http-error'
 import { CreateAgentDialog } from '@/components/create-agent-dialog'
@@ -35,7 +35,6 @@ interface Agent {
   model?: string
   baseUrl?: string
   apiKey?: string
-  status?: string
   accentColor: string
   capabilities: string
   parsedCapabilities: string[]
@@ -222,9 +221,6 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                         >
                           私聊
                         </button>
-                      )}
-                      {agent.status && (
-                        <span className={`w-2 h-2 rounded-full ${STATUS_COLORS[agent.status] || 'bg-gray-400'}`} />
                       )}
                     </div>
                     <div className="text-xs text-gray-500 mt-1 ml-9">{agent.expertise}</div>

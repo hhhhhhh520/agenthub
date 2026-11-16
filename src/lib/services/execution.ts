@@ -69,13 +69,28 @@ export function auditBatchChanges(
   return { status: 'pass', changedFiles: changed.files, batchDeclared, batchUndeclared }
 }
 
+function realPathOrResolved(p: string): string {
+  try { return fs.realpathSync(p) } catch { return path.resolve(p) }
+}
+
+function isSameOrInside(candidate: string, base: string): boolean {
+  const normalizeCase = (p: string) => process.platform === 'win32' ? p.toLowerCase() : p
+  const c = normalizeCase(candidate)
+  const b = normalizeCase(base)
+  const prefix = b.endsWith(path.sep) ? b : b + path.sep
+  return c === b || c.startsWith(prefix)
+}
+
 /**
- * 清理越界文件:删除不属于任何批次的文件,保留其他批次声明的文件。
- * 会原地清空 undeclared 数组(避免监控审查再次触发纠偏)。
+ * 退役中的隔离工作区清理原语。
  *
- * ⚠️ 仅限 AgentHub 管理的隔离工作区使用；共享 projectDir 严禁调用（会误删
- * 用户/其他会话的真实文件）。当前生产执行路径已改为“只告警、不删除”，
- * 本函数仅保留给未来的隔离工作区实现与既有单测。
+ * @deprecated 生产执行路径已改为“只告警、不删除”。本函数仅供 U14 隔离工作区
+ * 复用；保留是因为 8 个旧测试编码了“保护其他批次文件/清空 undeclared”的不变量，
+ * 删除前应先把这些不变量迁进 U14 设计。见 docs/design/legacy-inventory.md。
+ *
+ * 安全护栏：projectRoot 必须与 sharedProjectDir 完全分离（不能相等、不能互为祖先/
+ * 子目录），且 projectRoot 自身不能是 symlink/junction。共享 projectDir 内调用会
+ * 直接抛错，避免误删用户/其他会话文件。
  *
  * @returns cleanedCount: 已清理文件数, protectedCount: 受保护文件数
  */
@@ -83,7 +98,21 @@ export function cleanupUndeclared(
   undeclared: string[],
   otherDeclaredFiles: string[],
   projectRoot: string,
+  sharedProjectDir: string,
 ): { cleanedCount: number; protectedCount: number } {
+  const isolatedRoot = realPathOrResolved(projectRoot)
+  const sharedRoot = realPathOrResolved(sharedProjectDir)
+  try {
+    if (fs.lstatSync(path.resolve(projectRoot)).isSymbolicLink()) {
+      throw new Error('cleanupUndeclared 拒绝 symlink/junction 作为清理根')
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+  }
+  if (isSameOrInside(isolatedRoot, sharedRoot) || isSameOrInside(sharedRoot, isolatedRoot)) {
+    throw new Error('cleanupUndeclared 拒绝在共享项目目录内清理；请传入独立工作区根')
+  }
+
   const otherDeclared = new Set(otherDeclaredFiles.map(normalizePath))
   let cleanedCount = 0
   let protectedCount = 0

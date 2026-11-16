@@ -1,3 +1,9 @@
+/**
+ * @deprecated 旧隔离工作区实现（2026-05-21 引入，2026-05-28 移除调用）。
+ * 它假设 process.cwd() 是唯一项目根，并用整库复制 + mtime 审计；与当前
+ * Session.projectDir 模型不兼容，不要作为 U14 的基座。生产无调用；仅
+ * tests/workspace.test.ts 覆盖 diffFileLists。见 docs/design/legacy-inventory.md。
+ */
 import { mkdirSync, cpSync, readdirSync, statSync, existsSync, writeFileSync, readFileSync, rmSync } from 'fs'
 import { join, relative } from 'path'
 

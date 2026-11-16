@@ -35,8 +35,8 @@ const server = new McpServer({
 // 工具 1: 读取项目目录中的文件
 server.tool(
   'read_artifact',
-  '读取项目中的文件内容。路径相对于项目根目录，各Agent子目录：frontend/(前端)、backend/(后端)、test/(测试)、architect/(架构)、product/(产品)。示例：frontend/src/App.tsx、backend/api.ts',
-  { path: z.string().describe('相对于项目根目录的文件路径，如 frontend/src/App.tsx') },
+  '读取项目中的文件内容。路径相对于项目根目录。不要读取 .env、密钥或数据库文件。示例：src/App.tsx、README.md',
+  { path: z.string().describe('相对于项目根目录的文件路径，如 src/App.tsx') },
   async ({ path: filePath }) => {
     const fullPath = resolve(WORK_DIR, filePath)
     if (!isPathSafe(fullPath)) {
@@ -54,8 +54,8 @@ server.tool(
 // 工具 2: 列出目录中的文件
 server.tool(
   'list_files',
-  '列出项目目录中的文件。可指定子目录如 frontend/、backend/ 查看特定Agent的产出',
-  { dir: z.string().optional().describe('相对于项目根目录的目录路径，如 frontend/、backend/，默认列出根目录') },
+  '列出项目目录中的文件。可指定子目录，如 src/、docs/；默认列出根目录',
+  { dir: z.string().optional().describe('相对于项目根目录的目录路径，如 src/、docs/，默认列出根目录') },
   async ({ dir }) => {
     return { content: [{ type: 'text', text: listProjectFiles(dir, WORK_DIR) }] }
   }

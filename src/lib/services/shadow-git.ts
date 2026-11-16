@@ -241,8 +241,8 @@ export function getChangedFilesDetailed(
 }
 
 /**
- * 兼容入口：失败时抛 ShadowGitUnavailableError，不再返回空数组。
- * 新代码/审计路径请直接用 getChangedFilesDetailed。
+ * @deprecated 生产审计已改用 getChangedFilesDetailed；保留给旧测试/兼容层。
+ * 见 docs/design/legacy-inventory.md。
  */
 export function getChangedFiles(
   projectRoot: string,

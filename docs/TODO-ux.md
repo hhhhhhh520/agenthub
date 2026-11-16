@@ -526,9 +526,9 @@ warning / audit / schema / correction 和用户任务、Agent 交付物是同样
 
 **验证**
 
-- `npm test`：**161 files / 1689 passed / 3 skipped**
+- `npm test`：**162 files / 1687 passed / 3 skipped**
 - `npm run build`：通过（既有 Turbopack NFT warning，数量随构建波动）
-- 改动文件 ESLint：**0 error / 16 warning**
+- 改动文件 ESLint：**0 error / 5 warning**
 - 未改 Prisma schema；未改任何 `Message.rawContent`
 - 本机 Agent 配置切换为本地 CLI：opencode 用 `opencode-go/mimo-v2.6-flash`，claude-code 用本机 `~/.claude`；原 tokenrhythm 凭据余额不足，未保留备份，恢复时从 CC-Switch/原 provider 重新取
 
