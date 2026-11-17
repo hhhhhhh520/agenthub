@@ -46,7 +46,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **新手引导** — Setup Wizard 完成后的 3 步 checklist、空工作区示例需求、对齐三拍说明和首次产物提示。
 - **可停止、可恢复** — 同会话串行执行；stop/delete 会取消执行并等待进程真实退出；失败/阻塞任务可编辑后重做并级联下游。
 - **流式与回放** — SSE 推送输出；过程事件落库，断线/刷新后按 seq 补发。
-- **内联产物** — 代码块、Web 预览、文件卡片、Diff（Accept/Reject）、Monaco 编辑器。
+- **内联产物** — 代码块、Web 预览、文件卡片、Monaco Diff 预览；Accept/Reject 尚未接入真实执行链路（留给 U14）。
 
 ## 快速开始
 
@@ -105,6 +105,9 @@ npm run test:e2e  # Playwright UI E2E
 
 ## 文档
 
+- [从这里开始](docs/START-HERE.md) — 调用链、必读文件、改哪里
+- [术语表](docs/GLOSSARY.md) — 状态、事件、流程词汇
+- [功能真相](docs/FEATURE-TRUTH.md) — 功能证据与已知缺口
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3 分钟演示视频](docs/demo/agenthub-demo-3min.mp4)（2:03，中文旁白）
 - [3 分钟 Demo 脚本](docs/demo-3min.md)

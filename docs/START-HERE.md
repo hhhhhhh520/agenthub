@@ -1,0 +1,191 @@
+# 从这里开始
+
+> 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
+>
+> 当前基线（2026-11-17）：162 个测试文件 / 1687 passed / 3 skipped，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 真实 Diff Accept）尚未实现。
+>
+> 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
+
+---
+
+## 1. 5 分钟产品模型
+
+AgentHub 是一个**本地优先的 IM 风格多 Agent 工作区**：用户在聊天里描述任务，Orchestrator 决定“自己回答 / 委派 / 讨论 / 对齐 / 执行 / 验证 / 结束”，架构师把需求拆成带依赖的任务，执行层按 DAG 分批调用 Claude Code 或 OpenCode CLI，在**用户指定的 `Session.projectDir`** 里真实读写文件，最后用影子 git 做批次级文件边界审计。
+
+当前没有隔离工作区：所有 Agent 直接写共享 `projectDir`。因此也没有任务级回滚和真正可用的 Diff Accept；这些是 U14，不是现状。
+
+### 一条消息的完整路径
+
+```text
+浏览器 /chat
+  └─ ChatArea → useChat → POST /api/sessions/[id]/chat（SSE）
+      ├─ acquireSessionLock（同会话串行；等待超时 429）
+      ├─ /permission auto|default → 直接改 Session.permissionMode，返回短流，不进入 Agent
+      ├─ 写 user Message；createEventLogger（过程事件落库 + seq）
+      └─ 分支
+          ├─ regenerate      → executeSingleAgent
+          ├─ @所有人        → runMultiAgentDiscussion
+          ├─ @某人 / 私聊    → handleDirectAgentChat → executeSingleAgent → reviewResult
+          └─ 群聊默认        → isCreateAgentIntent ? handleCreateAgent : handleOrchestratorDecision
+                ├─ getOrchestratorDecision（LLM 返回 JSON action）
+                ├─ 规范化纠正 + 确定性闸门 + done 守卫
+                ├─ appendDecisionTrace（先落库，再派发 handler）
+                └─ switch(action)
+                     ├─ self / delegate / discuss / verify
+                     ├─ align_confirm   → handlePMConfirm
+                     ├─ align_decompose → handleArchitectPlan（Task + verify 同事务）
+                     ├─ align_qa        → handleAgentQA
+                     ├─ execute         → transitionToExecution
+                     │     ├─ 0 任务      → handleArchitectPlan
+                     │     ├─ 已有任务    → ensureExecutableState
+                     │     └─ handleExecution
+                     └─ done            → transitionPhase('done')
+```
+
+> `regenerate` 会覆盖原 `Message.rawContent`（`chat/route.ts:232`）；这是唯一允许改写 rawContent 的用户路径。系统提示/历史文案变更仍只做展示层改写，不改 rawContent。
+
+### 执行层
+
+```text
+handleExecution
+  ├─ 读取全部 Task；按 dependencies 找 readyTasks（依赖全部 completed）
+  ├─ 批次开始：shadow-git 快照（失败则整批 failed，绝不当成“没改动”）
+  ├─ pending → in_progress 条件写（互斥闸门）
+  ├─ executeTaskBatch
+  │    ├─ createAdapter → adapter.connect（只准备配置/注入，不 spawn）
+  │    ├─ adapter.send → processRegistry.send →（复用 live entry | spawnProcess）→ child_process.spawn
+  │    │     └─ Claude 适配器在 send 前额外调 getOrCreate；OpenCode 直接 send
+  │    └─ Agent 在 Session.projectDir 读写
+  ├─ 批次结束：auditBatchChanges
+  │    ├─ unavailable → 整批 failed（trace: audit_unavailable）
+  │    ├─ violation   → 未声明敏感路径，整批 failed
+  │    ├─ pass        → 普通越界只告警，共享目录不自动删文件
+  │    └─ 特例        → 声明全空时跳过声明边界/敏感判定，但仍要求影子 git 可读（结果仍是 pass）
+  ├─ Task completed + result；schema 软校验；结构化监控 / LLM 审查；必要时纠偏
+  └─ 全部 completed/blocked → phase done；否则诚实收尾并提示 redo/续跑
+```
+
+### 事件与持久化
+
+- 流式 `text` / `error` 帧本身不落库；最终 `result`、系统失败/告警/纠偏消息会写入 `Message.rawContent`，`done` 帧只表示结束。刷新后从 messages 重新加载。
+- `thinking` / `tool_use` / `tool_result` / `permission_request` / `permission_cancel` → `AgentProcessEvent`，单 Node 进程内每 session `seq` 单调（跨实例不保证），刷新后按 seq 补发；每 session 最多 500 条，thinking 单条截断 4KB。
+- `task_status` / `phase_transition` / `awaiting_user_input` / `session` / `status` 是控制帧；`task_status` 不进聊天文本，任务面板靠轮询 `/api/sessions/[id]` 和 `/tasks` 同步。
+
+---
+
+## 2. 必读 12 个文件（按顺序）
+
+| # | 文件 | 为什么读 | 关键出口 |
+|---|---|---|---|
+| 1 | [`prisma/schema.prisma`](../prisma/schema.prisma) | 先认清 Session / Agent / SessionMember / Task / Message / AgentProcessEvent | `phase`、`phaseStep`、`projectDir`、`Task.status`、`trace`、`result` |
+| 2 | [`src/app/api/sessions/[id]/chat/route.ts`](../src/app/api/sessions/[id]/chat/route.ts) | HTTP/SSE 入口；锁、消息落库、分支路由都在这里 | `handleOrchestratorDecision` / `handleDirectAgentChat` / `handleMentionAllDiscussion` |
+| 3 | [`src/lib/services/chat-router.ts`](../src/lib/services/chat-router.ts) | LLM 决策 → 纠正/守卫 → trace → action handler | `handleOrchestratorDecision` |
+| 4 | [`src/lib/orchestrator/state-machine.ts`](../src/lib/orchestrator/state-machine.ts) | `phase` 与 `State` 的映射、合法转移、CAS 写入 | `stateFromSession` / `applyTransition` / `transitionPhase` |
+| 5 | [`src/lib/orchestrator/index.ts`](../src/lib/orchestrator/index.ts) | 决策 prompt、批量/单 Agent 执行、CLI 调用与超时 | `getOrchestratorDecision` / `executeTaskBatch` / `executeSingleAgent` |
+| 6 | [`src/lib/services/alignment.ts`](../src/lib/services/alignment.ts) | PM 确认、架构师拆解、Q&A、计划批准、进入执行 | `handlePMConfirm` / `handleArchitectPlan` / `handleAgentQA` / `transitionToExecution` |
+| 7 | [`src/lib/services/execution.ts`](../src/lib/services/execution.ts) | DAG 批次、审计、schema、监控、纠偏、收尾 | `handleExecution` / `auditBatchChanges` |
+| 8 | [`src/lib/services/review.ts`](../src/lib/services/review.ts) | 单 Agent 质量审查、自动重试、讨论 | `reviewResult` / `delegateToAgent` / `runMultiAgentDiscussion` |
+| 9 | [`src/lib/adapter/index.ts`](../src/lib/adapter/index.ts) | 平台到适配器的唯一分叉 | `createAdapter` |
+| 10 | [`src/lib/adapter/process-registry.ts`](../src/lib/adapter/process-registry.ts) | CLI 进程生命周期、effectiveKey、权限自动 allow、真实退出确认 | `send` / `getOrCreate` / `cancelByOwnerSession` / `gracefulKillEntry`；`spawnProcess` 是私有方法 |
+| 11 | [`src/lib/services/shadow-git.ts`](../src/lib/services/shadow-git.ts) | 批次文件证据；在 `projectDir` 下创建 `.agenthub/shadow-git/` 元数据，但不在项目根 `git init`，并用 `.agenthub/.gitignore` 自排除 | `getGitSnapshotDetailed` / `getChangedFilesDetailed` |
+| 12 | [`src/lib/services/event-log.ts`](../src/lib/services/event-log.ts) | 过程事件落库、seq、500 条封顶、重放 | `createEventLogger` / `flush` |
+
+### UI / 交互再看 4 个
+
+| 文件 | 作用 |
+|---|---|
+| [`src/components/chat-area.tsx`](../src/components/chat-area.tsx) | 消息渲染、流式区、权限横幅、系统事件入口、CodeDiff |
+| [`src/lib/hooks/use-chat.ts`](../src/lib/hooks/use-chat.ts) | SSE 分发、seq 门、会话切换复位 |
+| [`src/components/agent-panel.tsx`](../src/components/agent-panel.tsx) | Agent 面板 + 任务看板 |
+| [`src/components/task-card.tsx`](../src/components/task-card.tsx) | 任务状态/批次/trace/redo 入口 |
+
+> 不要先读：`PROGRESS.md` 全文、20+ handoff、`experiments/p5`、`docs/archive`。它们是历史或实验记录，不是当前主链路。
+
+---
+
+## 3. 改哪里
+
+| 想改 | 先去 | 配套测试 / 注意 |
+|---|---|---|
+| 聊天消息、Markdown、代码块、流式展示 | `src/components/chat-area.tsx`、`markdown-message.tsx`、`src/lib/message-parser.ts` | `markdown-message.test.ts`、`message-parser.test.ts`、`ui-regression-guards.test.ts` |
+| SSE 事件、断线重放、游标 | `src/lib/hooks/use-chat.ts`、`src/lib/events-replay.ts`、`src/app/api/sessions/[id]/events/route.ts` | `events-replay.test.ts`、`event-log-*.test.ts` |
+| 会话列表 / Header / 权限横幅 | `session-sidebar.tsx`、`session-header.tsx`、`src/lib/session-list.ts` | `session-list.test.ts`、`session-header.test.ts` |
+| Orchestrator 决策、提示词 | `src/lib/orchestrator/index.ts`、`prompts.ts`、`chat-router.ts` | `chat-router.test.ts`、`orchestrator-*.test.ts` |
+| 对齐流程 / 计划批准 | `src/lib/services/alignment.ts`、`state-machine.ts` | `alignment.test.ts`、`state-machine.test.ts`、`transition-*.test.ts` |
+| 任务执行 / 批次 / 纠偏 | `src/lib/services/execution.ts`（ready-wave 循环真正驱动批次）、`orchestrator/timeout.ts`；`orchestrator/scheduler.ts` 只负责拓扑排序/文件重叠，不驱动生产批次 | `execution-*.test.ts`、`scheduler.test.ts`、`timeout.test.ts` |
+| 文件审计 / 敏感路径 | `src/lib/services/shadow-git.ts`、`sensitive-paths.ts` | `shadow-git*.test.ts`、`execution-audit.test.ts`、`sensitive-paths.test.ts` |
+| outputSchema / 结构化监控 / preflight | `schema-validator.ts`、`structured-monitor.ts`、`preflight-verify.ts` | `schema-validator.test.ts`、`structured-monitor*.test.ts`、`preflight-*.test.ts` |
+| CLI 适配器 / 进程生命周期 / 权限 | `src/lib/adapter/*` | `adapter.test.ts`、`claude-code-adapter*.test.ts`、`opencode-adapter*.test.ts`、`process-registry-*.test.ts` |
+| MCP 工具 | `src/lib/mcp-config.ts`、`src/mcp-server/` | `mcp-*.test.ts` |
+| 决策分析 / 流程挖掘 | `src/lib/orchestrator/decision-trace.ts`、`process-mining.ts`、`src/app/(dashboard)/analytics/` | `decision-trace.test.ts`、`process-mining.test.ts`、`api-analytics-process.test.ts` |
+| 数据库 / 新字段 | `prisma/schema.prisma`、`src/lib/db.ts` | 先读 `AGENTS.md` 的 Prisma 规则；系统提示/历史文案不改 `Message.rawContent`（regenerate 是唯一覆盖路径） |
+
+> 架构守卫：`phase` 字面量只允许在 `state-machine.ts` 的写库处出现；绕过 `transitionPhase` 会被 `tests/architecture-phase-guard.test.ts` 拦截。
+>
+> 任务状态写入必须带 `status` 前置条件（`updateMany where {id, status}`）；新增写点要补 where 形状测试。详见 [CLAUDE.md](../CLAUDE.md) 与 [design/phase2-3.2-write-points.md](design/phase2-3.2-write-points.md)。
+
+---
+
+## 4. 当前能力边界
+
+| 能力 | 状态 | 证据 / 说明 |
+|---|---|---|
+| 多 Agent 编排、对齐、DAG 执行、批次审计 | ✅ 可用 | 3 次 golden path + 测试；见 [FEATURE-TRUTH.md](FEATURE-TRUTH.md) |
+| 双 CLI（Claude Code / OpenCode） | ✅ 可用 | 单元测试覆盖两条适配器；run3 golden path 同一会话混合 Claude Code（前端）+ OpenCode（后端/测试） |
+| 停止 / 删除时杀真实 CLI 进程 | ✅ 已验证 | 真实 stop 测试：`total=1, exited=1, unconfirmed=[]`；私聊停止会先显示一条“执行失败: ... cancelled”再结束（UX 小缺口，未修） |
+| Diff Accept / Reject | ⚠️ 未接线 | 解析器/组件/accept API 存在，但没有 prompt 让 Agent 输出 `artifact:diff`；accept 写入 `workspaces/<sessionId>`，不是 `projectDir`。留给 U14 |
+| 隔离工作区 / 任务级回滚 | ❌ 未实现 | 当前所有 Agent 直接写共享 `Session.projectDir` |
+| outputSchema | ⚠️ 软校验 | 缺字段/缺 JSON 只告警；结构化监控会把它当纠偏信号，产生“警告 + 纠偏”两条消息 |
+| preflight 命令 | ⚠️ 默认关闭 | `EXPERIMENT_PREFLIGHT_VERIFY=on` 才执行；只记 trace，不纠偏 |
+| 认证 / 多用户 | ❌ 无 | 只在本机运行；不要公网暴露 |
+
+完整逐条核对见 [FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
+
+---
+
+## 5. 文档地图：当前 vs 历史
+
+### 当前（先读）
+
+- [START-HERE.md](START-HERE.md) — 本文件
+- [GLOSSARY.md](GLOSSARY.md) — 状态、事件、流程词汇
+- [TODO-NEXT.md](TODO-NEXT.md) — 下一阶段执行清单与 U14 gate
+- [FEATURE-TRUTH.md](FEATURE-TRUTH.md) — README 功能声明的证据与缺口
+- [design/legacy-inventory.md](design/legacy-inventory.md) — 已退役 / 未接线 / 仅测试使用的代码
+- [design/workspace-and-permissions.md](design/workspace-and-permissions.md) — 当前直接写 `projectDir` 的权限模型
+- [discussions/agenthub-contract-v1.md](discussions/agenthub-contract-v1.md) — Contract v1 原始契约
+
+### 历史 / 按需（不要当现状）
+
+- [PROGRESS.md](../PROGRESS.md) — 项目进度日志；只查“什么时候做过什么”
+- [TODO-ux.md](TODO-ux.md) — U1–U13 已完成；U14/U15 是遗留
+- [design/roadmap-to-excellence.md](design/roadmap-to-excellence.md) — 历史工程路线图，v59 快照
+- [design/handoff-*.md](design/) — 历史交接记录，修复已完成
+- [reports/](reports/)、[qa-reports/](qa-reports/)、[archive/](archive/) — 历史审查/QA/归档
+- `experiments/p5/` — 独立实验装置，不在 `npm test` 内
+
+---
+
+## 6. 本地跑起来
+
+```bash
+npm install
+npx prisma db push
+npx tsx prisma/seed.ts
+npm run dev          # http://localhost:3000（绑定 127.0.0.1）
+npm test             # Vitest 全量；根配置只收 tests/**/*.test.ts
+npm run build
+node scripts/check-doc-links.mjs   # 文档相对链接检查
+```
+
+- 只在本机使用；当前没有认证。
+- 测试在 Windows 上有平台假设（进程信号、路径、opencode 虚拟路径）；CI 跑 `windows-latest`。
+- `experiments/p5` 用自己的 vitest config 和独立 DB，不要用根 `npm test` 跑。
+
+---
+
+## 7. 下一步
+
+1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 Phase 0 / Phase 1。
+2. Phase 0 已完成；下一步是 **U14 设计**，但必须先获得用户明确批准。
+3. 未批准前不要写隔离/回滚代码，也不要做 P2–P6 独立重构。

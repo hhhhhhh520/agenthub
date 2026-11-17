@@ -48,7 +48,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Guided onboarding** — a setup checklist, example prompts in an empty workspace, alignment-flow explanation, and a first-deliverable hint.
 - **Stop and recover** — one session runs serially; stop/delete cancels work and waits for real process exit; failed or blocked tasks can be edited, retried, and cascaded downstream.
 - **Streaming and replay** — SSE output with persisted process events and sequence-based replay after reconnect.
-- **Inline artifacts** — code blocks, web preview, file cards, diffs with accept/reject, and a Monaco editor.
+- **Inline artifacts** — code blocks, web preview, file cards, and Monaco diff preview. Accept/Reject is not wired into the real execution path yet (tracked for U14).
 
 ## Quick start
 
@@ -107,6 +107,9 @@ Baseline (2026-11-16): **162 test files, 1,687 passed / 3 skipped**. CI runs on 
 
 ## Docs
 
+- [Start here](docs/START-HERE.md) (Chinese) — call chain, must-read files, where to change what
+- [Glossary](docs/GLOSSARY.md) (Chinese) — states, events, workflow terms
+- [Feature truth](docs/FEATURE-TRUTH.md) (Chinese) — evidence and known gaps
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)

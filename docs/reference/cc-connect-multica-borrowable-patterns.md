@@ -73,7 +73,7 @@
 
 ## 参考资料
 
-- [CC-Connect Agent 架构报告](../新建文件夹/cc-connect-agent-architecture-report.md)
-- [Multica Agent 架构报告](../新建文件夹/multica-agent-architecture-report.md)
+- CC-Connect Agent 架构报告（原始报告未纳入仓库）
+- Multica Agent 架构报告（原始报告未纳入仓库）
 - [AgentHub 设计决策](../design/agenthub-v2-design-decisions.md)
-- [可借鉴设计模式](../design/borrowable-patterns.md)
+- [可借鉴设计模式](../archive/参考报告/borrowable-patterns.md)

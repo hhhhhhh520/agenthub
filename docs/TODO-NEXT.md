@@ -1,8 +1,8 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：待执行 | 基线 HEAD：`0ef2470`（2026-11-16 清理提交） | 基线：**162 files / 1687 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 0 完成，等待 U14 批准** | 代码基线 HEAD：`0ef2470`（2026-11-16 清理提交） | 基线：**162 files / 1687 passed / 3 skipped**，`npm run build` ✓
 >
-> 接手顺序：先读本文件 → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
+> 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
 > 红线：**U14 未明确批准前不实现隔离/回滚**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
 
@@ -16,33 +16,42 @@
 
 ### 0.1 入口文档
 
-- [ ] 写 `docs/START-HERE.md`
+- [x] 写 `docs/START-HERE.md`
   - 5 分钟产品模型与调用链：浏览器 → chat route → chat-router → 决策 → 对齐 → 执行 → adapter → 审计
   - 12 个必读文件及阅读顺序
   - “改哪里”表：UI / 对齐 / 执行 / 审计 / adapter / MCP / analytics
   - 当前文档 vs 历史文档（PROGRESS、handoffs、roadmap、experiments 按需）
-- [ ] 写 `docs/GLOSSARY.md`
+- [x] 写 `docs/GLOSSARY.md`
   - `phase / phaseStep / State / Action / Task.status / Member.status`
   - `decisionTrace / Task.trace / AgentProcessEvent`
   - `alignment / discussion / review / structured monitor / preflight / audit`
   - `correction / replan / redo`
   - `session / CLI session / member / agent`
-- [ ] 写 `tests/README.md`
+- [x] 写 `tests/README.md`
   - 按 `core-flow / adapters / audit / ui / infra / experiments` 分组
   - 标明 `experiments/p5` 不在 `npm test` 内
-- [ ] 更新 `docs/README.md`：顶部指向 START-HERE / TODO-NEXT / Legacy Inventory
-- [ ] 加一个简单的文档链接检查（脚本或测试）
+- [x] 更新 `docs/README.md`：顶部指向 START-HERE / TODO-NEXT / Legacy Inventory / FEATURE-TRUTH / tests
+- [x] 加一个简单的文档链接检查（`scripts/check-doc-links.mjs` + `npm run docs:check`）
 
 **Gate**：找一个不了解项目的人或 AI，按文档 **2 小时内**画出完整调用链，并能回答“改 UI / 改审计 / 改 adapter 分别去哪”。
 
 ### 0.2 真相对齐
 
-- [ ] 逐条核对 README 的功能声明，标出证据（测试 / golden path / demo）
-- [ ] Diff Accept/Reject：确认当前是否真的会触发；不触发就标记为 U14，或从 README 去掉
-- [ ] 真实 CLI stop：跑一次停止测试，记录结果
-- [ ] schema 纠偏系统事件：统计 2–6 条噪音，决定修还是文档化
+- [x] 逐条核对 README 的功能声明，标出证据（见 [`FEATURE-TRUTH.md`](FEATURE-TRUTH.md)）
+- [x] Diff Accept/Reject：确认当前不会触发；README 已改为“Monaco Diff 预览”，Accept/Reject 标记为 U14
+- [x] 真实 CLI stop：本地 3100 实测 `total=1 / exited=1 / unconfirmed=[]`；本次在 `tool_use` 前停止，验证退出确认，mid-tool 中断留给 U14 补测；记录见 FEATURE-TRUTH §2
+- [x] schema 纠偏系统事件：实测近三次 golden path 为 6 / 8 / 6 条；决定文档化，不临时改执行层
 
 **Gate**：README 不再包含“代码里没有、demo 里也没发生”的功能。
+
+**Phase 0 结果（2026-11-17）**：
+
+- 新增 `docs/START-HERE.md`、`docs/GLOSSARY.md`、`docs/FEATURE-TRUTH.md`、`tests/README.md`、`scripts/check-doc-links.mjs`。
+- `npm run docs:check`：扫描 131 个 Markdown，145 个相对链接，**0 broken**。
+- 修复 4 个历史坏链（archive/reference 相对路径、缺失的原始报告链接）。
+- README 中“Diff（Accept/Reject）/ Monaco 编辑器”已修正；真实 stop 已实测。
+- Fresh-agent 走读 Gate：**PASS**。按 START-HERE/GLOSSARY 能画出默认群聊完整链路并回答“改 UI / 审计 / adapter / MCP / analytics 去哪”；走读中发现的 10 处不准确（rawContent 例外、shadow-git 目录、process-registry 方法、/permission 顺序、create-agent/reviewResult 分支、correction 边界、空声明审计、transitionToExecution 分支、scheduler 职责、seq/落库措辞）已全部修正并复核。
+- 未改运行时代码；`npm test` / `npm run build` 的代码基线仍是 162 files / 1687 passed / 3 skipped。
 
 ## Phase 1 — U14 设计（2–3 天，需要明确批准）
 

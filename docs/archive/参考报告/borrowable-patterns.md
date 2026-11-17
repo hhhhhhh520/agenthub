@@ -4,7 +4,7 @@
 > 记录时间：2026-05-27 | 代码验证: 2026-06-03
 >
 > **2026-06-03 更新**：经代码级验证，以下 7 个模式中大部分已实现或不需要。
-> 仅剩 2 个真实 bug 待修复，详见 [cc-connect-multica-borrowable-patterns.md](../reference/cc-connect-multica-borrowable-patterns.md)
+> 仅剩 2 个真实 bug 待修复，详见 [cc-connect-multica-borrowable-patterns.md](../../reference/cc-connect-multica-borrowable-patterns.md)
 
 ---
 

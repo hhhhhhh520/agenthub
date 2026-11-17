@@ -1,9 +1,13 @@
 # AgentHub 文档索引
 
-## 下一阶段（2026-11-17）
+## 先读（新接手 / 新会话）
 
+- [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
+- [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
 - [下一阶段 TODO](TODO-NEXT.md) — P0 文档 → U14 设计/实施；U14 未拍板前不启动
+- [功能真相](FEATURE-TRUTH.md) — README 声明的证据与已知缺口（Diff Accept、真实 stop、schema 噪音）
 - [Legacy Inventory](design/legacy-inventory.md) — 已退役/未接线代码清单；删除或复用前先读
+- [测试地图](../tests/README.md) — core-flow / adapters / audit / ui / infra / experiments 分组
 
 ## 设计文档
 

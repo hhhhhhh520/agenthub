@@ -3,9 +3,10 @@
 ## 代码修改前
 
 1. 读 `CLAUDE.md` 了解项目结构和关键规则
-2. 读 `issues/` 目录了解已知踩坑
-3. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14/U15 为 P2 遗留）
-4. Prisma 操作前确认 v7 API（不是 v5/v6）；schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢数据）
+2. 新接手先读 `docs/START-HERE.md`（调用链 / 必读文件 / 改哪里）；词汇见 `docs/GLOSSARY.md`
+3. 读 `issues/` 目录了解已知踩坑
+4. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14/U15 为 P2 遗留）
+5. Prisma 操作前确认 v7 API（不是 v5/v6）；schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢数据）
 
 ## 下一阶段（2026-11-17）
 

@@ -1,0 +1,150 @@
+# 测试地图
+
+> 基线（2026-11-17）：**162 个测试文件 / 1687 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+>
+> 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
+
+---
+
+## 1. 怎么跑
+
+```bash
+npm test                                  # 全量 + coverage（根配置）
+npx vitest run tests/chat-router.test.ts  # 单个文件
+npx vitest run tests/execution-audit.test.ts tests/shadow-git.test.ts
+npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts，端口 3000）
+```
+
+- 根配置：[`vitest.config.ts`](../vitest.config.ts)；`@` 指向 `src/`。
+- 测试在 Windows 假设下编写（进程信号、路径、opencode 虚拟路径、元字符目录名）；CI 跑 `windows-latest`。
+- 覆盖率门槛：lines 70 / branches 60 / functions 65 / statements 70。
+- `experiments/p5` **不在**根 `npm test` 内；它有自己的 [`vitest.config.ts`](../experiments/p5/vitest.config.ts)、独立 DB（`p5.db`）和 35 分钟级 timeout。跑它必须带 `--config experiments/p5/vitest.config.ts`。
+
+---
+
+## 2. 分组
+
+> 同一文件可能跨组；下表按“主要保护对象”归类。完整文件清单：`Get-ChildItem tests -Filter *.test.ts` 或 `npx vitest list`。
+
+### core-flow（编排主链路）
+
+改 Orchestrator 决策、对齐、执行、状态机、纠偏时先跑这组。
+
+代表文件：
+
+- `chat-router.test.ts`
+- `alignment.test.ts`
+- `state-machine.test.ts`
+- `transition-phase-cas.test.ts`、`transition-reject-trace.test.ts`
+- `decision-trace.test.ts`
+- `execution-audit.test.ts`、`execution-edge-cases.test.ts`、`execution-trace.test.ts`
+- `e2e-contract.test.ts`、`task-result-persistence.test.ts`
+- `review.test.ts`、`review-extended.test.ts`
+- `scheduler.test.ts`、`prompts.test.ts`、`context-builder.test.ts`
+- `reconcile.test.ts`、`startup-reconcile.test.ts`、`chat-recovery-route.test.ts`
+- `session-lock.test.ts`、`chat-lock-release.test.ts`、`session-stop-delete.test.ts`
+- `task-conditional-write.test.ts`
+- `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
+
+### adapters（CLI / 进程 / 权限）
+
+改 Claude Code、OpenCode、ProcessRegistry、工具白名单、权限模式时跑这组。
+
+代表文件：
+
+- `adapter.test.ts`
+- `claude-code-adapter.test.ts`、`claude-code-adapter-extended.test.ts`
+- `claude-code-env.test.ts`、`claude-code-env-wiring.test.ts`、`claude-cfg-maintenance-sweep.test.ts`
+- `opencode-adapter.test.ts`、`opencode-permissions.test.ts`、`opencode-provider-config.test.ts`
+- `process-registry.test.ts`、`process-registry-extended.test.ts`、`process-registry-ndjson.test.ts`
+- `process-registry-retry.test.ts`、`process-registry-cancel.test.ts`、`process-registry-graceful-kill.test.ts`
+- `process-registry-tree-races.test.ts`、`process-registry-provider.test.ts`、`process-registry-refactor.test.ts`
+- `spawn-arg-safety.test.ts`、`tool-restriction.test.ts`
+- `multi-platform-integration.test.ts`、`multi-provider-isolation.test.ts`
+- `cli-detect.test.ts`、`cli-session-*.test.ts`
+
+### audit（文件边界 / 质量门）
+
+改影子 git、敏感路径、schema、结构化监控、preflight、accept 路径时跑这组。
+
+代表文件：
+
+- `shadow-git.test.ts`、`shadow-git.integration.test.ts`、`shadow-git-evidence.test.ts`
+- `shadow-git-injection.test.ts`、`shadow-git-orphan.test.ts`、`startup-shadow-git-cleanup.test.ts`
+- `sensitive-paths.test.ts`、`execution-boundary-cleanup.test.ts`
+- `structured-monitor.test.ts`、`structured-monitor-wiring.test.ts`、`monitoring-prompt-audit.test.ts`
+- `schema-validator.test.ts`
+- `preflight-verify.test.ts`、`preflight-wiring.test.ts`
+- `api-files-accept.test.ts`、`attachments-path-guard.test.ts`、`path-safety.test.ts`
+- `execution-audit.test.ts`（也属 core-flow）
+
+### ui（展示与交互）
+
+改聊天区、任务卡、会话列表、系统事件、SSE 前端、引导时跑这组。
+
+代表文件：
+
+- `ui-regression-guards.test.ts`
+- `markdown-message.test.ts`、`message-parser.test.ts`
+- `session-header.test.ts`、`session-list.test.ts`
+- `task-card.test.ts`、`task-board.test.ts`、`task-timing.test.ts`、`task-poller.test.ts`
+- `system-events.test.ts`、`system-event-notice.test.ts`
+- `events-replay.test.ts`、`events-polling.test.ts`、`use-chat-session-switch.test.ts`
+- `agent-presence.test.ts`、`agent-colors.test.ts`
+- `onboarding.test.ts`
+- `waiting-state.test.ts`、`message-time.test.ts`
+
+### infra（API / DB / 配置 / 守卫）
+
+改 API 路由、Prisma、Provider、会话 CRUD、CI 门禁时跑这组。
+
+代表文件：
+
+- `database.test.ts`、`migration-v2-backfill.test.ts`
+- `api-agents-*.test.ts`、`api-sessions-*.test.ts`、`api-members.test.ts`
+- `api-messages-system-filter.test.ts`、`api-message-pin.test.ts`
+- `api-permission.test.ts`、`api-events-stream.test.ts`、`api-task-redo.test.ts`
+- `api-providers-*.test.ts`、`provider-api.test.ts`、`provider-import-integration.test.ts`
+- `app-config.test.ts`、`app-config-extended.test.ts`、`cc-switch-import.test.ts`
+- `event-log.test.ts`、`event-log-seq.test.ts`、`event-log-replay-order.test.ts`、`event-log-wiring.test.ts`
+- `architecture-phase-guard.test.ts`、`ci-coverage-gate.test.ts`
+- `api-safety.test.ts`、`http-error.test.ts`、`url-safety.test.ts`、`utils.test.ts`
+- `p5-config.test.ts`（只校验实验配置，不跑 p5 harness）
+
+### experiments（独立实验，不在 npm test）
+
+- `experiments/p5/`：P5/P6/P9 实验装置；独立 vitest config、独立 `p5.db`、真实 LLM run。
+- 根 `npm test` 不会收这里的文件；从根直接跑 p5 文件会报 “No test files found”。
+- 只在做实验/复核报告时运行，不要把 p5 结果当生产回归。
+
+### e2e（独立 Playwright）
+
+- `e2e/app.spec.ts`，`npm run test:e2e`。
+- 用 `playwright.config.ts`，默认端口 3000，`webServer.command = npm run dev`。
+- 不属于 `npm test`；需要浏览器与本地 dev server。
+
+---
+
+## 3. 按改动选测试
+
+| 改动 | 最小测试集 |
+|---|---|
+| `chat/route.ts` / `chat-router.ts` | `chat-router`、`session-lock`、`chat-lock-release`、`events-replay` |
+| `alignment.ts` | `alignment`、`state-machine`、`transition-*`、`architect-output-schema` |
+| `execution.ts` | `execution-*`、`shadow-git*`、`sensitive-paths`、`structured-monitor*`、`preflight*` |
+| `state-machine.ts` | `state-machine`、`transition-*`、`decision-trace`、`architecture-phase-guard` |
+| `adapter/*` | `adapter`、`claude-code-*`、`opencode-*`、`process-registry-*` |
+| `review.ts` | `review*`、`monitoring-prompt-audit`、`chat-router` |
+| UI 组件 | 对应组件测试 + `ui-regression-guards` + `markdown-message` / `message-parser` |
+| Prisma schema / API | 对应 `api-*` + `database` + `migration-v2-backfill` |
+| 文档 | `npm run docs:check`（不需要跑测试） |
+
+---
+
+## 4. 写新测试的约定
+
+- 新文件放 `tests/`，命名 `<feature>.test.ts`；根配置只收这个目录。
+- 适配器/进程测试优先 mock 或本地脚本，**不要把真实 LLM 调用塞进 `npm test`**；真实 CLI 验证放手工/golden path。
+- 涉及 Task 状态写入的测试，要断言 `updateMany` 的 `where.status` 形状（防转发 shim 剥掉前置条件）。
+- 涉及 `phase` 写入的测试，必须走 `transitionPhase`；架构守卫会拦截散点写入。
+- 实验测试放 `experiments/p5/`，并同步扩它的 `include`；不要混进根测试。
