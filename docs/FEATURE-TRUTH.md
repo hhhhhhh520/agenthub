@@ -55,7 +55,7 @@
 4. DB 实测：`Message` 中 `artifact:%` = **0**，`artifact:diff` = **0**。
 5. accept 路由的写入根是 `process.cwd()/workspaces/<sessionId>`，**不是** `Session.projectDir`；前端只传 `filePath` / `content`，没有传 `target`，而 `target=project` 已被 403 禁用。
 
-**结论**：Diff Accept/Reject 在真实执行链路中**不会触发**；即使手工构造 artifact，Accept 也会写到未被 Agent 使用的 `workspaces/` 沙箱。README 已改为“Monaco Diff 预览；Accept/Reject 留给 U14”。U14 需要同时解决：
+**结论**：Diff Accept/Reject 在真实执行链路中**不会触发**；即使手工构造 artifact，Accept 也会写到未被 Agent 使用的 `workspaces/` 沙箱。README 已改为“Monaco Diff 预览；Accept/Reject 留给 U14”。U14 已给出任务级 diff/Accept/Reject/Rollback 设计，见 [u14-isolated-workspace.md](design/u14-isolated-workspace.md)。U14 需要同时解决：
 
 - 谁生成 diff（`artifact:diff` 或服务端 diff 结构）；
 - Accept 写回 `projectDir` 的路径与冲突语义；

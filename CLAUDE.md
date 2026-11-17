@@ -80,7 +80,7 @@ prisma/
                                #    schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢 dev.db 数据）
 ```
 
-> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md)；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)；U14（隔离/回滚）未拍板前不实现，当前仍是直接写 `projectDir`。
+> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md)；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)；U14 设计见 [`docs/design/u14-isolated-workspace.md`](docs/design/u14-isolated-workspace.md)，未拍板前不实现，当前仍是直接写 `projectDir`。
 
 ## 关键规则
 

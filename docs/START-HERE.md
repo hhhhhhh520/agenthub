@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-11-17）：162 个测试文件 / 1687 passed / 3 skipped，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 真实 Diff Accept）尚未实现。
+> 当前基线（2026-11-17）：162 个测试文件 / 1687 passed / 3 skipped，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 真实 Diff Accept）尚未实现，**Phase 1 设计已完成，等待批准**。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -134,7 +134,7 @@ handleExecution
 | 双 CLI（Claude Code / OpenCode） | ✅ 可用 | 单元测试覆盖两条适配器；run3 golden path 同一会话混合 Claude Code（前端）+ OpenCode（后端/测试） |
 | 停止 / 删除时杀真实 CLI 进程 | ✅ 已验证 | 真实 stop 测试：`total=1, exited=1, unconfirmed=[]`；私聊停止会先显示一条“执行失败: ... cancelled”再结束（UX 小缺口，未修） |
 | Diff Accept / Reject | ⚠️ 未接线 | 解析器/组件/accept API 存在，但没有 prompt 让 Agent 输出 `artifact:diff`；accept 写入 `workspaces/<sessionId>`，不是 `projectDir`。留给 U14 |
-| 隔离工作区 / 任务级回滚 | ❌ 未实现 | 当前所有 Agent 直接写共享 `Session.projectDir` |
+| 隔离工作区 / 任务级回滚 | ❌ 未实现 | 当前所有 Agent 直接写共享 `Session.projectDir`；设计见 [U14](design/u14-isolated-workspace.md)，待批准 |
 | outputSchema | ⚠️ 软校验 | 缺字段/缺 JSON 只告警；结构化监控会把它当纠偏信号，产生“警告 + 纠偏”两条消息 |
 | preflight 命令 | ⚠️ 默认关闭 | `EXPERIMENT_PREFLIGHT_VERIFY=on` 才执行；只记 trace，不纠偏 |
 | 认证 / 多用户 | ❌ 无 | 只在本机运行；不要公网暴露 |
@@ -152,6 +152,7 @@ handleExecution
 - [TODO-NEXT.md](TODO-NEXT.md) — 下一阶段执行清单与 U14 gate
 - [FEATURE-TRUTH.md](FEATURE-TRUTH.md) — README 功能声明的证据与缺口
 - [design/legacy-inventory.md](design/legacy-inventory.md) — 已退役 / 未接线 / 仅测试使用的代码
+- [design/u14-isolated-workspace.md](design/u14-isolated-workspace.md) — U14 设计草案：隔离、Diff Accept、回滚、清理
 - [design/workspace-and-permissions.md](design/workspace-and-permissions.md) — 当前直接写 `projectDir` 的权限模型
 - [discussions/agenthub-contract-v1.md](discussions/agenthub-contract-v1.md) — Contract v1 原始契约
 
@@ -186,6 +187,6 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 
 ## 7. 下一步
 
-1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 Phase 0 / Phase 1。
-2. Phase 0 已完成；下一步是 **U14 设计**，但必须先获得用户明确批准。
+1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 Phase 1 / Phase 2。
+2. Phase 0 与 Phase 1 已完成；下一步是 **U14 设计批准**，批准后才进入 Phase 2 实施。
 3. 未批准前不要写隔离/回滚代码，也不要做 P2–P6 独立重构。

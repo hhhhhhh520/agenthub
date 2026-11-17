@@ -343,13 +343,14 @@
 
 | 路线评审（文档） | 复盘历史包袱、认知成本与二阶影响；确定 P0 文档 → U14 设计/实施路线；新增 `docs/TODO-NEXT.md`，更新 AGENTS/CLAUDE/docs 索引；未改代码 | 2026-11-17 |
 | P0 入口文档 + 真相对齐 | 新增 `docs/START-HERE.md`、`docs/GLOSSARY.md`、`docs/FEATURE-TRUTH.md`、`tests/README.md`、`scripts/check-doc-links.mjs`；更新 docs 索引/AGENTS/CLAUDE/TODO-NEXT/README；`npm run docs:check` 131 文件 / 145 相对链接 0 broken；真实 CLI stop 实测 `total=1/exited=1/unconfirmed=[]`（tool_use 前，验证退出确认）；确认 Diff Accept 未接线并修正 README；schema 警告实测 6/8/6 条，决定文档化；fresh-agent 走读 Gate PASS，修正 10 处不准确。未改运行时代码 | 2026-11-17 |
+| U14 设计（Phase 1） | 新增 `docs/design/u14-isolated-workspace.md`：session 私有 git + task worktree、临时代码副本/非 git 同路径、`Task.workspacePath` 复用、`Task.trace review` 事件（不改 schema）、服务端 task diff、Accept 冲突检查、Reject/Rollback 下游失效、`quarantineUndeclared`、生命周期/Windows/验收；4 个待拍板项。更新 TODO-NEXT/docs 索引/workspace/legacy/START-HERE。未改运行时代码 | 2026-11-17 |
 
 ### ⏳ 进行中
 
 | 任务 | 状态 |
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
-| U14 隔离工作区 / 任务级回滚 / Diff Accept | **等待用户明确批准**；未批准前只停在 Phase 0，不写代码 |
+| U14 隔离工作区 / 任务级回滚 / Diff Accept | **设计完成，等待用户批准**（`docs/design/u14-isolated-workspace.md`）；未批准前不写代码 |
 
 ### 📋 待办（2026-09-20 更新）
 

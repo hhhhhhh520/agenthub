@@ -1,8 +1,8 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 0 完成，等待 U14 批准** | 代码基线 HEAD：`0ef2470`（2026-11-16 清理提交） | 基线：**162 files / 1687 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 1 设计完成，等待 U14 设计批准** | 代码基线 HEAD：`0ef2470`（2026-11-16 清理提交） | 基线：**162 files / 1687 passed / 3 skipped**，`npm run build` ✓
 >
-> 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
+> 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
 > 红线：**U14 未明确批准前不实现隔离/回滚**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
 
@@ -55,21 +55,33 @@
 
 ## Phase 1 — U14 设计（2–3 天，需要明确批准）
 
-- [ ] 写 `docs/design/u14-isolated-workspace.md`
-- [ ] 明确隔离单位：session / batch / task
-- [ ] 选型：git worktree 还是临时 clone；base commit 怎么选
-- [ ] **非 git 项目 fallback**：demo 目录可能不是 git repo，必须支持或明确报错
-- [ ] worktree 位置：不要在 `projectDir` 内被 shadow-git/审计扫到
-- [ ] `Task.workspacePath` 复用：不要删该字段，用它存 worktree 路径，避免 schema 迁移
-- [ ] Diff Accept/Reject：diff 怎么生成、怎么合并、冲突怎么处理
-- [ ] 任务级回滚：回滚边界、下游任务、已 accept 的任务
-- [ ] `cleanupUndeclared` 的 8 个旧测试不变量怎么迁进 U14
-- [ ] 旧 `workspace.ts` 为什么不能直接用：`process.cwd()` 整库复制 + mtime 审计
-- [ ] 失败 / 取消 / stop / session delete 的 worktree 清理
-- [ ] Windows 路径长度、CRLF、文件锁、`git worktree prune`
-- [ ] 验收标准：共享 `projectDir` 不被写；回滚可用；Diff Accept 真实触发；golden path 通过；analytics DFG/conformance 不变
+- [x] 写 `docs/design/u14-isolated-workspace.md`
+- [x] 明确隔离单位：session / batch / task
+- [x] 选型：git worktree 还是临时 clone；base commit 怎么选
+- [x] **非 git 项目 fallback**：demo 目录可能不是 git repo，必须支持或明确报错
+- [x] worktree 位置：不要在 `projectDir` 内被 shadow-git/审计扫到
+- [x] `Task.workspacePath` 复用：不要删该字段，用它存 worktree 路径，避免 schema 迁移
+- [x] Diff Accept/Reject：diff 怎么生成、怎么合并、冲突怎么处理
+- [x] 任务级回滚：回滚边界、下游任务、已 accept 的任务
+- [x] `cleanupUndeclared` 的 8 个旧测试不变量怎么迁进 U14
+- [x] 旧 `workspace.ts` 为什么不能直接用：`process.cwd()` 整库复制 + mtime 审计
+- [x] 失败 / 取消 / stop / session delete 的 worktree 清理
+- [x] Windows 路径长度、CRLF、文件锁、`git worktree prune`
+- [x] 验收标准：共享 `projectDir` 不被写；回滚可用；Diff Accept 真实触发；golden path 通过；analytics DFG/conformance 不变
 
-**Gate**：用户确认设计后才进入 Phase 2。**不拍板就停在 Phase 0。**
+**Gate**：用户确认设计后才进入 Phase 2。**不拍板就停在 Phase 1。**
+
+**Phase 1 结果（2026-11-17）**：
+
+- 设计文档：[`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md)。
+- 核心模型：**session 私有 git 仓库 + accepted 分支 + task worktree**；task 是执行隔离单位，batch 只保留审计分组。
+- 任务基线 = `accepted` + 该任务的**依赖闭包**（没有 candidate 分支，避免无关未接受任务污染）。
+- 选型：**临时副本 + 私有 git**（不用用户仓库 `git worktree` / clone）；非 git 项目同路径；不碰 `projectDir/.git`。
+- 复用 `Task.workspacePath`；review 状态写 `Task.trace` 的 `review` 事件；**不改 schema**。
+- Diff 由服务端从 task commit 生成；Accept 按文件写回 + 基线 hash 冲突检查 + `meta.operation` 崩溃日志；Reject/Rollback 失效下游。
+- 按任务自身 `declaredFiles` 过滤；普通越界 `quarantineUndeclared`（移出 + 可恢复），敏感路径整批失败并保留证据。
+- `node_modules` 默认 per-task 复制；`executeTaskBatch` 增加 `workDirByTaskId`；同批默认并行上限 3。
+- 4 个待拍板事项：direct/private 是否纳入、`node_modules` 策略、已 accept rollback 是否 v1、flag 默认值（设计 §16）。
 
 ## Phase 2 — U14 实施（1–2 周）
 
@@ -81,44 +93,51 @@
 ### 2.2 顺带做 P2（只抽叶子步骤）
 
 - [ ] 拆 `src/lib/execution/pipeline.ts`：`handleExecution` 只保留编排
-- [ ] 拆 `audit.ts`：`auditBatchChanges` / `cleanupUndeclared` / `failBatchForAudit`
+- [ ] 拆 `audit.ts`：`auditBatchChanges` / `auditChangedFiles` / `cleanupUndeclared` / `quarantineUndeclared` / `failBatchForAudit`
 - [ ] 拆 `quality-gates.ts`：schema → structured monitor → review → preflight
-- [ ] 拆 `trace.ts`：task trace / decision trace 写入
+- [ ] 拆 `trace.ts`：task trace / review 事件 / decision trace 写入
 - [ ] 保留 `handleExecution` facade；不重排事件
 - [ ] 每拆一步，跑特征测试对比
 
 ### 2.3 隔离实现
 
-- [ ] worktree/temp clone helper
-- [ ] adapter 的 `workDir` 指向隔离目录
-- [ ] shadow-git / audit 读取隔离目录
-- [ ] `Task.workspacePath` 写入实际路径
-- [ ] 非 git fallback 或明确错误
-- [ ] 并发限制：同一 session 仍然串行
+- [ ] temp copy + 私有 git + accepted 分支 + task dependency closure helper
+- [ ] `executeTaskBatch` 增加 `workDirByTaskId` / `resolveWorkDir`；adapter/MCP/质量门按 task workDir
+- [ ] adapter 的 `workDir` 指向 task worktree；MCP root 同步
+- [ ] audit 读取 task commit + manifest；`shadow-git` 仅 legacy/flag off
+- [ ] `Task.workspacePath` 写入实际路径；失效 fail closed
+- [ ] 非 git 项目同路径（私有 git）；git 不可用 fail closed
+- [ ] `node_modules` per-task 复制（默认）或 none；不做 junction
+- [ ] `AGENTHUB_MAX_PARALLEL_TASKS`（默认 3）；同 session 仍串行
+- [ ] direct/private 空 `projectDir` 改 scratch，不回落 `process.cwd()`
 
 ### 2.4 Diff Accept / Reject + 回滚
 
-- [ ] 生成 `artifact:diff` 或等价 diff 结构
-- [ ] `/api/.../accept` 应用变更
-- [ ] `/api/.../reject` 丢弃变更
-- [ ] UI 的 Accept/Reject 按钮真实接线
+- [ ] 服务端生成 task diff（不依赖 Agent 输出 `artifact:diff`）
+- [ ] `GET /api/sessions/[id]/tasks/[taskId]/diff`
+- [ ] `POST .../accept` 应用变更（基线 hash 冲突检查 + 备份恢复 + `meta.operation` 崩溃日志）
+- [ ] `POST .../reject` 丢弃变更、物理失效下游 worktree/branch、写 reject 操作日志
+- [ ] `POST .../rollback` 回滚已 accept 任务（cascade + 全量预检/备份 + 操作日志）
+- [ ] UI：TaskCard review badge + TaskDiffDialog + “补声明后重做”真实接线
 - [ ] 冲突检测与提示
-- [ ] 任务级回滚：单任务 / 下游任务
+- [ ] 任务级回滚：单任务 / 下游任务 / 已 accept 保护
 - [ ] 已 accept 的任务不被误回滚
 
 ### 2.5 边界与清理
 
-- [ ] stop / cancel：杀 CLI + 清 worktree
-- [ ] session delete：清所有 worktree
-- [ ] 启动 reconcile：清残留 worktree
+- [ ] stop / cancel：杀 CLI + 清 worktree；accepted 不变
+- [ ] session delete：清所有 worktree / 会话仓库 / 每任务 node_modules
+- [ ] 启动 reconcile：清 activeBatch 残留 worktree；accepted 不变
+- [ ] Accept/Rollback 崩溃：按 `meta.operation` 恢复备份 + accepted
 - [ ] Windows 路径/CRLF/文件锁
-- [ ] `git worktree prune`
-- [ ] 失败任务不留下半成品目录
+- [ ] `git worktree prune` + symlink 删除护栏
+- [ ] 失败任务不留下半成品目录；敏感证据目录权限收紧
+- [ ] `cleanupUndeclared` 不变量迁移为 `quarantineUndeclared` 测试
 
 ### 2.6 验收
 
 - [ ] 3 次 golden path 全过
-- [ ] 共享 `projectDir` 在 Accept 前完全不变
+- [ ] 共享 `projectDir` 在 Accept 前完全不变（源码树；node_modules 用会话副本）
 - [ ] Reject 后项目目录无变化
 - [ ] 回滚后任务/下游状态正确
 - [ ] analytics DFG/conformance 与基线一致
@@ -156,6 +175,6 @@
 
 ## 如果 U14 不批准
 
-**停在 Phase 0，不做 Phase 2–P6。**
+**停在 Phase 1（设计完成），不做 Phase 2–P6。**
 
 当前代码能跑、测试全绿、demo 可用；没有 U14 作为载体，独立重构只会增加风险和维护面。

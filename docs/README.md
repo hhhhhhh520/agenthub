@@ -4,13 +4,14 @@
 
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
-- [下一阶段 TODO](TODO-NEXT.md) — P0 文档 → U14 设计/实施；U14 未拍板前不启动
+- [下一阶段 TODO](TODO-NEXT.md) — Phase 0/1 完成；U14 设计待批准，批准后才实施
 - [功能真相](FEATURE-TRUTH.md) — README 声明的证据与已知缺口（Diff Accept、真实 stop、schema 噪音）
 - [Legacy Inventory](design/legacy-inventory.md) — 已退役/未接线代码清单；删除或复用前先读
 - [测试地图](../tests/README.md) — core-flow / adapters / audit / ui / infra / experiments 分组
 
 ## 设计文档
 
+- [U14 隔离工作区与任务级回滚](design/u14-isolated-workspace.md) — **Phase 1 设计草案**：session 私有 git + task worktree、Diff Accept/Reject、回滚、清理与验收
 - [v2 设计决策](design/agenthub-v2-design-decisions.md) — 22 项历史架构决策；#12「Orchestrator 固定 LLM API」已被 CLI-first 取代（见 CLAUDE.md）
 - [卓越路线图](design/roadmap-to-excellence.md) — 对标 Codeg 的工程质量路线图（v59：CI 门禁/coverage、架构守卫、SSE 重放/取消安全、锁队列/取消、批次审计、双维度权限、MCP 最新消息分页、v2 migration 回填、P5 路径隔离、parser CRLF/行号/metadata；Round 7 三项补修待复核）
 - [修复待办总表](design/repair-backlog-2026-10-20.md) — **review**：P3 27 项均已修复；Round 7 重开 #14/#21/#24 已补修，待独立复核；仅 #3 为已接受风险

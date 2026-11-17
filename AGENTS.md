@@ -10,7 +10,7 @@
 
 ## 下一阶段（2026-11-17）
 
-- 接手/规划先读 `docs/TODO-NEXT.md`；U14 未明确批准前不要实现隔离/回滚。
+- 接手/规划先读 `docs/TODO-NEXT.md`；U14 设计已出（`docs/design/u14-isolated-workspace.md`），未明确批准前不要实现隔离/回滚。
 - 当前 Agent 仍直接写 `Session.projectDir`；隔离/回滚是 U14，不是现状。
 
 ## UX 身份与权限红线
