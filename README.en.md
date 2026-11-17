@@ -110,6 +110,7 @@ Baseline (2026-11-16): **162 test files, 1,687 passed / 3 skipped**. CI runs on 
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)
+- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — P0 docs → U14 design/implementation; not started without approval
 - [v2 design decisions](docs/design/agenthub-v2-design-decisions.md)
 - [Workspace and permissions](docs/design/workspace-and-permissions.md)
 - [Issue log](issues/)

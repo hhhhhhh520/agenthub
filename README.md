@@ -108,6 +108,7 @@ npm run test:e2e  # Playwright UI E2E
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3 分钟演示视频](docs/demo/agenthub-demo-3min.mp4)（2:03，中文旁白）
 - [3 分钟 Demo 脚本](docs/demo-3min.md)
+- [下一阶段 TODO](docs/TODO-NEXT.md) — P0 文档 → U14 设计/实施；U14 未拍板前不启动
 - [v2 设计决策](docs/design/agenthub-v2-design-decisions.md)
 - [工作区与权限](docs/design/workspace-and-permissions.md)
 - [开发问题记录](issues/)

@@ -7,6 +7,11 @@
 3. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14/U15 为 P2 遗留）
 4. Prisma 操作前确认 v7 API（不是 v5/v6）；schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢数据）
 
+## 下一阶段（2026-11-17）
+
+- 接手/规划先读 `docs/TODO-NEXT.md`；U14 未明确批准前不要实现隔离/回滚。
+- 当前 Agent 仍直接写 `Session.projectDir`；隔离/回滚是 U14，不是现状。
+
 ## UX 身份与权限红线
 
 - Agent 身份、OpenCode 权限、CLI session 失效的统一入口与红线见 `CLAUDE.md`「UX 身份与权限不变量」。

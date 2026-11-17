@@ -42,7 +42,7 @@ src/
 │   ├── web-preview.tsx        # iframe 预览
 │   └── attachment-input.tsx   # 附件上传（📎按钮 + 拖拽 + 粘贴）
 ├── lib/
-│   ├── adapter/               # 适配器层（Claude Code CLI / LLM / OpenCode）
+│   ├── adapter/               # 适配器层（Claude Code CLI / OpenCode；LLMAdapter 已退役，见 docs/design/legacy-inventory.md）
 │   ├── orchestrator/          # 编排器（prompt + 调度 + 执行 + 超时控制）
 │   │   └── agent-identity.ts  # 角色身份 prompt 构造
 │   ├── services/              # 业务服务层（从 chat route 拆分）
@@ -79,6 +79,8 @@ prisma/
 └── migrations/                # ⚠️ 历史 drift：Task/Message 索引从未进 migrations——
                                #    schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢 dev.db 数据）
 ```
+
+> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md)；U14（隔离/回滚）未拍板前不实现，当前仍是直接写 `projectDir`。
 
 ## 关键规则
 

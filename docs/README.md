@@ -1,5 +1,10 @@
 # AgentHub 文档索引
 
+## 下一阶段（2026-11-17）
+
+- [下一阶段 TODO](TODO-NEXT.md) — P0 文档 → U14 设计/实施；U14 未拍板前不启动
+- [Legacy Inventory](design/legacy-inventory.md) — 已退役/未接线代码清单；删除或复用前先读
+
 ## 设计文档
 
 - [v2 设计决策](design/agenthub-v2-design-decisions.md) — 22 项历史架构决策；#12「Orchestrator 固定 LLM API」已被 CLI-first 取代（见 CLAUDE.md）
@@ -30,7 +35,6 @@
 - [3 分钟 Demo 脚本](demo-3min.md) — 固定用例、时间轴、旁白、点击路径与应急
 - [3 分钟演示视频](demo/agenthub-demo-3min.mp4) — 2:03，中文旁白；封面 [poster.jpg](demo/poster.jpg)
 - [架构拆解图](diagrams/agenthub-architecture.html) — 可编辑 HTML；[PNG](diagrams/agenthub-architecture.png) 2880×2200（2x）
-- [Legacy Inventory](design/legacy-inventory.md) — 已退役/未接线代码清单；删除或复用前先读
 
 ## 参考资料
 
@@ -55,11 +59,10 @@
 
 报告存放在 `qa-reports/` 目录：
 
-- [2026-06-09 Playwright QA](../.gstack/qa-reports/qa-interactive-test-report-2026-06-09.md) — 无头浏览器测试：Provider导入✅、同平台多Agent协作✅、跨平台协作✅、消息发送✅，健康评分90/100
+- 2026-06-09 Playwright QA — 无头浏览器测试：Provider导入✅、同平台多Agent协作✅、跨平台协作✅、消息发送✅，健康评分90/100（报告未纳入仓库）
 - [2026-06-08 综合E2E测试](qa-reports/2026-06-08-comprehensive-e2e.md) — 45项测试，40通过(88.9%)，发现2个Bug：API密钥未掩码🔴 GBK编码乱码🟡
-- [2026-06-07 全面QA](qa-reports/screenshots/2026-06-07-headless/) — Playwright无头浏览器全面测试，20+截图覆盖全部功能
-- [2026-06-07 功能测试](qa-reports/screenshots/2026-06-07-functional/) — 15项功能测试全部通过
-- [2026-06-07 重测验证](qa-reports/screenshots/2026-06-07-retest/) — API Error修复验证+对齐流程重测
+- [2026-07-19 Playwright E2E 协作测试](qa-reports/2026-07-19-playwright-e2e-collaboration.md) — 协作链路 E2E
+- 2026-06-07 早期 QA 截图 — 20+ 截图覆盖全部功能；截图未纳入仓库
 
 归档报告见 `qa-reports/archive/`（2026-05-22 ~ 2026-05-24 早期报告）。
 
