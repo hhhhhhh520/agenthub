@@ -10,6 +10,7 @@ import { transitionPhase } from '@/lib/orchestrator/state-machine'
 interface OperationLog {
   type?: string
   stage?: string
+  projectDir?: string
   backupDir?: string
   files?: string[]
   newFiles?: string[]
@@ -90,8 +91,13 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
     if (meta.operation) {
       const op = meta.operation as OperationLog
       const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+      const projectDir = op.projectDir || session?.projectDir
+      const projectMatches = !op.projectDir || session?.projectDir === op.projectDir
 
-      if (op.type === 'reject') {
+      if (!projectMatches) {
+        // Never write one project's backup into another project; keep the journal.
+        console.warn(`[u14-reconcile] session ${sessionId} projectDir changed since operation; keeping journal`)
+      } else if (op.type === 'reject') {
         let ok = true
         if (op.taskId) {
           const rootTask = await prisma.task.findUnique({ where: { id: op.taskId }, select: { trace: true } })
@@ -113,26 +119,24 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
         const ok = await finalizeReview(sessionId, paths, op)
         const phaseOk = op.type === 'rollback' ? await ensureExecutionPhase(sessionId) : true
         if (ok && phaseOk) clearOperation(sessionId)
-      } else if (op.stage === 'prepared' && op.type === 'rollback' && session?.projectDir) {
-        // Prepared = restore the pre-rollback state, not finish the rollback:
-        // files from backup (delete ones that were absent), accepted/order back
-        // to the previous snapshot, task review stays accepted.
+      } else if (op.stage === 'prepared' && op.type === 'rollback' && projectDir) {
+        // Prepared = restore the pre-rollback state, not finish the rollback.
         let ok = true
-        if (op.backupDir && existsSync(op.backupDir)) {
-          for (const rel of op.files || []) {
-            const backup = join(op.backupDir, rel)
-            const target = join(session.projectDir, rel)
-            if (!existsSync(backup)) continue
-            try {
+        const absent = new Set(op.absentBefore || [])
+        for (const rel of op.files || []) {
+          const target = join(projectDir, rel)
+          try {
+            if (absent.has(rel)) {
+              if (existsSync(target)) rmSync(target, { force: true })
+            } else {
+              const backup = join(op.backupDir || '', rel)
+              if (!op.backupDir || !existsSync(backup)) {
+                ok = false
+                continue
+              }
               mkdirSync(dirname(target), { recursive: true })
               writeFileSync(target, readFileSync(backup))
-            } catch { ok = false }
-          }
-        }
-        for (const rel of op.absentBefore || []) {
-          try {
-            const target = join(session.projectDir, rel)
-            if (existsSync(target)) rmSync(target, { force: true })
+            }
           } catch { ok = false }
         }
         try {
@@ -146,27 +150,25 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
           writeMeta(sessionId, meta)
           clearOperation(sessionId)
         }
-      } else if (op.stage === 'prepared' && op.prevAcceptedSha) {
-        // Interrupted Accept: restore the pre-accept files and delete new files.
+      } else if (op.stage === 'prepared' && op.prevAcceptedSha && projectDir) {
+        // Interrupted Accept: restore pre-accept files and delete genuinely new files.
         let ok = true
-        if (session?.projectDir && op.backupDir && existsSync(op.backupDir)) {
-          for (const rel of op.files || []) {
-            const backup = join(op.backupDir, rel)
-            if (!existsSync(backup)) continue
-            try {
-              const target = join(session.projectDir, rel)
+        const newFiles = new Set(op.newFiles || [])
+        for (const rel of op.files || []) {
+          const target = join(projectDir, rel)
+          try {
+            if (newFiles.has(rel)) {
+              if (existsSync(target)) rmSync(target, { force: true })
+            } else {
+              const backup = join(op.backupDir || '', rel)
+              if (!op.backupDir || !existsSync(backup)) {
+                ok = false
+                continue
+              }
               mkdirSync(dirname(target), { recursive: true })
               writeFileSync(target, readFileSync(backup))
-            } catch { ok = false }
-          }
-        }
-        if (session?.projectDir) {
-          for (const rel of op.newFiles || []) {
-            try {
-              const target = join(session.projectDir, rel)
-              if (existsSync(target)) rmSync(target, { force: true })
-            } catch { ok = false }
-          }
+            }
+          } catch { ok = false }
         }
         try {
           git(['-C', paths.integration, 'reset', '--hard', op.prevAcceptedSha])

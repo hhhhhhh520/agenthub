@@ -108,13 +108,22 @@ async function acceptedTaskIds(sessionId: string): Promise<Set<string>> {
     .map(t => t.id))
 }
 
-function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePaths>, taskId: string, workspaceRoot: string): void {
+async function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePaths>, taskId: string, workspaceRoot: string): Promise<boolean> {
+  let removed = true
   try {
-    const branch = `task/${taskId}`
     git(['-C', paths.integration, 'worktree', 'remove', '--force', join(paths.tasksDir, taskId)])
-    git(['-C', paths.integration, 'branch', '-D', branch])
+  } catch {
+    if (existsSync(join(paths.tasksDir, taskId))) removed = false
+  }
+  try {
+    git(['-C', paths.integration, 'branch', '-D', `task/${taskId}`])
   } catch { /* best effort */ }
-  void removeTaskWorktree({ sessionId: paths.sessionId, taskId, workspaceRoot })
+  try {
+    await removeTaskWorktree({ sessionId: paths.sessionId, taskId, workspaceRoot })
+  } catch {
+    if (existsSync(join(paths.tasksDir, taskId))) removed = false
+  }
+  return removed
 }
 
 /** Earliest affected task's baseline wins when several tasks touched the same file. */
@@ -168,7 +177,7 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   backupFiles(session.projectDir, backupDir, diff.files)
   const metaBefore = readMeta(sessionId, workspaceRoot)
   const operation = {
-    type: 'accept', stage: 'prepared', taskId, opId, files: diff.files, newFiles, backupDir,
+    type: 'accept', stage: 'prepared', taskId, opId, projectDir: session.projectDir, files: diff.files, newFiles, backupDir,
     prevAcceptedSha: metaBefore.acceptedSha, prevAcceptedOrder: [...metaBefore.acceptedOrder],
   }
   writeOperation(sessionId, operation, workspaceRoot)
@@ -205,9 +214,15 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
     where: { id: taskId },
     data: { trace: withReviewStatus(task.trace, 'accepted') },
   })
-  clearOperation(sessionId, workspaceRoot)
-  removeWorktreeAndBranch(paths, taskId, workspaceRoot)
-  await prisma.task.update({ where: { id: taskId }, data: { workspacePath: null } })
+  const removed = await removeWorktreeAndBranch(paths, taskId, workspaceRoot)
+  let pathCleared = true
+  try {
+    await prisma.task.update({ where: { id: taskId }, data: { workspacePath: null } })
+  } catch {
+    pathCleared = false
+  }
+  // Keep the journal if cleanup is incomplete; startup recovery will retry it.
+  if (removed && pathCleared) clearOperation(sessionId, workspaceRoot)
 }
 
 export async function rejectTask(sessionId: string, taskId: string): Promise<void> {
@@ -225,7 +240,8 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<voi
   }
 
   writeOperation(sessionId, { type: 'reject', stage: 'prepared', taskId, descendantIds: descendants.map(t => t.id) }, workspaceRoot)
-  removeWorktreeAndBranch(paths, taskId, workspaceRoot)
+  let cleanupOk = true
+  if (!(await removeWorktreeAndBranch(paths, taskId, workspaceRoot))) cleanupOk = false
 
   const trace = appendTrace(withReviewStatus(task.trace, 'rejected'), {
     ts: new Date().toISOString(), event: 'error', message: 'review rejected',
@@ -236,15 +252,18 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<voi
   })
 
   for (const dep of descendants) {
-    removeWorktreeAndBranch(paths, dep.id, workspaceRoot)
+    if (!(await removeWorktreeAndBranch(paths, dep.id, workspaceRoot))) cleanupOk = false
     await prisma.task.updateMany({
       where: { id: dep.id },
       data: { status: 'blocked', trace: appendTrace(dep.trace || '[]', { ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}` }) },
     })
   }
-  clearOperation(sessionId, workspaceRoot)
   const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true } })
-  if (session?.phase === 'done') await transitionPhase(sessionId, 'execute')
+  if (session?.phase === 'done') {
+    const phase = await transitionPhase(sessionId, 'execute')
+    if (!phase.ok) cleanupOk = false
+  }
+  if (cleanupOk) clearOperation(sessionId, workspaceRoot)
 }
 
 export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<void> {
@@ -293,7 +312,7 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   const targetRevs = buildRollbackTargetRevs(plans, meta.acceptedOrder)
   const absentBefore = allFiles.filter(rel => !existsSync(join(session.projectDir, rel)))
   writeOperation(sessionId, {
-    type: 'rollback', stage: 'prepared', taskId, files: allFiles, backupDir,
+    type: 'rollback', stage: 'prepared', taskId, projectDir: session.projectDir, files: allFiles, backupDir,
     targetRevs, affectedIds, descendantIds: downstream.map(t => t.id), absentBefore,
     prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
   }, workspaceRoot)
@@ -364,26 +383,32 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   }
   writeMeta(sessionId, freshMeta, workspaceRoot)
 
+  let cleanupOk = true
   for (const id of affectedIds) {
     const row = all.find(t => t.id === id)
     if (!row) continue
     await prisma.task.update({
       where: { id },
-      data: { status: 'failed', trace: appendTrace(withReviewStatus(row.trace, 'rolled_back'), { ts: new Date().toISOString(), event: 'error', message: 'review rolled back' }), workspacePath: null },
+      data: { status: 'failed', trace: appendTrace(withReviewStatus(row.trace, 'rolled_back'), { ts: new Date().toISOString(), event: 'error', message: 'review rolled back' }) },
     })
+    if (!(await removeWorktreeAndBranch(paths, id, workspaceRoot))) cleanupOk = false
+    else await prisma.task.updateMany({ where: { id }, data: { workspacePath: null } })
   }
   for (const dep of downstream) {
     // Affected tasks were already marked rolled_back above; do not overwrite
     // their review state with a stale trace loaded before the rollback.
     if (affectedIds.includes(dep.id)) continue
-    removeWorktreeAndBranch(paths, dep.id, workspaceRoot)
+    if (!(await removeWorktreeAndBranch(paths, dep.id, workspaceRoot))) cleanupOk = false
     const fresh = await prisma.task.findUnique({ where: { id: dep.id }, select: { trace: true } })
     await prisma.task.updateMany({
       where: { id: dep.id },
       data: { status: 'blocked', trace: appendTrace(fresh?.trace || '[]', { ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}` }) },
     })
   }
-  clearOperation(sessionId, workspaceRoot)
   const s = await prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true } })
-  if (s?.phase === 'done') await transitionPhase(sessionId, 'execute')
+  if (s?.phase === 'done') {
+    const phase = await transitionPhase(sessionId, 'execute')
+    if (!phase.ok) cleanupOk = false
+  }
+  if (cleanupOk) clearOperation(sessionId, workspaceRoot)
 }

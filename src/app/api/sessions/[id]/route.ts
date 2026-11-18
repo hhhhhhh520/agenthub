@@ -4,6 +4,8 @@ import { hasLoneSurrogates } from '@/lib/utils'
 import { cleanupAttachmentFiles } from '@/lib/attachment-cleanup'
 import { cleanupShadowGit } from '@/lib/services/shadow-git'
 import { isU14Enabled } from '@/lib/u14/config'
+import { readMeta } from '@/lib/u14/workspace'
+import { getWorkspaceRoot } from '@/lib/u14/config'
 import { removeSessionWorkspace } from '@/lib/u14/workspace'
 import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
 import { markSessionDeleting, clearSessionDeleting, isSessionDeleting } from '@/lib/session-lifecycle'
@@ -71,6 +73,14 @@ export async function PUT(
   const { id } = await params
   const body = await request.json()
   const { title, projectDir, permissionMode, isPinned, isArchived } = body
+  if (projectDir !== undefined && isU14Enabled()) {
+    try {
+      const meta = readMeta(id, getWorkspaceRoot())
+      if (meta.operation) {
+        return NextResponse.json({ error: 'OPERATION_PENDING', message: '上一审查操作尚未恢复完成，暂不能切换项目目录' }, { status: 409 })
+      }
+    } catch { /* no workspace yet */ }
+  }
   if (permissionMode !== undefined && !isPermissionMode(permissionMode)) {
     return NextResponse.json({ error: 'permissionMode must be default or auto' }, { status: 400 })
   }

@@ -6,6 +6,9 @@ import { createEventLogger } from '@/lib/services/event-log'
 import { acquireSessionLock } from '@/lib/session-lock'
 import { stateFromSession, applyTransition, transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
+import { isU14Enabled } from '@/lib/u14/config'
+import { readMeta } from '@/lib/u14/workspace'
+import { getWorkspaceRoot } from '@/lib/u14/config'
 
 export async function POST(
   request: Request,
@@ -49,6 +52,15 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     return NextResponse.json({ error: 'description must be a string' }, { status: 400 })
   }
   const newDescription = body.description as string | undefined
+
+  if (isU14Enabled()) {
+    try {
+      const meta = readMeta(sessionId, getWorkspaceRoot())
+      if (meta.operation) {
+        return NextResponse.json({ error: 'OPERATION_PENDING', message: '上一审查操作尚未恢复完成，请重启服务或先完成恢复再重做' }, { status: 409 })
+      }
+    } catch { /* workspace may not exist */ }
+  }
 
   // 1. Validate task exists and is redoable
   const task = await prisma.task.findUnique({
