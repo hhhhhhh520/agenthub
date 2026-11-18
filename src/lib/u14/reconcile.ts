@@ -3,8 +3,56 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync
 import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
 import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
-import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths, removeSessionWorkspace } from '@/lib/u14/workspace'
+import { readMeta, writeMeta, clearOperation, git, gitBuffer, getWorkspacePaths, removeSessionWorkspace } from '@/lib/u14/workspace'
 import { withReviewStatus } from '@/lib/u14/review'
+
+interface OperationLog {
+  type?: string
+  stage?: string
+  backupDir?: string
+  files?: string[]
+  newFiles?: string[]
+  targetRevs?: Record<string, string>
+  affectedIds?: string[]
+  descendantIds?: string[]
+  prevAcceptedSha?: string
+  prevAcceptedOrder?: string[]
+  taskId?: string
+}
+
+async function cleanupWorktree(paths: ReturnType<typeof getWorkspacePaths>, taskId: string): Promise<void> {
+  try {
+    git(['-C', paths.integration, 'worktree', 'remove', '--force', join(paths.tasksDir, taskId)])
+  } catch { /* best effort */ }
+  try {
+    git(['-C', paths.integration, 'branch', '-D', `task/${taskId}`])
+  } catch { /* best effort */ }
+  await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
+}
+
+async function finalizeReview(sessionId: string, paths: ReturnType<typeof getWorkspacePaths>, op: OperationLog): Promise<void> {
+  const status = op.type === 'rollback' ? 'rolled_back' : 'accepted'
+  const taskUpdate = op.type === 'rollback' ? { status: 'failed' } : {}
+  for (const id of op.affectedIds || (op.taskId ? [op.taskId] : [])) {
+    const task = await prisma.task.findUnique({ where: { id }, select: { trace: true } })
+    if (task) {
+      await prisma.task.update({ where: { id }, data: { ...taskUpdate, trace: withReviewStatus(task.trace, status) } })
+    }
+    await cleanupWorktree(paths, id)
+  }
+  if (op.type === 'rollback') {
+    for (const id of op.descendantIds || []) {
+      if ((op.affectedIds || []).includes(id)) continue
+      const task = await prisma.task.findUnique({ where: { id }, select: { trace: true } })
+      await prisma.task.update({
+        where: { id },
+        data: { status: 'blocked', trace: task ? withReviewStatus(task.trace, 'pending') : undefined },
+      })
+      await cleanupWorktree(paths, id)
+    }
+  }
+  void sessionId
+}
 
 export async function reconcileU14Workspaces(validSessionIds: Set<string>): Promise<void> {
   if (!isU14Enabled()) return
@@ -23,36 +71,49 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
     const paths = getWorkspacePaths(sessionId)
 
     if (meta.operation) {
-      const op = meta.operation as { type?: string; stage?: string; backupDir?: string; files?: string[]; newFiles?: string[]; affectedIds?: string[]; prevAcceptedSha?: string; prevAcceptedOrder?: string[]; taskId?: string; descendantIds?: string[] }
+      const op = meta.operation as OperationLog
+      const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+
       if (op.type === 'reject') {
-        // Replay the whole reject: root task + every transitive descendant.
         if (op.taskId) {
-          const root = await prisma.task.findUnique({ where: { id: op.taskId }, select: { trace: true } })
-          if (root) {
+          const rootTask = await prisma.task.findUnique({ where: { id: op.taskId }, select: { trace: true } })
+          if (rootTask) {
             await prisma.task.update({
               where: { id: op.taskId },
-              data: { status: 'failed', trace: withReviewStatus(root.trace, 'rejected'), workspacePath: null },
+              data: { status: 'failed', trace: withReviewStatus(rootTask.trace, 'rejected'), workspacePath: null },
             })
           }
+          await cleanupWorktree(paths, op.taskId)
         }
         for (const id of op.descendantIds || []) {
           await prisma.task.updateMany({ where: { id, status: { not: 'failed' } }, data: { status: 'blocked' } })
+          await cleanupWorktree(paths, id)
         }
         clearOperation(sessionId)
       } else if (op.stage === 'applied' && op.taskId) {
-        // Files and accepted branch are already committed; finalize review states.
-        const status = op.type === 'rollback' ? 'rolled_back' : 'accepted'
-        const statusUpdate = op.type === 'rollback' ? { status: 'failed' } : {}
-        for (const id of op.affectedIds || [op.taskId]) {
-          const task = await prisma.task.findUnique({ where: { id }, select: { trace: true } })
-          if (task) {
-            await prisma.task.update({ where: { id }, data: { ...statusUpdate, trace: withReviewStatus(task.trace, status) } })
+        await finalizeReview(sessionId, paths, op)
+        clearOperation(sessionId)
+      } else if (op.stage === 'prepared' && op.type === 'rollback' && op.targetRevs && session?.projectDir) {
+        // Replay the rollback target state: write the baseline content or delete.
+        for (const rel of op.files || []) {
+          const target = join(session.projectDir, rel)
+          let content: Buffer | null = null
+          try {
+            content = gitBuffer(['-C', paths.integration, 'show', `${op.targetRevs[rel]}:${rel}`])
+          } catch {
+            content = null
+          }
+          if (content === null) {
+            if (existsSync(target)) rmSync(target, { force: true })
+          } else {
+            mkdirSync(dirname(target), { recursive: true })
+            writeFileSync(target, content)
           }
         }
+        await finalizeReview(sessionId, paths, op)
         clearOperation(sessionId)
       } else if (op.stage === 'prepared' && op.prevAcceptedSha) {
-        // Roll back an interrupted Accept/Rollback: restore projectDir files, reset accepted.
-        const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+        // Interrupted Accept: restore the pre-accept files and delete new files.
         if (session?.projectDir && op.backupDir && existsSync(op.backupDir)) {
           for (const rel of op.files || []) {
             const backup = join(op.backupDir, rel)
@@ -62,7 +123,6 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
             writeFileSync(target, readFileSync(backup))
           }
         }
-        // Files that did not exist before Accept have no backup; delete them.
         if (session?.projectDir) {
           for (const rel of op.newFiles || []) {
             const target = join(session.projectDir, rel)

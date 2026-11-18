@@ -258,15 +258,24 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   }
 
   const allFiles = [...new Set(plans.flatMap(p => p.files))]
-  const backupDir = join(paths.backupsDir, taskId)
+  const orderIndex = (id: string) => meta.acceptedOrder.indexOf(id)
+  const opId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const backupDir = join(paths.backupsDir, `rollback-${opId}`)
   backupFiles(session.projectDir, backupDir, allFiles)
+  // Map each file to the baseline revision that defines its post-rollback state.
+  // Later (descending) reverses overwrite earlier ones; the final value is the
+  // earliest accepted task's baseline — exactly what normal rollback produces.
+  const targetRevs: Record<string, string> = {}
+  for (const plan of [...plans].sort((a, b) => orderIndex(a.id) - orderIndex(b.id))) {
+    for (const rel of plan.files) targetRevs[rel] = plan.baseSha
+  }
   writeOperation(sessionId, {
     type: 'rollback', stage: 'prepared', taskId, files: allFiles, backupDir,
-    affectedIds, prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
+    targetRevs, affectedIds, descendantIds: downstream.map(t => t.id),
+    prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
   }, workspaceRoot)
 
   // Reverse affected tasks in reverse accept order so later edits are undone first.
-  const orderIndex = (id: string) => meta.acceptedOrder.indexOf(id)
   for (const plan of [...plans].sort((a, b) => orderIndex(b.id) - orderIndex(a.id))) {
     for (const rel of plan.files) {
       const target = join(session.projectDir, rel)
@@ -290,6 +299,17 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
       if (r?.commitSha) git(['-C', paths.integration, 'cherry-pick', r.commitSha])
     }
   } catch {
+    // Restore the pre-rollback project files before dropping the journal.
+    for (const rel of allFiles) {
+      const backup = join(backupDir, rel)
+      const target = join(session.projectDir, rel)
+      if (existsSync(backup)) {
+        mkdirSync(dirname(target), { recursive: true })
+        writeFileSync(target, readFileSync(backup))
+      } else if (existsSync(target)) {
+        rmSync(target, { force: true })
+      }
+    }
     clearOperation(sessionId, workspaceRoot)
     throw new ReviewActionError('ROLLBACK_REBUILD_FAILED', 'failed to rebuild accepted')
   }

@@ -67,8 +67,9 @@ export function changedPaths(worktree: string, baseSha: string): string[] {
   const untracked = git(['-C', worktree, 'ls-files', '--others', '--exclude-standard', '-z'])
   const paths: string[] = []
   for (const chunk of [tracked, untracked]) {
-    for (const raw of chunk.split('\0')) {
-      const normalized = normalizePath(raw.replace(/^"|"$/g, ''))
+    for (const rawPath of chunk.split('\0')) {
+      const raw = rawPath.replace(/^"|"$/g, '')
+      const normalized = raw.replace(/\\/g, '/').replace(/^\.\//, '')
       if (normalized) paths.push(normalized)
     }
   }
@@ -87,9 +88,22 @@ export function dependencyClosure(deps: string[], tasks: U14TaskRow[]): string[]
       if (!seen.has(next)) queue.push(next)
     }
   }
-  // Apply in task-creation (topological) order: ancestors before descendants.
-  const order = new Map(tasks.map((t, i) => [t.id, i]))
-  return [...seen].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+  // Topological order derived from dependency edges, independent of query order.
+  const visited = new Set<string>()
+  const visiting = new Set<string>()
+  const ordered: string[] = []
+  const visit = (id: string) => {
+    if (visited.has(id) || visiting.has(id)) return
+    visiting.add(id)
+    for (const dep of parseList(byId.get(id)?.dependencies || '[]')) {
+      if (seen.has(dep)) visit(dep)
+    }
+    visiting.delete(id)
+    visited.add(id)
+    ordered.push(id)
+  }
+  for (const id of seen) visit(id)
+  return ordered
 }
 
 /** Dependency commits are taken from each upstream task's review event. */
@@ -275,7 +289,7 @@ export async function handleExecutionU14(
       const ownDeclared = parseList(task.declaredFiles)
       const otherDeclared = tasks.filter(t => t.id !== taskId).flatMap(t => parseList(t.declaredFiles))
       const changed = changedPaths(info.path, info.baseSha)
-      const undeclared = changed.filter(f => !ownDeclared.some(d => normalizePath(d) === f))
+      const undeclared = changed.filter(f => !ownDeclared.some(d => normalizePath(d) === normalizePath(f)))
       const sensitive = pickSensitive(undeclared)
       if (sensitive.length > 0) {
         copySensitiveEvidence({ sessionId, taskId, worktree: info.path, files: sensitive, workspaceRoot })

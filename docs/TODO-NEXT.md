@@ -133,11 +133,12 @@
 - [x] session delete：清所有 worktree / 会话仓库 / 每任务 node_modules
 - [x] 启动 reconcile：清 orphan workspace + activeBatch 残留 worktree + operation 恢复（Accept 新增文件回退、Reject 根任务+后代重放、applied 前滚全部受影响任务）
 - [x] Accept/Rollback 崩溃：按 `meta.operation` stage 恢复备份 + accepted（journal 不再被 stale meta 覆盖；rollback applied stage 顺序修正）
-- [x] Accept 二进制字节保真（`gitBuffer`）；任务 Diff 基于 baseSha（`git diff -z --no-renames` + untracked），覆盖暂存/删除/重命名两端
+- [x] Accept 二进制字节保真（`gitBuffer`）；任务 Diff 基于 baseSha（`git diff -z --no-renames` + untracked），覆盖暂存/删除/重命名两端，并保留 Git 原始大小写
 - [x] 回滚级联：反向应用全部已合入后代文件；预检按最终 accepted 状态；后代状态不再用旧 trace 覆盖 rolled_back
 - [x] Reject 失效完整依赖链（BFS 传递后代）
-- [x] 工作树依赖闭包 + 拓扑顺序 + 跳过已 Accept 依赖
-- [x] 隔离助手处理已暂存编辑和已删除的 tracked 文件（`git checkout HEAD --`）
+- [x] 工作树依赖闭包 + 按依赖边拓扑排序 + 跳过已 Accept 依赖
+- [x] 隔离助手处理已暂存编辑、已删除和大小写混合的 tracked 文件（`git checkout HEAD --`）
+- [x] 恢复一致性：prepared Rollback 按 targetRevs 重放目标状态；Reject/Accept/Rollback 恢复均清理 worktree + workspacePath + 后代失效
 - [ ] Windows 文件锁重试（Accept 写文件尚未做 3 次重试；路径/CRLF/symlink 已有测试）
 - [x] `git worktree remove` + symlink 删除护栏
 - [ ] 敏感证据目录权限收紧（已复制，未显式 chmod 0o700）
@@ -160,6 +161,7 @@
 - `executeTaskBatch` 支持 `workDirByTaskId`；U14 flag on 时任务在隔离 worktree 执行，projectDir 只在 Accept 写入。
 - 全量测试：**170 files / 1732 passed / 3 skipped**；`npm run build` 通过；UI 3100（flag on）无 console/page error；dev server 已停止，端口释放。
 - 第二轮复核修复：基于基线的 Diff（暂存/删除/重命名两端）、隔离助手恢复 staged/deleted tracked 文件、依赖拓扑顺序、回滚后代状态不再被覆盖、rollback operation stage、Accept 新增文件恢复、Reject 根任务恢复。
+- 第三轮复核修复：保留 Git 原始大小写；依赖顺序按依赖边拓扑；prepared Rollback 按 targetRevs 重放；Reject/Accept/Rollback 恢复清理 worktree、workspacePath 与全部后代；回滚重建失败时恢复项目文件。
 - 尚未完成：golden path 实跑、analytics 基线、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、质量门（纠偏/LLM 审查/preflight）、三项既有 UI 问题、运行文档更新、推送。
 
 ## Phase 3 — LATER（触发式，不主动做）

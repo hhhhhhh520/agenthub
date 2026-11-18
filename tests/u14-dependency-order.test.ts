@@ -10,13 +10,9 @@ function row(id: string, deps: string[]): U14TaskRow {
 }
 
 describe('U14 dependency closure order', () => {
-  it('returns ancestors before descendants', () => {
-    const tasks = [row('A', []), row('B', ['A']), row('C', ['B'])]
+  it('returns ancestors before descendants regardless of query order', () => {
+    const tasks = [row('C', ['B']), row('B', ['A']), row('A', [])]
     expect(dependencyClosure(['B'], tasks)).toEqual(['A', 'B'])
-  })
-
-  it('includes the full transitive chain for C', () => {
-    const tasks = [row('A', []), row('B', ['A']), row('C', ['B'])]
     expect(dependencyClosure(['C'], tasks)).toEqual(['A', 'B', 'C'])
   })
 })

@@ -415,8 +415,9 @@ export function quarantineUndeclared(
   assertQuarantineRootSafe(worktree, sharedProjectDir)
   assertQuarantineRootSafe(quarantineDir, sharedProjectDir)
 
-  const own = new Set(ownDeclaredFiles.map(normalizeRelative))
-  const other = new Set(_otherDeclaredFiles.map(normalizeRelative))
+  const key = (p: string) => normalizeRelative(p).toLowerCase()
+  const own = new Set(ownDeclaredFiles.map(key))
+  const other = new Set(_otherDeclaredFiles.map(key))
   const result: QuarantineResult = { moved: [], missing: [], protected: [], otherDeclaredMoved: [] }
 
   const wtRoot = resolve(worktree)
@@ -425,7 +426,7 @@ export function quarantineUndeclared(
   for (const raw of undeclaredFiles) {
     const rel = normalizeRelative(raw)
     if (!rel) continue
-    if (own.has(rel)) {
+    if (own.has(key(rel))) {
       result.protected.push(rel)
       continue
     }
@@ -465,7 +466,7 @@ export function quarantineUndeclared(
       renameSync(src, dest)
     }
     result.moved.push(rel)
-    if (other.has(rel)) result.otherDeclaredMoved.push(rel)
+    if (other.has(key(rel))) result.otherDeclaredMoved.push(rel)
   }
 
   undeclaredFiles.length = 0

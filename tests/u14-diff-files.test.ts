@@ -62,4 +62,14 @@ describe('U14 changedPaths', () => {
     expect(paths).toContain('tracked.txt')
     expect(paths).toContain('renamed.txt')
   })
+
+  it('preserves the original filename case from Git', () => {
+    rmSync(join(dir, 'tracked.txt'))
+    writeFileSync(join(dir, 'Notes.txt'), 'one\n')
+    git(['add', '-A'], dir)
+    git(['commit', '-qm', 'rename case'], dir)
+    base = git(['-C', dir, 'rev-parse', 'HEAD'], dir).trim()
+    writeFileSync(join(dir, 'Notes.txt'), 'edited\n')
+    expect(changedPaths(dir, base)).toContain('Notes.txt')
+  })
 })
