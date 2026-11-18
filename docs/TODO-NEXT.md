@@ -131,8 +131,12 @@
 
 - [x] stop / cancel：杀 CLI + 清 worktree；accepted 不变
 - [x] session delete：清所有 worktree / 会话仓库 / 每任务 node_modules
-- [x] 启动 reconcile：清 orphan workspace + activeBatch 残留 worktree + operation 恢复
-- [x] Accept/Rollback 崩溃：按 `meta.operation` stage 恢复备份 + accepted
+- [x] 启动 reconcile：清 orphan workspace + activeBatch 残留 worktree + operation 恢复（含 applied 前滚/reject 后代重放）
+- [x] Accept/Rollback 崩溃：按 `meta.operation` stage 恢复备份 + accepted（journal 不再被 stale meta 覆盖）
+- [x] Accept 二进制字节保真（`gitBuffer`）；任务 Diff 文件集合（`status -z -uall`，不吞首字符、展开新目录）
+- [x] 回滚级联：反向应用全部已合入后代文件；预检按最终 accepted 状态
+- [x] Reject 失效完整依赖链（BFS 传递后代）
+- [x] 工作树依赖闭包 + 跳过已 Accept 依赖
 - [ ] Windows 文件锁重试（Accept 写文件尚未做 3 次重试；路径/CRLF/symlink 已有测试）
 - [x] `git worktree remove` + symlink 删除护栏
 - [ ] 敏感证据目录权限收紧（已复制，未显式 chmod 0o700）
@@ -153,7 +157,8 @@
 
 - 新增 `src/lib/u14/`（config/paths/git/types/workspace/review/actions/reconcile）、`src/lib/execution/`（audit/trace/quality-gates/pipeline/u14-pipeline）、4 个任务审查 API、TaskDiffDialog。
 - `executeTaskBatch` 支持 `workDirByTaskId`；U14 flag on 时任务在隔离 worktree 执行，projectDir 只在 Accept 写入。
-- 全量测试：**166 files / 1720 passed / 3 skipped**；`npm run build` 通过；UI 3100（flag on）无 console/page error；dev server 已停止，端口释放。
+- 全量测试：**169 files / 1725 passed / 3 skipped**；`npm run build` 通过；UI 3100（flag on）无 console/page error；dev server 已停止，端口释放。
+- 复核修复：Diff 文件集合（`status -z -uall`）、quarantine 保留 tracked 文件、二进制 Accept（`gitBuffer`）、Accept journal 不再被 stale meta 覆盖、Rollback 级联反向应用全部后代、Reject 传递后代、工作树依赖闭包并跳过已 Accept 依赖、transitionPhase 返回值检查。
 - 尚未完成：golden path 实跑、analytics 基线、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、运行文档更新、推送。
 
 ## Phase 3 — LATER（触发式，不主动做）

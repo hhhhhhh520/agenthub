@@ -54,7 +54,7 @@ export {
   assertQuarantineRootSafe,
   getWorkspacePaths,
 } from './paths'
-export { git } from './git'
+export { git, gitBuffer } from './git'
 export type * from './types'
 
 const DEFAULT_NODE_MODULES_MAX = 2 * 1024 * 1024 * 1024
@@ -392,6 +392,15 @@ export async function getTaskDiff({
  * - The passed `undeclaredFiles` array is cleared in place (invariant 7).
  * - Shared projectDir / its subdir / its ancestor / symlink roots are refused.
  */
+function isTrackedInHead(worktree: string, rel: string): boolean {
+  try {
+    git(['-C', worktree, 'cat-file', '-e', `HEAD:${rel}`])
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function quarantineUndeclared(
   worktree: string,
   ownDeclaredFiles: string[],
@@ -434,7 +443,19 @@ export function quarantineUndeclared(
       continue
     }
     mkdirSync(dirname(dest), { recursive: true })
-    renameSync(src, dest)
+    if (isTrackedInHead(worktree, rel)) {
+      // Preserve the agent's edit as evidence, but put the baseline file back so
+      // the task commit does not record an accidental deletion.
+      copyFileSync(src, dest)
+      try {
+        git(['-C', worktree, 'checkout', '--', rel])
+      } catch {
+        // Best effort; if restore fails, fall back to keeping the file in place.
+        copyFileSync(dest, src)
+      }
+    } else {
+      renameSync(src, dest)
+    }
     result.moved.push(rel)
     if (other.has(rel)) result.otherDeclaredMoved.push(rel)
   }

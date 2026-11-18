@@ -25,6 +25,22 @@ export function git(args: string[], cwd?: string, opts: GitOptions = {}): string
   })
 }
 
+export function gitBuffer(args: string[], cwd?: string, opts: GitOptions = {}): Buffer {
+  return execFileSync('git', args, {
+    cwd: cwd || process.cwd(),
+    encoding: 'buffer',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: opts.timeout ?? 60_000,
+    maxBuffer: 64 * 1024 * 1024,
+    env: {
+      ...process.env,
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_CONFIG_NOSYSTEM: '1',
+      ...opts.env,
+    },
+  })
+}
+
 function gitPath(p: string): string {
   return p.replace(/\\/g, '/')
 }

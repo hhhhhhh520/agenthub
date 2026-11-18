@@ -4,6 +4,7 @@ import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
 import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
 import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths, removeSessionWorkspace } from '@/lib/u14/workspace'
+import { withReviewStatus } from '@/lib/u14/review'
 
 export async function reconcileU14Workspaces(validSessionIds: Set<string>): Promise<void> {
   if (!isU14Enabled()) return
@@ -22,8 +23,20 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
     const paths = getWorkspacePaths(sessionId)
 
     if (meta.operation) {
-      const op = meta.operation as { type?: string; stage?: string; backupDir?: string; files?: string[]; prevAcceptedSha?: string; prevAcceptedOrder?: string[] }
+      const op = meta.operation as { type?: string; stage?: string; backupDir?: string; files?: string[]; prevAcceptedSha?: string; prevAcceptedOrder?: string[]; taskId?: string; descendantIds?: string[] }
       if (op.type === 'reject') {
+        // Replay descendant invalidation that may have been lost on crash.
+        for (const id of op.descendantIds || []) {
+          await prisma.task.updateMany({ where: { id, status: { not: 'failed' } }, data: { status: 'blocked' } })
+        }
+        clearOperation(sessionId)
+      } else if (op.stage === 'applied' && op.taskId) {
+        // Files and accepted branch are already committed; finalize the review state.
+        const task = await prisma.task.findUnique({ where: { id: op.taskId }, select: { trace: true } })
+        if (task) {
+          const status = op.type === 'rollback' ? 'rolled_back' : 'accepted'
+          await prisma.task.update({ where: { id: op.taskId }, data: { trace: withReviewStatus(task.trace, status) } })
+        }
         clearOperation(sessionId)
       } else if (op.stage === 'prepared' && op.prevAcceptedSha) {
         // Roll back an interrupted Accept/Rollback: restore projectDir files, reset accepted.

@@ -59,29 +59,52 @@ function parseList(raw: string | null | undefined): string[] {
 }
 
 /** Parse `git status --porcelain` into normalized relative paths. */
-function changedPaths(worktree: string): string[] {
-  const out = git(['-C', worktree, 'status', '--porcelain'])
-  return out
-    .split(/\r?\n/)
-    .map(line => line.trim())
-    .filter(Boolean)
-    .map(line => {
-      const pathPart = line.slice(3)
-      const arrow = pathPart.indexOf(' -> ')
-      return arrow >= 0 ? pathPart.slice(arrow + 4) : pathPart
-    })
-    .map(p => normalizePath(p.replace(/^"|"$/g, '')))
+export function changedPaths(worktree: string): string[] {
+  // -z avoids quoting/escaping; -uall expands untracked directories into files.
+  const out = git(['-C', worktree, 'status', '--porcelain', '-z', '-uall'])
+  const parts = out.split('\0')
+  const paths: string[] = []
+  for (let i = 0; i < parts.length; i++) {
+    const record = parts[i]
+    if (!record) continue
+    const status = record.slice(0, 2)
+    let path = record.slice(3)
+    if (status.includes('R') || status.includes('C')) {
+      // rename/copy records store the new path in the next NUL-separated field.
+      path = parts[++i] || path
+    }
+    const normalized = normalizePath(path.replace(/^"|"$/g, ''))
+    if (normalized) paths.push(normalized)
+  }
+  return paths
+}
+
+function dependencyClosure(deps: string[], tasks: U14TaskRow[]): string[] {
+  const byId = new Map(tasks.map(t => [t.id, t]))
+  const seen = new Set<string>()
+  const queue = [...deps]
+  while (queue.length > 0) {
+    const id = queue.shift()!
+    if (seen.has(id)) continue
+    seen.add(id)
+    for (const next of parseList(byId.get(id)?.dependencies || '[]')) {
+      if (!seen.has(next)) queue.push(next)
+    }
+  }
+  return [...seen]
 }
 
 /** Dependency commits are taken from each upstream task's review event. */
 function dependencyCommits(deps: string[], tasks: U14TaskRow[]): Array<{ taskId: string; commitSha: string }> {
   const result: Array<{ taskId: string; commitSha: string }> = []
-  for (const depId of deps) {
+  for (const depId of dependencyClosure(deps, tasks)) {
     const dep = tasks.find(t => t.id === depId)
     if (!dep || dep.status !== 'completed') continue
     const review = parseReviewState(dep.trace, { hasWorkspace: true })
-    if (review?.status === 'accepted' || review?.status === 'pending') {
-      if (review.commitSha) result.push({ taskId: depId, commitSha: review.commitSha })
+    // Accepted dependencies are already part of `accepted`; re-applying them
+    // would produce an empty/conflicting cherry-pick.
+    if (review?.status === 'pending' && review.commitSha) {
+      result.push({ taskId: depId, commitSha: review.commitSha })
     }
   }
   return result
@@ -338,7 +361,13 @@ export async function handleExecutionU14(
   }
 
   const allDone = tasks.every(t => t.status === 'completed' || t.status === 'blocked')
-  if (allDone) await transitionPhase(sessionId, 'done')
+  if (allDone) {
+    const phase = await transitionPhase(sessionId, 'done')
+    if (!phase.ok) {
+      sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务已结束，但进入完成状态失败：${phase.reason || '未知错误'}` })
+      return
+    }
+  }
   if (allDone) {
     sendEvent({ agentId: 'orchestrator', type: 'done', content: '所有任务已完成，请在任务卡中审查并接受改动' })
   } else {

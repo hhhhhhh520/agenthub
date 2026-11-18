@@ -3,7 +3,7 @@ import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs'
 import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
-import { git, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff, removeTaskWorktree } from '@/lib/u14/workspace'
+import { git, gitBuffer, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff, removeTaskWorktree } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { parseReviewState, canAcceptTask, withReviewStatus, type ReviewEvent } from '@/lib/u14/review'
 import { appendTrace } from '@/lib/execution/trace'
@@ -45,12 +45,30 @@ function readProjectFile(projectDir: string, rel: string): string | Buffer | nul
   return readFileSync(full)
 }
 
-function gitShow(integration: string, rev: string, rel: string): string | null {
+function gitShow(integration: string, rev: string, rel: string): Buffer | null {
   try {
-    return git(['-C', integration, 'show', `${rev}:${rel}`])
+    return gitBuffer(['-C', integration, 'show', `${rev}:${rel}`])
   } catch {
     return null
   }
+}
+
+/** Transitive descendants of a task within a session. */
+function collectDescendants(all: TaskRow[], rootId: string): TaskRow[] {
+  const byId = new Map(all.map(t => [t.id, t]))
+  const seen = new Set<string>()
+  const queue = [rootId]
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    for (const task of all) {
+      if (seen.has(task.id) || task.id === current) continue
+      if (parseList(task.dependencies).includes(current)) {
+        seen.add(task.id)
+        queue.push(task.id)
+      }
+    }
+  }
+  return [...seen].map(id => byId.get(id)!).filter(Boolean)
 }
 
 function commitHas(integration: string, rev: string, rel: string): boolean {
@@ -123,11 +141,12 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
 
   const backupDir = join(paths.backupsDir, taskId)
   backupFiles(session.projectDir, backupDir, diff.files)
-  const meta = readMeta(sessionId, workspaceRoot)
-  writeOperation(sessionId, {
+  const metaBefore = readMeta(sessionId, workspaceRoot)
+  const operation = {
     type: 'accept', stage: 'prepared', taskId, files: diff.files, backupDir,
-    prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
-  }, workspaceRoot)
+    prevAcceptedSha: metaBefore.acceptedSha, prevAcceptedOrder: [...metaBefore.acceptedOrder],
+  }
+  writeOperation(sessionId, operation, workspaceRoot)
 
   try {
     git(['-C', paths.integration, 'cherry-pick', review.commitSha!])
@@ -149,9 +168,12 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
     writeFileSync(target, content)
   }
 
+  // Re-read meta so the operation journal is not overwritten with a stale null.
+  const meta = readMeta(sessionId, workspaceRoot)
   meta.acceptedSha = git(['-C', paths.integration, 'rev-parse', 'HEAD']).trim()
   meta.acceptedOrder = [...meta.acceptedOrder, taskId]
   meta.lastStableAcceptedSha = meta.acceptedSha
+  meta.operation = { ...(meta.operation || operation), stage: 'applied' }
   writeMeta(sessionId, meta, workspaceRoot)
 
   await prisma.task.update({
@@ -168,15 +190,15 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<voi
   if (review.status !== 'pending') throw new ReviewActionError('REJECT_PRECONDITION', 'Only pending tasks can be rejected')
 
   const all = await prisma.task.findMany({ where: { sessionId } }) as TaskRow[]
-  const acceptedDownstream = all.filter(t =>
-    t.id !== taskId && parseList(t.dependencies).includes(taskId) &&
+  const descendants = collectDescendants(all, taskId)
+  const acceptedDownstream = descendants.filter(t =>
     parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })?.status === 'accepted'
   )
   if (acceptedDownstream.length > 0) {
     throw new ReviewActionError('REJECT_ACCEPTED_DOWNSTREAM', acceptedDownstream.map(t => t.id).join(', '))
   }
 
-  writeOperation(sessionId, { type: 'reject', stage: 'prepared', taskId, descendantIds: [] }, workspaceRoot)
+  writeOperation(sessionId, { type: 'reject', stage: 'prepared', taskId, descendantIds: descendants.map(t => t.id) }, workspaceRoot)
   removeWorktreeAndBranch(paths, taskId, workspaceRoot)
 
   const trace = appendTrace(withReviewStatus(task.trace, 'rejected'), {
@@ -187,7 +209,6 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<voi
     data: { status: 'failed', trace, workspacePath: null },
   })
 
-  const descendants = all.filter(t => parseList(t.dependencies).includes(taskId) && t.status !== 'failed')
   for (const dep of descendants) {
     removeWorktreeAndBranch(paths, dep.id, workspaceRoot)
     await prisma.task.updateMany({
@@ -201,52 +222,67 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<voi
 }
 
 export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<void> {
-  const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  const { review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
   if (review.status !== 'accepted') throw new ReviewActionError('ROLLBACK_PRECONDITION', 'Only accepted tasks can be rolled back')
 
   const all = await prisma.task.findMany({ where: { sessionId } }) as TaskRow[]
-  const downstream = all.filter(t => t.id !== taskId && parseList(t.dependencies).includes(taskId))
-  const acceptedDownstream = downstream.filter(t => parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })?.status === 'accepted')
+  const downstream = collectDescendants(all, taskId)
+  const acceptedDownstream = downstream.filter(t =>
+    parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })?.status === 'accepted'
+  )
   if (acceptedDownstream.length > 0 && !opts.cascade) {
     throw new ReviewActionError('ROLLBACK_CASCADE_REQUIRED', acceptedDownstream.map(t => t.id).join(', '))
   }
 
-  const diff = await getTaskDiff({ sessionId, taskId, baseSha: review.baseSha!, commitSha: review.commitSha!, workspaceRoot })
+  const meta = readMeta(sessionId, workspaceRoot)
+  const affectedIds = [taskId, ...(opts.cascade ? acceptedDownstream.map(t => t.id) : [])]
+  const plans: Array<{ id: string; baseSha: string; commitSha: string; files: string[] }> = []
+  for (const id of affectedIds) {
+    const row = all.find(t => t.id === id)
+    const r = row ? parseReviewState(row.trace, { hasWorkspace: !!row.workspacePath }) : null
+    if (!r?.baseSha || !r.commitSha) continue
+    const d = await getTaskDiff({ sessionId, taskId: id, baseSha: r.baseSha, commitSha: r.commitSha, workspaceRoot })
+    plans.push({ id, baseSha: r.baseSha, commitSha: r.commitSha, files: d.files })
+  }
   const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
   if (!session?.projectDir) throw new ReviewActionError('NO_PROJECT_DIR', 'Session has no projectDir')
 
-  for (const rel of diff.files) {
-    const expected = hash(gitShow(paths.integration, review.commitSha!, rel))
+  // Preflight against the FINAL accepted state, not the root task's post-state:
+  // a downstream task may have legitimately touched the same file afterwards.
+  for (const rel of new Set(plans.flatMap(p => p.files))) {
+    const expected = hash(gitShow(paths.integration, meta.acceptedSha, rel))
     if (hash(readProjectFile(session.projectDir, rel)) !== expected) {
       throw new ReviewActionError('ROLLBACK_CONFLICT', `file_modified: ${rel}`)
     }
   }
 
-  const affected = [taskId, ...(opts.cascade ? acceptedDownstream.map(t => t.id) : [])]
-  backupFiles(session.projectDir, join(paths.backupsDir, taskId), diff.files)
-  const meta = readMeta(sessionId, workspaceRoot)
+  const allFiles = [...new Set(plans.flatMap(p => p.files))]
+  const backupDir = join(paths.backupsDir, taskId)
+  backupFiles(session.projectDir, backupDir, allFiles)
   writeOperation(sessionId, {
-    type: 'rollback', stage: 'prepared', taskId, files: diff.files,
-    backupDir: join(paths.backupsDir, taskId),
-    prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
+    type: 'rollback', stage: 'prepared', taskId, files: allFiles, backupDir,
+    affectedIds, prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
   }, workspaceRoot)
 
-  // Reverse the file changes.
-  for (const rel of diff.files) {
-    const target = join(session.projectDir, rel)
-    const base = gitShow(paths.integration, review.baseSha!, rel)
-    if (base === null) {
-      if (existsSync(target)) rmSync(target, { force: true })
-    } else {
-      mkdirSync(dirname(target), { recursive: true })
-      writeFileSync(target, base)
+  // Reverse affected tasks in reverse accept order so later edits are undone first.
+  const orderIndex = (id: string) => meta.acceptedOrder.indexOf(id)
+  for (const plan of [...plans].sort((a, b) => orderIndex(b.id) - orderIndex(a.id))) {
+    for (const rel of plan.files) {
+      const target = join(session.projectDir, rel)
+      const base = gitShow(paths.integration, plan.baseSha, rel)
+      if (base === null) {
+        if (existsSync(target)) rmSync(target, { force: true })
+      } else {
+        mkdirSync(dirname(target), { recursive: true })
+        writeFileSync(target, base)
+      }
     }
   }
 
   // Rebuild accepted from baseline + remaining accepted tasks in accept order.
   try {
     git(['-C', paths.integration, 'checkout', '-B', 'accepted', meta.baselineSha])
-    const remaining = meta.acceptedOrder.filter(id => !affected.includes(id))
+    const remaining = meta.acceptedOrder.filter(id => !affectedIds.includes(id))
     for (const id of remaining) {
       const row = all.find(t => t.id === id)
       const r = row ? parseReviewState(row.trace, { hasWorkspace: !!row.workspacePath }) : null
@@ -257,15 +293,25 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     throw new ReviewActionError('ROLLBACK_REBUILD_FAILED', 'failed to rebuild accepted')
   }
 
-  meta.acceptedSha = git(['-C', paths.integration, 'rev-parse', 'HEAD']).trim()
-  meta.acceptedOrder = meta.acceptedOrder.filter(id => !affected.includes(id))
-  meta.lastStableAcceptedSha = meta.acceptedSha
-  writeMeta(sessionId, meta, workspaceRoot)
+  const freshMeta = readMeta(sessionId, workspaceRoot)
+  freshMeta.acceptedSha = git(['-C', paths.integration, 'rev-parse', 'HEAD']).trim()
+  freshMeta.acceptedOrder = freshMeta.acceptedOrder.filter(id => !affectedIds.includes(id))
+  freshMeta.lastStableAcceptedSha = freshMeta.acceptedSha
+  freshMeta.operation = {
+    type: freshMeta.operation?.type || 'rollback',
+    stage: 'applied',
+    ...(freshMeta.operation || {}),
+  }
+  writeMeta(sessionId, freshMeta, workspaceRoot)
 
-  await prisma.task.update({
-    where: { id: taskId },
-    data: { status: 'failed', trace: appendTrace(withReviewStatus(task.trace, 'rolled_back'), { ts: new Date().toISOString(), event: 'error', message: 'review rolled back' }), workspacePath: null },
-  })
+  for (const id of affectedIds) {
+    const row = all.find(t => t.id === id)
+    if (!row) continue
+    await prisma.task.update({
+      where: { id },
+      data: { status: 'failed', trace: appendTrace(withReviewStatus(row.trace, 'rolled_back'), { ts: new Date().toISOString(), event: 'error', message: 'review rolled back' }), workspacePath: null },
+    })
+  }
   for (const dep of downstream) {
     removeWorktreeAndBranch(paths, dep.id, workspaceRoot)
     await prisma.task.updateMany({
