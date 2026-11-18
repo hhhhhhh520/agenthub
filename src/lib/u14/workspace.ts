@@ -196,6 +196,9 @@ export function writeOperation(
   workspaceRoot?: string,
 ): void {
   const meta = readMeta(sessionId, workspaceRoot)
+  if (meta.operation && meta.operation.stage !== 'done') {
+    throw new Error('Pending U14 operation; run startup recovery before starting another review action')
+  }
   meta.operation = operation
   writeMeta(sessionId, meta, workspaceRoot)
 }

@@ -117,6 +117,21 @@ function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePaths>, ta
   void removeTaskWorktree({ sessionId: paths.sessionId, taskId, workspaceRoot })
 }
 
+/** Earliest affected task's baseline wins when several tasks touched the same file. */
+export function buildRollbackTargetRevs(
+  plans: Array<{ id: string; baseSha: string; files: string[] }>,
+  acceptedOrder: string[],
+): Record<string, string> {
+  const targetRevs: Record<string, string> = {}
+  const sorted = [...plans].sort((a, b) => acceptedOrder.indexOf(a.id) - acceptedOrder.indexOf(b.id))
+  for (const plan of sorted) {
+    for (const rel of plan.files) {
+      if (!(rel in targetRevs)) targetRevs[rel] = plan.baseSha
+    }
+  }
+  return targetRevs
+}
+
 export async function acceptTask(sessionId: string, taskId: string, opts: { force?: boolean } = {}): Promise<void> {
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
   const deps = parseList(task.dependencies)
@@ -263,15 +278,12 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   const backupDir = join(paths.backupsDir, `rollback-${opId}`)
   backupFiles(session.projectDir, backupDir, allFiles)
   // Map each file to the baseline revision that defines its post-rollback state.
-  // Later (descending) reverses overwrite earlier ones; the final value is the
-  // earliest accepted task's baseline — exactly what normal rollback produces.
-  const targetRevs: Record<string, string> = {}
-  for (const plan of [...plans].sort((a, b) => orderIndex(a.id) - orderIndex(b.id))) {
-    for (const rel of plan.files) targetRevs[rel] = plan.baseSha
-  }
+  // Earliest affected task wins for files touched by multiple tasks.
+  const targetRevs = buildRollbackTargetRevs(plans, meta.acceptedOrder)
+  const absentBefore = allFiles.filter(rel => !existsSync(join(session.projectDir, rel)))
   writeOperation(sessionId, {
     type: 'rollback', stage: 'prepared', taskId, files: allFiles, backupDir,
-    targetRevs, affectedIds, descendantIds: downstream.map(t => t.id),
+    targetRevs, affectedIds, descendantIds: downstream.map(t => t.id), absentBefore,
     prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
   }, workspaceRoot)
 
@@ -299,18 +311,32 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
       if (r?.commitSha) git(['-C', paths.integration, 'cherry-pick', r.commitSha])
     }
   } catch {
-    // Restore the pre-rollback project files before dropping the journal.
+    // Restore disk, branch and metadata together; only then drop the journal.
+    let consistent = true
     for (const rel of allFiles) {
       const backup = join(backupDir, rel)
       const target = join(session.projectDir, rel)
-      if (existsSync(backup)) {
-        mkdirSync(dirname(target), { recursive: true })
-        writeFileSync(target, readFileSync(backup))
-      } else if (existsSync(target)) {
-        rmSync(target, { force: true })
+      try {
+        if (existsSync(backup)) {
+          mkdirSync(dirname(target), { recursive: true })
+          writeFileSync(target, readFileSync(backup))
+        } else if (existsSync(target)) {
+          rmSync(target, { force: true })
+        }
+      } catch {
+        consistent = false
       }
     }
-    clearOperation(sessionId, workspaceRoot)
+    let resetOk = true
+    try {
+      try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* not in cherry-pick */ }
+      git(['-C', paths.integration, 'reset', '--hard', meta.acceptedSha])
+      writeMeta(sessionId, meta, workspaceRoot)
+    } catch {
+      resetOk = false
+      consistent = false
+    }
+    if (consistent && resetOk) clearOperation(sessionId, workspaceRoot)
     throw new ReviewActionError('ROLLBACK_REBUILD_FAILED', 'failed to rebuild accepted')
   }
 

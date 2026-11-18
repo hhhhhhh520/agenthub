@@ -3,8 +3,9 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync
 import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
 import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
-import { readMeta, writeMeta, clearOperation, git, gitBuffer, getWorkspacePaths, removeSessionWorkspace } from '@/lib/u14/workspace'
+import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths, removeSessionWorkspace } from '@/lib/u14/workspace'
 import { withReviewStatus } from '@/lib/u14/review'
+import { transitionPhase } from '@/lib/orchestrator/state-machine'
 
 interface OperationLog {
   type?: string
@@ -13,6 +14,7 @@ interface OperationLog {
   files?: string[]
   newFiles?: string[]
   targetRevs?: Record<string, string>
+  absentBefore?: string[]
   affectedIds?: string[]
   descendantIds?: string[]
   prevAcceptedSha?: string
@@ -21,13 +23,23 @@ interface OperationLog {
 }
 
 async function cleanupWorktree(paths: ReturnType<typeof getWorkspacePaths>, taskId: string): Promise<void> {
+  let removed = true
   try {
     git(['-C', paths.integration, 'worktree', 'remove', '--force', join(paths.tasksDir, taskId)])
-  } catch { /* best effort */ }
+  } catch {
+    if (existsSync(join(paths.tasksDir, taskId))) removed = false
+  }
   try {
     git(['-C', paths.integration, 'branch', '-D', `task/${taskId}`])
   } catch { /* best effort */ }
-  await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
+  if (removed) {
+    await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
+  }
+}
+
+async function ensureExecutionPhase(sessionId: string): Promise<void> {
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true } })
+  if (session?.phase === 'done') await transitionPhase(sessionId, 'execute')
 }
 
 async function finalizeReview(sessionId: string, paths: ReturnType<typeof getWorkspacePaths>, op: OperationLog): Promise<void> {
@@ -90,28 +102,40 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
           await cleanupWorktree(paths, id)
         }
         clearOperation(sessionId)
+        await ensureExecutionPhase(sessionId)
       } else if (op.stage === 'applied' && op.taskId) {
         await finalizeReview(sessionId, paths, op)
         clearOperation(sessionId)
-      } else if (op.stage === 'prepared' && op.type === 'rollback' && op.targetRevs && session?.projectDir) {
-        // Replay the rollback target state: write the baseline content or delete.
-        for (const rel of op.files || []) {
-          const target = join(session.projectDir, rel)
-          let content: Buffer | null = null
-          try {
-            content = gitBuffer(['-C', paths.integration, 'show', `${op.targetRevs[rel]}:${rel}`])
-          } catch {
-            content = null
-          }
-          if (content === null) {
-            if (existsSync(target)) rmSync(target, { force: true })
-          } else {
-            mkdirSync(dirname(target), { recursive: true })
-            writeFileSync(target, content)
+        if (op.type === 'rollback') await ensureExecutionPhase(sessionId)
+      } else if (op.stage === 'prepared' && op.type === 'rollback' && session?.projectDir) {
+        // Prepared = restore the pre-rollback state, not finish the rollback:
+        // files from backup (delete ones that were absent), accepted/order back
+        // to the previous snapshot, task review stays accepted.
+        if (op.backupDir && existsSync(op.backupDir)) {
+          for (const rel of op.files || []) {
+            const backup = join(op.backupDir, rel)
+            const target = join(session.projectDir, rel)
+            if (existsSync(backup)) {
+              mkdirSync(dirname(target), { recursive: true })
+              writeFileSync(target, readFileSync(backup))
+            }
           }
         }
-        await finalizeReview(sessionId, paths, op)
-        clearOperation(sessionId)
+        for (const rel of op.absentBefore || []) {
+          const target = join(session.projectDir, rel)
+          if (existsSync(target)) rmSync(target, { force: true })
+        }
+        try {
+          try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* not in cherry-pick */ }
+          git(['-C', paths.integration, 'reset', '--hard', op.prevAcceptedSha!])
+          meta.acceptedSha = op.prevAcceptedSha!
+          meta.acceptedOrder = op.prevAcceptedOrder || []
+          meta.operation = null
+          writeMeta(sessionId, meta)
+          clearOperation(sessionId)
+        } catch {
+          // Leave the journal in place; retry on next startup.
+        }
       } else if (op.stage === 'prepared' && op.prevAcceptedSha) {
         // Interrupted Accept: restore the pre-accept files and delete new files.
         if (session?.projectDir && op.backupDir && existsSync(op.backupDir)) {
@@ -151,8 +175,9 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
             try { git(['-C', paths.integration, 'branch', '-D', `task/${taskId}`]) } catch { /* best effort */ }
           }
         }
-        meta.activeBatch = null
-        writeMeta(sessionId, meta)
+        const fresh = readMeta(sessionId)
+        fresh.activeBatch = null
+        writeMeta(sessionId, fresh)
       } catch { /* best effort */ }
     }
   }

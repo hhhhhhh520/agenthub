@@ -159,9 +159,10 @@
 
 - 新增 `src/lib/u14/`（config/paths/git/types/workspace/review/actions/reconcile）、`src/lib/execution/`（audit/trace/quality-gates/pipeline/u14-pipeline）、4 个任务审查 API、TaskDiffDialog。
 - `executeTaskBatch` 支持 `workDirByTaskId`；U14 flag on 时任务在隔离 worktree 执行，projectDir 只在 Accept 写入。
-- 全量测试：**170 files / 1732 passed / 3 skipped**；`npm run build` 通过；UI 3100（flag on）无 console/page error；dev server 已停止，端口释放。
+- 全量测试：**171 files / 1734 passed / 3 skipped**；`npm run build` 通过；UI 3100（flag on）无 console/page error；dev server 已停止，端口释放。
 - 第二轮复核修复：基于基线的 Diff（暂存/删除/重命名两端）、隔离助手恢复 staged/deleted tracked 文件、依赖拓扑顺序、回滚后代状态不再被覆盖、rollback operation stage、Accept 新增文件恢复、Reject 根任务恢复。
 - 第三轮复核修复：保留 Git 原始大小写；依赖顺序按依赖边拓扑；prepared Rollback 按 targetRevs 重放；Reject/Accept/Rollback 恢复清理 worktree、workspacePath 与全部后代；回滚重建失败时恢复项目文件。
+- 第四轮复核修复：prepared Rollback 改为恢复操作前状态（文件/accepted/acceptedOrder 一致，任务保持 accepted）；同一文件级联 targetRevs 取最早基线；Git 重建失败同时恢复磁盘、accepted HEAD 与 meta，只有一致时才清日志；恢复补齐 done→execute 与工作树清理。
 - 尚未完成：golden path 实跑、analytics 基线、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、质量门（纠偏/LLM 审查/preflight）、三项既有 UI 问题、运行文档更新、推送。
 
 ## Phase 3 — LATER（触发式，不主动做）
