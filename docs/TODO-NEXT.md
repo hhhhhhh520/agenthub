@@ -165,6 +165,7 @@
 - 第四轮复核修复：prepared Rollback 改为恢复操作前状态（文件/accepted/acceptedOrder 一致，任务保持 accepted）；同一文件级联 targetRevs 取最早基线；Git 重建失败同时恢复磁盘、accepted HEAD 与 meta，只有一致时才清日志；恢复补齐 done→execute 与工作树清理。
 - 第五轮复核修复：未完成 operation 检查提前到备份之前；Accept 备份目录按 opId 唯一；Rollback 补偿只有磁盘/Git/meta 全一致才清日志；工作树清理与阶段更新失败时保留日志；prepared Accept/Rollback 恢复失败保留日志供重试。
 - 第六轮复核修复：operation 绑定操作时 `projectDir`（切换项目时拒绝恢复）；待恢复期间阻止续跑/redo/切换项目目录；缺失必需备份时保留日志；正常 Accept/Rollback/Reject 收尾（工作树、workspacePath、done→execute）全部成功后才清日志。
+- 第七轮复核修复：工作区/任务/恢复日志统一绑定创建时 `projectDir`（旧日志回退到 meta.projectDir）；切换项目后旧任务 Accept/Reject/Rollback 返回 409；允许 PUT 改回绑定目录；正常收尾未完成时 API 返回 202 `recoveryPending`，UI 显示警告而非成功。
 - 尚未完成：golden path 实跑、analytics 基线、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、质量门（纠偏/LLM 审查/preflight）、三项既有 UI 问题、运行文档更新、推送。
 
 ## Phase 3 — LATER（触发式，不主动做）

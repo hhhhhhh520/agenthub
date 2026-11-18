@@ -19,12 +19,13 @@ export async function POST(
   }
   try {
     const body = await request.json().catch(() => ({}))
-    await acceptTask(sessionId, taskId, { force: body?.force === true })
-    return NextResponse.json({ ok: true, taskId })
+    const result = await acceptTask(sessionId, taskId, { force: body?.force === true })
+    return NextResponse.json({ ok: true, taskId, ...result }, { status: result.recoveryPending ? 202 : 200 })
   } catch (err) {
     if (err instanceof ReviewActionError) {
       const status = err.code === 'ACCEPT_CONFLICT' ? 409
         : err.code === 'MERGE_CONFLICT' ? 409
+        : err.code === 'PROJECT_MISMATCH' || err.code === 'OPERATION_PENDING' ? 409
         : err.code === 'TASK_NOT_FOUND' ? 404
         : 400
       return NextResponse.json({ error: err.code, message: err.message }, { status })

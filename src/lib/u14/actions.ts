@@ -1,7 +1,7 @@
 /** U14 review actions: Accept / Reject / Rollback. Used by API routes. */
 import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs'
-import { dirname, join } from 'path'
+import { dirname, join, resolve } from 'path'
 import { prisma } from '@/lib/db'
 import { git, gitBuffer, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff, removeTaskWorktree } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
@@ -148,8 +148,19 @@ function assertNoPendingOperation(sessionId: string, workspaceRoot: string): voi
   }
 }
 
-export async function acceptTask(sessionId: string, taskId: string, opts: { force?: boolean } = {}): Promise<void> {
+async function assertWorkspaceMatchesProject(sessionId: string, workspaceRoot: string): Promise<void> {
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+  if (!session?.projectDir) throw new ReviewActionError('NO_PROJECT_DIR', 'Session has no projectDir')
+  let meta
+  try { meta = readMeta(sessionId, workspaceRoot) } catch { return }
+  if (resolve(meta.projectDir) !== resolve(session.projectDir)) {
+    throw new ReviewActionError('PROJECT_MISMATCH', `Workspace belongs to ${meta.projectDir}, session is now ${session.projectDir}`)
+  }
+}
+
+export async function acceptTask(sessionId: string, taskId: string, opts: { force?: boolean } = {}): Promise<{ recoveryPending: boolean }> {
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
   const deps = parseList(task.dependencies)
   const accepted = await acceptedTaskIds(sessionId)
@@ -223,10 +234,12 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   }
   // Keep the journal if cleanup is incomplete; startup recovery will retry it.
   if (removed && pathCleared) clearOperation(sessionId, workspaceRoot)
+  return { recoveryPending: !(removed && pathCleared) }
 }
 
-export async function rejectTask(sessionId: string, taskId: string): Promise<void> {
+export async function rejectTask(sessionId: string, taskId: string): Promise<{ recoveryPending: boolean }> {
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
   if (review.status !== 'pending') throw new ReviewActionError('REJECT_PRECONDITION', 'Only pending tasks can be rejected')
 
@@ -264,10 +277,12 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<voi
     if (!phase.ok) cleanupOk = false
   }
   if (cleanupOk) clearOperation(sessionId, workspaceRoot)
+  return { recoveryPending: !cleanupOk }
 }
 
-export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<void> {
+export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<{ recoveryPending: boolean }> {
   const { review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
   if (review.status !== 'accepted') throw new ReviewActionError('ROLLBACK_PRECONDITION', 'Only accepted tasks can be rolled back')
 
@@ -411,4 +426,5 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     if (!phase.ok) cleanupOk = false
   }
   if (cleanupOk) clearOperation(sessionId, workspaceRoot)
+  return { recoveryPending: !cleanupOk }
 }

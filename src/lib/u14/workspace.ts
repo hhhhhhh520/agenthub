@@ -227,7 +227,13 @@ export async function ensureSessionWorkspace({
 
   const paths = getWorkspacePaths(sessionId, workspaceRoot)
   assertWorkspaceRootSafe(paths.root, absProject)
-  if (existsSync(paths.metaPath)) return paths // idempotent re-entry
+  if (existsSync(paths.metaPath)) {
+    const meta = readMeta(sessionId, workspaceRoot)
+    if (resolve(meta.projectDir) !== absProject) {
+      throw new Error(`Workspace for session ${sessionId} belongs to ${meta.projectDir}, not ${absProject}`)
+    }
+    return paths
+  }
 
   mkdirSync(paths.root, { recursive: true, mode: 0o700 })
   mkdirSync(paths.integration, { recursive: true })

@@ -19,12 +19,12 @@ export async function POST(
   }
   try {
     const body = await request.json().catch(() => ({}))
-    await rollbackTask(sessionId, taskId, { cascade: body?.cascade === true })
-    return NextResponse.json({ ok: true, taskId })
+    const result = await rollbackTask(sessionId, taskId, { cascade: body?.cascade === true })
+    return NextResponse.json({ ok: true, taskId, ...result }, { status: result.recoveryPending ? 202 : 200 })
   } catch (err) {
     if (err instanceof ReviewActionError) {
       const status = err.code === 'TASK_NOT_FOUND' ? 404
-        : err.code === 'ROLLBACK_CASCADE_REQUIRED' || err.code === 'ROLLBACK_CONFLICT' ? 409
+        : err.code === 'ROLLBACK_CASCADE_REQUIRED' || err.code === 'ROLLBACK_CONFLICT' || err.code === 'PROJECT_MISMATCH' || err.code === 'OPERATION_PENDING' ? 409
         : 400
       return NextResponse.json({ error: err.code, message: err.message }, { status })
     }

@@ -59,6 +59,11 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
       if (meta.operation) {
         return NextResponse.json({ error: 'OPERATION_PENDING', message: '上一审查操作尚未恢复完成，请重启服务或先完成恢复再重做' }, { status: 409 })
       }
+      const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+      const { resolve } = await import('path')
+      if (session?.projectDir && resolve(meta.projectDir) !== resolve(session.projectDir)) {
+        return NextResponse.json({ error: 'PROJECT_MISMATCH', message: '隔离工作区属于另一个项目目录，不能重做' }, { status: 409 })
+      }
     } catch { /* workspace may not exist */ }
   }
 

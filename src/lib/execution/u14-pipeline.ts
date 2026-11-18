@@ -155,7 +155,12 @@ export async function handleExecutionU14(
   }
 
   const workspaceRoot = getWorkspaceRoot()
-  await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+  try {
+    await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+  } catch (err) {
+    sendEvent({ agentId: 'orchestrator', type: 'error', content: `隔离工作区不可用：${err instanceof Error ? err.message : String(err)}` })
+    return
+  }
   const initialMeta = readMeta(sessionId, workspaceRoot)
   if (initialMeta.operation) {
     sendEvent({ agentId: 'orchestrator', type: 'error', content: '上一审查操作尚未恢复完成，请重启服务或先完成恢复再续跑' })

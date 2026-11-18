@@ -6,6 +6,7 @@ import { cleanupShadowGit } from '@/lib/services/shadow-git'
 import { isU14Enabled } from '@/lib/u14/config'
 import { readMeta } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
+import { resolve } from 'path'
 import { removeSessionWorkspace } from '@/lib/u14/workspace'
 import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
 import { markSessionDeleting, clearSessionDeleting, isSessionDeleting } from '@/lib/session-lifecycle'
@@ -76,8 +77,12 @@ export async function PUT(
   if (projectDir !== undefined && isU14Enabled()) {
     try {
       const meta = readMeta(id, getWorkspaceRoot())
-      if (meta.operation) {
-        return NextResponse.json({ error: 'OPERATION_PENDING', message: '上一审查操作尚未恢复完成，暂不能切换项目目录' }, { status: 409 })
+      const boundDir = typeof meta.operation?.projectDir === 'string' ? meta.operation.projectDir : meta.projectDir
+      if (typeof projectDir === 'string' && boundDir && resolve(projectDir) !== resolve(boundDir)) {
+        return NextResponse.json({
+          error: 'PROJECT_BOUND',
+          message: `该会话的隔离工作区绑定在 ${boundDir}，只能改回该目录；如需换项目请新建会话`,
+        }, { status: 409 })
       }
     } catch { /* no workspace yet */ }
   }

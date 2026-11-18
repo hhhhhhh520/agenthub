@@ -18,12 +18,12 @@ export async function POST(
     return NextResponse.json({ error: 'SESSION_BUSY' }, { status: 429 })
   }
   try {
-    await rejectTask(sessionId, taskId)
-    return NextResponse.json({ ok: true, taskId })
+    const result = await rejectTask(sessionId, taskId)
+    return NextResponse.json({ ok: true, taskId, ...result }, { status: result.recoveryPending ? 202 : 200 })
   } catch (err) {
     if (err instanceof ReviewActionError) {
       const status = err.code === 'TASK_NOT_FOUND' ? 404
-        : err.code === 'REJECT_ACCEPTED_DOWNSTREAM' ? 409
+        : err.code === 'REJECT_ACCEPTED_DOWNSTREAM' || err.code === 'PROJECT_MISMATCH' || err.code === 'OPERATION_PENDING' ? 409
         : 400
       return NextResponse.json({ error: err.code, message: err.message }, { status })
     }

@@ -4,6 +4,8 @@ import { parseReviewState } from '@/lib/u14/review'
 import { getTaskDiff } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { isU14Enabled } from '@/lib/u14/config'
+import { readMeta } from '@/lib/u14/workspace'
+import { resolve } from 'path'
 
 export async function GET(
   _request: Request,
@@ -17,6 +19,13 @@ export async function GET(
   if (!task || task.sessionId !== sessionId) {
     return NextResponse.json({ error: 'Task not found' }, { status: 404 })
   }
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+  try {
+    const meta = readMeta(sessionId, getWorkspaceRoot())
+    if (session?.projectDir && resolve(meta.projectDir) !== resolve(session.projectDir)) {
+      return NextResponse.json({ error: 'PROJECT_MISMATCH', message: '该任务属于另一个项目目录' }, { status: 409 })
+    }
+  } catch { /* no workspace */ }
   const review = parseReviewState(task.trace, { hasWorkspace: !!task.workspacePath })
   if (!review?.baseSha || !review.commitSha) {
     return NextResponse.json({ error: 'NO_DIFF', review }, { status: 404 })

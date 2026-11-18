@@ -1,6 +1,6 @@
 /** Startup reconciliation for U14 isolated workspaces (best-effort). */
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'fs'
-import { dirname, join } from 'path'
+import { dirname, join, resolve } from 'path'
 import { prisma } from '@/lib/db'
 import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
 import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths, removeSessionWorkspace } from '@/lib/u14/workspace'
@@ -91,8 +91,9 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
     if (meta.operation) {
       const op = meta.operation as OperationLog
       const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
-      const projectDir = op.projectDir || session?.projectDir
-      const projectMatches = !op.projectDir || session?.projectDir === op.projectDir
+      const boundDir = op.projectDir || meta.projectDir
+      const projectDir = boundDir
+      const projectMatches = !!boundDir && !!session?.projectDir && resolve(session.projectDir) === resolve(boundDir)
 
       if (!projectMatches) {
         // Never write one project's backup into another project; keep the journal.

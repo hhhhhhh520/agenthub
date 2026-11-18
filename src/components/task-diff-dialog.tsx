@@ -75,7 +75,11 @@ export function TaskDiffDialog({
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.error || json.message || '操作失败')
-      toast.success(action === 'accept' ? '已合入项目目录' : action === 'reject' ? '已拒绝' : '已回滚')
+      if (json.recoveryPending) {
+        toast.warning('操作已应用，但恢复收尾未完成；重启服务后会自动重试')
+      } else {
+        toast.success(action === 'accept' ? '已合入项目目录' : action === 'reject' ? '已拒绝' : '已回滚')
+      }
       onOpenChange(false)
       onReviewed()
     } catch (err) {
