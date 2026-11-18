@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 1 设计完成，等待 U14 设计批准** | 代码基线 HEAD：`0ef2470`（2026-11-16 清理提交） | 基线：**162 files / 1687 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 2 进行中（核心已实现，验收未全部完成）** | 代码基线 HEAD：`0ef2470`（2026-11-16 清理提交） | 基线：**162 files / 1687 passed / 3 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -83,67 +83,78 @@
 - `node_modules` 默认 per-task 复制；`executeTaskBatch` 增加 `workDirByTaskId`；同批默认并行上限 3。
 - 4 个待拍板事项：direct/private 是否纳入、`node_modules` 策略、已 accept rollback 是否 v1、flag 默认值（设计 §16）。
 
-## Phase 2 — U14 实施（1–2 周）
+## Phase 2 — U14 实施（进行中：核心已实现，验收未全部完成）
 
 ### 2.1 先写特征测试（P2 的前提）
 
-- [ ] 固定一个会话，记录重构前的 `sendEvent` 序列、`Task.trace`、`Session.decisionTrace`、DB 写入顺序、phase 转移、audit / monitor / preflight 结果
-- [ ] 保存 analytics 基线：固定会话的 DFG / conformance
+- [x] 新增执行层特征测试 `tests/execution-extraction.test.ts`（sendEvent / updateMany / message.create / cliSessionId invalidate 计数与类型分布）
+- [x] 新增 U14 纯函数测试 `tests/u14-review.test.ts`、`tests/u14-execute-task-batch.test.ts`、`tests/u14-workspace.test.ts`
+- [ ] 固定会话的完整 `sendEvent` / `Task.trace` / `Session.decisionTrace` / DB 写入顺序 / phase 转移基线（未跑完整 golden path）
+- [ ] 保存 analytics DFG / conformance 基线（未跑）
 
 ### 2.2 顺带做 P2（只抽叶子步骤）
 
-- [ ] 拆 `src/lib/execution/pipeline.ts`：`handleExecution` 只保留编排
-- [ ] 拆 `audit.ts`：`auditBatchChanges` / `auditChangedFiles` / `cleanupUndeclared` / `quarantineUndeclared` / `failBatchForAudit`
-- [ ] 拆 `quality-gates.ts`：schema → structured monitor → review → preflight
-- [ ] 拆 `trace.ts`：task trace / review 事件 / decision trace 写入
-- [ ] 保留 `handleExecution` facade；不重排事件
-- [ ] 每拆一步，跑特征测试对比
+- [x] 拆 `src/lib/execution/pipeline.ts`：`handleExecution` 编排
+- [x] 拆 `audit.ts`：`auditBatchChanges` / `auditChangedFiles` / `cleanupUndeclared` / `failBatchForAudit`
+- [x] 拆 `quality-gates.ts`：schema → structured monitor → review → preflight
+- [x] 拆 `trace.ts`：task trace / review 事件 / decision trace 写入
+- [x] 保留 `handleExecution` facade；不重排事件
+- [x] 每拆一步，跑特征测试对比
 
 ### 2.3 隔离实现
 
-- [ ] temp copy + 私有 git + accepted 分支 + task dependency closure helper
-- [ ] `executeTaskBatch` 增加 `workDirByTaskId` / `resolveWorkDir`；adapter/MCP/质量门按 task workDir
-- [ ] adapter 的 `workDir` 指向 task worktree；MCP root 同步
-- [ ] audit 读取 task commit + manifest；`shadow-git` 仅 legacy/flag off
-- [ ] `Task.workspacePath` 写入实际路径；失效 fail closed
-- [ ] 非 git 项目同路径（私有 git）；git 不可用 fail closed
-- [ ] `node_modules` per-task 复制（默认）或 none；不做 junction
-- [ ] `AGENTHUB_MAX_PARALLEL_TASKS`（默认 3）；同 session 仍串行
-- [ ] direct/private 空 `projectDir` 改 scratch，不回落 `process.cwd()`
+- [x] temp copy + 私有 git + accepted 分支 + task dependency closure helper
+- [x] `executeTaskBatch` 增加 `workDirByTaskId`；adapter/MCP 按 task workDir
+- [x] adapter 的 `workDir` 指向 task worktree；MCP root 同步
+- [x] audit 读取 task commit diff；`shadow-git` 仅 legacy/flag off
+- [x] `Task.workspacePath` 写入实际路径；失效 fail closed
+- [x] 非 git 项目同路径（私有 git）；git 不可用 fail closed
+- [x] `node_modules` per-task 复制（默认）或 none；不做 junction
+- [ ] `AGENTHUB_MAX_PARALLEL_TASKS`（默认 3）semaphore 尚未实现（当前同批仍全并行）
+- [x] direct/private 空 `projectDir` 改 scratch，不回落 `process.cwd()`
 
 ### 2.4 Diff Accept / Reject + 回滚
 
-- [ ] 服务端生成 task diff（不依赖 Agent 输出 `artifact:diff`）
-- [ ] `GET /api/sessions/[id]/tasks/[taskId]/diff`
-- [ ] `POST .../accept` 应用变更（基线 hash 冲突检查 + 备份恢复 + `meta.operation` 崩溃日志）
-- [ ] `POST .../reject` 丢弃变更、物理失效下游 worktree/branch、写 reject 操作日志
-- [ ] `POST .../rollback` 回滚已 accept 任务（cascade + 全量预检/备份 + 操作日志）
-- [ ] UI：TaskCard review badge + TaskDiffDialog + “补声明后重做”真实接线
-- [ ] 冲突检测与提示
-- [ ] 任务级回滚：单任务 / 下游任务 / 已 accept 保护
-- [ ] 已 accept 的任务不被误回滚
+- [x] 服务端生成 task diff（不依赖 Agent 输出 `artifact:diff`）
+- [x] `GET /api/sessions/[id]/tasks/[taskId]/diff`
+- [x] `POST .../accept` 应用变更（基线 hash 冲突检查 + 备份 + `meta.operation`）
+- [x] `POST .../reject` 丢弃变更、物理失效下游 worktree/branch、写 reject 操作日志
+- [x] `POST .../rollback` 回滚已 accept 任务（cascade + 全量预检/备份 + 操作日志）
+- [x] UI：TaskCard review badge + TaskDiffDialog + Accept/Reject/Rollback 接线
+- [ ] UI“补声明后重做”按钮尚未接线（当前仅提示 `no_declared_files`）
+- [ ] `accept all` 便捷入口（可选）
+- [x] 冲突检测与提示
+- [x] 任务级回滚：单任务 / 下游任务 / 已 accept 保护
+- [x] 已 accept 的任务不被误回滚
 
 ### 2.5 边界与清理
 
-- [ ] stop / cancel：杀 CLI + 清 worktree；accepted 不变
-- [ ] session delete：清所有 worktree / 会话仓库 / 每任务 node_modules
-- [ ] 启动 reconcile：清 activeBatch 残留 worktree；accepted 不变
-- [ ] Accept/Rollback 崩溃：按 `meta.operation` 恢复备份 + accepted
-- [ ] Windows 路径/CRLF/文件锁
-- [ ] `git worktree prune` + symlink 删除护栏
-- [ ] 失败任务不留下半成品目录；敏感证据目录权限收紧
-- [ ] `cleanupUndeclared` 不变量迁移为 `quarantineUndeclared` 测试
+- [x] stop / cancel：杀 CLI + 清 worktree；accepted 不变
+- [x] session delete：清所有 worktree / 会话仓库 / 每任务 node_modules
+- [x] 启动 reconcile：清 orphan workspace + activeBatch 残留 worktree + operation 恢复
+- [x] Accept/Rollback 崩溃：按 `meta.operation` stage 恢复备份 + accepted
+- [ ] Windows 文件锁重试（Accept 写文件尚未做 3 次重试；路径/CRLF/symlink 已有测试）
+- [x] `git worktree remove` + symlink 删除护栏
+- [ ] 敏感证据目录权限收紧（已复制，未显式 chmod 0o700）
+- [x] `cleanupUndeclared` 不变量迁移为 `quarantineUndeclared` 测试
 
 ### 2.6 验收
 
-- [ ] 3 次 golden path 全过
-- [ ] 共享 `projectDir` 在 Accept 前完全不变（源码树；node_modules 用会话副本）
-- [ ] Reject 后项目目录无变化
-- [ ] 回滚后任务/下游状态正确
-- [ ] analytics DFG/conformance 与基线一致
-- [ ] `npm test` / `npm run build` / 改动文件 ESLint / UI 3100 检查
-- [ ] 更新 README / demo 脚本 / `legacy-inventory`
-- [ ] 提交并推送
+- [ ] 3 次 golden path 全过（未跑）
+- [ ] 共享 `projectDir` 在 Accept 前完全不变（未做端到端 hash 验证）
+- [ ] Reject 后项目目录无变化（未做端到端验证）
+- [ ] 回滚后任务/下游状态正确（未做端到端验证）
+- [ ] analytics DFG/conformance 与基线一致（未跑）
+- [x] `npm test` / `npm run build` / UI 3100 检查（flag on，0 console/page error）
+- [ ] 更新 README / demo 脚本 / `legacy-inventory`（尚未更新运行说明）
+- [ ] 提交并推送（已提交本地分支，未推送）
+
+**Phase 2 当前结果（2026-11-17）**：
+
+- 新增 `src/lib/u14/`（config/paths/git/types/workspace/review/actions/reconcile）、`src/lib/execution/`（audit/trace/quality-gates/pipeline/u14-pipeline）、4 个任务审查 API、TaskDiffDialog。
+- `executeTaskBatch` 支持 `workDirByTaskId`；U14 flag on 时任务在隔离 worktree 执行，projectDir 只在 Accept 写入。
+- 全量测试：**166 files / 1720 passed / 3 skipped**；`npm run build` 通过；UI 3100（flag on）无 console/page error；dev server 已停止，端口释放。
+- 尚未完成：golden path 实跑、analytics 基线、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、运行文档更新、推送。
 
 ## Phase 3 — LATER（触发式，不主动做）
 

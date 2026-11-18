@@ -84,9 +84,18 @@ export async function POST(
     }
 
     const permissionMode = currentSession.permissionMode as 'default' | 'auto'
-    const workDir = currentSession.projectDir && currentSession.projectDir.trim()
-      ? currentSession.projectDir.trim()
-      : process.cwd()
+    // U14: never fall back to process.cwd() (the application source tree).
+    // Task-type sessions require an explicit projectDir; direct/private chats
+    // get an empty scratch directory so they cannot overwrite AgentHub itself.
+    const trimmedDir = currentSession.projectDir?.trim()
+    let workDir = trimmedDir || ''
+    if (!workDir && currentSession.type !== 'group') {
+      const { tmpdir } = await import('os')
+      const { join } = await import('path')
+      workDir = join(tmpdir(), 'agenthub-scratch', sessionId)
+      const { mkdirSync } = await import('fs')
+      mkdirSync(workDir, { recursive: true })
+    }
 
     // /permission command
     if (message.trim().startsWith('/permission')) {

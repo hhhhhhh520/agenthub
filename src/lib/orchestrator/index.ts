@@ -421,7 +421,9 @@ export async function executeTaskBatch(
   // contract v1 §1.1: 跨批权威 result（来自 DB task.result）。本批 task 若依赖前批 task，从这里查
   priorResults?: Map<string, string>,
   // contract v1 §1.1: 前批 task 的描述 + outputSchema，用于结构化注入 <dependency> 标签
-  priorTaskMeta?: Map<string, PriorTaskMeta>
+  priorTaskMeta?: Map<string, PriorTaskMeta>,
+  // U14: per-task isolated worktree. When absent, all tasks use the single projectDir (legacy).
+  workDirByTaskId?: Map<string, string>
 ): Promise<{ results: Map<string, { result: string; sessionId?: string }>, preloadedIds: string[], failedTaskIds: string[], failedTaskReasons: Record<string, string> }> {
   if (chatSessionId && isSessionCancelled(chatSessionId)) {
     throw new SessionCancelledError(chatSessionId)
@@ -488,14 +490,15 @@ export async function executeTaskBatch(
 
       try {
         const platform = (agent.platform || 'claude-code') as AdapterConfig['platform']
+        const taskWorkDir = workDirByTaskId?.get(task.id) || projectDir
         const adapter = createAdapter({ platform })
         const mcpConfig = chatSessionId
-          ? buildMCPConfig(chatSessionId, agent.name, projectDir || '')
+          ? buildMCPConfig(chatSessionId, agent.name, taskWorkDir || '')
           : undefined
         const toolsList = parseAgentTools(agent.tools)
         await adapter.connect({
           platform,
-          workDir: projectDir,
+          workDir: taskWorkDir,
           model: agent.model || undefined,
           baseUrl: agent.baseUrl,
           apiKey: agent.apiKey,

@@ -3,6 +3,8 @@ import { prisma } from '@/lib/db'
 import { hasLoneSurrogates } from '@/lib/utils'
 import { cleanupAttachmentFiles } from '@/lib/attachment-cleanup'
 import { cleanupShadowGit } from '@/lib/services/shadow-git'
+import { isU14Enabled } from '@/lib/u14/config'
+import { removeSessionWorkspace } from '@/lib/u14/workspace'
 import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
 import { markSessionDeleting, clearSessionDeleting, isSessionDeleting } from '@/lib/session-lifecycle'
 import { waitForSessionUnlock } from '@/lib/session-lock'
@@ -158,6 +160,15 @@ export async function DELETE(
         cleanupShadowGit(sess.projectDir, id)
       } catch (e) {
         console.warn(`[DELETE /sessions/${id}] cleanupShadowGit 失败,目录可能需手动清理:`, e)
+      }
+    }
+
+    // U14: remove the isolated workspace (source, worktrees, node_modules copies, backups).
+    if (isU14Enabled()) {
+      try {
+        await removeSessionWorkspace(id)
+      } catch (e) {
+        console.warn(`[DELETE /sessions/${id}] removeSessionWorkspace 失败,启动时会重试:`, e)
       }
     }
 

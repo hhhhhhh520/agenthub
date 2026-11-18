@@ -134,7 +134,7 @@ handleExecution
 | 双 CLI（Claude Code / OpenCode） | ✅ 可用 | 单元测试覆盖两条适配器；run3 golden path 同一会话混合 Claude Code（前端）+ OpenCode（后端/测试） |
 | 停止 / 删除时杀真实 CLI 进程 | ✅ 已验证 | 真实 stop 测试：`total=1, exited=1, unconfirmed=[]`；私聊停止会先显示一条“执行失败: ... cancelled”再结束（UX 小缺口，未修） |
 | Diff Accept / Reject | ⚠️ 未接线 | 解析器/组件/accept API 存在，但没有 prompt 让 Agent 输出 `artifact:diff`；accept 写入 `workspaces/<sessionId>`，不是 `projectDir`。留给 U14 |
-| 隔离工作区 / 任务级回滚 | ❌ 未实现 | 当前所有 Agent 直接写共享 `Session.projectDir`；设计见 [U14](design/u14-isolated-workspace.md)，待批准 |
+| 隔离工作区 / 任务级回滚 | ⚠️ 已实现（flag on 生效） | 代码见 `src/lib/u14/`；默认 flag `off`；设计见 [U14](design/u14-isolated-workspace.md)，验收状态见 TODO-NEXT Phase 2 |
 | outputSchema | ⚠️ 软校验 | 缺字段/缺 JSON 只告警；结构化监控会把它当纠偏信号，产生“警告 + 纠偏”两条消息 |
 | preflight 命令 | ⚠️ 默认关闭 | `EXPERIMENT_PREFLIGHT_VERIFY=on` 才执行；只记 trace，不纠偏 |
 | 认证 / 多用户 | ❌ 无 | 只在本机运行；不要公网暴露 |

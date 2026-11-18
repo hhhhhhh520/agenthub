@@ -1,0 +1,279 @@
+/** U14 review actions: Accept / Reject / Rollback. Used by API routes. */
+import { createHash } from 'crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs'
+import { dirname, join } from 'path'
+import { prisma } from '@/lib/db'
+import { git, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff, removeTaskWorktree } from '@/lib/u14/workspace'
+import { getWorkspaceRoot } from '@/lib/u14/config'
+import { parseReviewState, canAcceptTask, withReviewStatus, type ReviewEvent } from '@/lib/u14/review'
+import { appendTrace } from '@/lib/execution/trace'
+import { transitionPhase } from '@/lib/orchestrator/state-machine'
+
+export class ReviewActionError extends Error {
+  constructor(public readonly code: string, message: string) {
+    super(message)
+    this.name = 'ReviewActionError'
+  }
+}
+
+interface TaskRow {
+  id: string
+  sessionId: string
+  status: string
+  dependencies: string | null
+  trace: string | null
+  workspacePath: string | null
+}
+
+function parseList(raw: string | null | undefined): string[] {
+  try {
+    const v = JSON.parse(raw || '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function hash(content: string | Buffer | null): string | null {
+  if (content === null) return null
+  return createHash('sha256').update(content).digest('hex')
+}
+
+function readProjectFile(projectDir: string, rel: string): string | Buffer | null {
+  const full = join(projectDir, rel)
+  if (!existsSync(full)) return null
+  return readFileSync(full)
+}
+
+function gitShow(integration: string, rev: string, rel: string): string | null {
+  try {
+    return git(['-C', integration, 'show', `${rev}:${rel}`])
+  } catch {
+    return null
+  }
+}
+
+function commitHas(integration: string, rev: string, rel: string): boolean {
+  try {
+    git(['-C', integration, 'cat-file', '-e', `${rev}:${rel}`])
+    return true
+  } catch {
+    return false
+  }
+}
+
+function backupFiles(projectDir: string, backupDir: string, files: string[]): void {
+  mkdirSync(backupDir, { recursive: true })
+  for (const rel of files) {
+    const content = readProjectFile(projectDir, rel)
+    if (content === null) continue
+    const target = join(backupDir, rel)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, content)
+  }
+}
+
+async function loadTask(sessionId: string, taskId: string): Promise<{ task: TaskRow; review: ReviewEvent; workspaceRoot: string; paths: ReturnType<typeof getWorkspacePaths> }> {
+  const task = await prisma.task.findUnique({ where: { id: taskId } }) as TaskRow | null
+  if (!task || task.sessionId !== sessionId) throw new ReviewActionError('TASK_NOT_FOUND', 'Task not found')
+  const hasWorkspace = !!task.workspacePath
+  const review = parseReviewState(task.trace, { hasWorkspace })
+  if (!review) throw new ReviewActionError('NO_REVIEW', 'No review state')
+  const workspaceRoot = getWorkspaceRoot()
+  return { task, review, workspaceRoot, paths: getWorkspacePaths(sessionId, workspaceRoot) }
+}
+
+async function acceptedTaskIds(sessionId: string): Promise<Set<string>> {
+  const tasks = await prisma.task.findMany({ where: { sessionId }, select: { id: true, trace: true, workspacePath: true } })
+  return new Set(tasks
+    .filter(t => parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })?.status === 'accepted')
+    .map(t => t.id))
+}
+
+function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePaths>, taskId: string, workspaceRoot: string): void {
+  try {
+    const branch = `task/${taskId}`
+    git(['-C', paths.integration, 'worktree', 'remove', '--force', join(paths.tasksDir, taskId)])
+    git(['-C', paths.integration, 'branch', '-D', branch])
+  } catch { /* best effort */ }
+  void removeTaskWorktree({ sessionId: paths.sessionId, taskId, workspaceRoot })
+}
+
+export async function acceptTask(sessionId: string, taskId: string, opts: { force?: boolean } = {}): Promise<void> {
+  const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  const deps = parseList(task.dependencies)
+  const accepted = await acceptedTaskIds(sessionId)
+  const check = canAcceptTask(review, deps, accepted)
+  if (!check.ok) throw new ReviewActionError('ACCEPT_PRECONDITION', check.reason || 'Cannot accept')
+
+  const diff = await getTaskDiff({ sessionId, taskId, baseSha: review.baseSha!, commitSha: review.commitSha!, workspaceRoot })
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+  if (!session?.projectDir) throw new ReviewActionError('NO_PROJECT_DIR', 'Session has no projectDir')
+
+  // Conflict preflight before any write or operation journal.
+  if (!opts.force) {
+    for (const rel of diff.files) {
+      const base = hash(gitShow(paths.integration, review.baseSha!, rel))
+      const current = hash(readProjectFile(session.projectDir, rel))
+      if (base !== current) {
+        throw new ReviewActionError('ACCEPT_CONFLICT', `file_modified: ${rel}`)
+      }
+    }
+  }
+
+  const backupDir = join(paths.backupsDir, taskId)
+  backupFiles(session.projectDir, backupDir, diff.files)
+  const meta = readMeta(sessionId, workspaceRoot)
+  writeOperation(sessionId, {
+    type: 'accept', stage: 'prepared', taskId, files: diff.files, backupDir,
+    prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
+  }, workspaceRoot)
+
+  try {
+    git(['-C', paths.integration, 'cherry-pick', review.commitSha!])
+  } catch {
+    try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* ignore */ }
+    clearOperation(sessionId, workspaceRoot)
+    throw new ReviewActionError('MERGE_CONFLICT', 'cherry-pick conflict')
+  }
+
+  for (const rel of diff.files) {
+    const target = join(session.projectDir, rel)
+    if (!commitHas(paths.integration, review.commitSha!, rel)) {
+      if (existsSync(target)) rmSync(target, { force: true })
+      continue
+    }
+    const content = gitShow(paths.integration, review.commitSha!, rel)
+    if (content === null) continue
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, content)
+  }
+
+  meta.acceptedSha = git(['-C', paths.integration, 'rev-parse', 'HEAD']).trim()
+  meta.acceptedOrder = [...meta.acceptedOrder, taskId]
+  meta.lastStableAcceptedSha = meta.acceptedSha
+  writeMeta(sessionId, meta, workspaceRoot)
+
+  await prisma.task.update({
+    where: { id: taskId },
+    data: { trace: withReviewStatus(task.trace, 'accepted') },
+  })
+  clearOperation(sessionId, workspaceRoot)
+  removeWorktreeAndBranch(paths, taskId, workspaceRoot)
+  await prisma.task.update({ where: { id: taskId }, data: { workspacePath: null } })
+}
+
+export async function rejectTask(sessionId: string, taskId: string): Promise<void> {
+  const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  if (review.status !== 'pending') throw new ReviewActionError('REJECT_PRECONDITION', 'Only pending tasks can be rejected')
+
+  const all = await prisma.task.findMany({ where: { sessionId } }) as TaskRow[]
+  const acceptedDownstream = all.filter(t =>
+    t.id !== taskId && parseList(t.dependencies).includes(taskId) &&
+    parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })?.status === 'accepted'
+  )
+  if (acceptedDownstream.length > 0) {
+    throw new ReviewActionError('REJECT_ACCEPTED_DOWNSTREAM', acceptedDownstream.map(t => t.id).join(', '))
+  }
+
+  writeOperation(sessionId, { type: 'reject', stage: 'prepared', taskId, descendantIds: [] }, workspaceRoot)
+  removeWorktreeAndBranch(paths, taskId, workspaceRoot)
+
+  const trace = appendTrace(withReviewStatus(task.trace, 'rejected'), {
+    ts: new Date().toISOString(), event: 'error', message: 'review rejected',
+  })
+  await prisma.task.update({
+    where: { id: taskId, status: 'completed' },
+    data: { status: 'failed', trace, workspacePath: null },
+  })
+
+  const descendants = all.filter(t => parseList(t.dependencies).includes(taskId) && t.status !== 'failed')
+  for (const dep of descendants) {
+    removeWorktreeAndBranch(paths, dep.id, workspaceRoot)
+    await prisma.task.updateMany({
+      where: { id: dep.id },
+      data: { status: 'blocked', trace: appendTrace(dep.trace || '[]', { ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}` }) },
+    })
+  }
+  clearOperation(sessionId, workspaceRoot)
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true } })
+  if (session?.phase === 'done') await transitionPhase(sessionId, 'execute')
+}
+
+export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<void> {
+  const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  if (review.status !== 'accepted') throw new ReviewActionError('ROLLBACK_PRECONDITION', 'Only accepted tasks can be rolled back')
+
+  const all = await prisma.task.findMany({ where: { sessionId } }) as TaskRow[]
+  const downstream = all.filter(t => t.id !== taskId && parseList(t.dependencies).includes(taskId))
+  const acceptedDownstream = downstream.filter(t => parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })?.status === 'accepted')
+  if (acceptedDownstream.length > 0 && !opts.cascade) {
+    throw new ReviewActionError('ROLLBACK_CASCADE_REQUIRED', acceptedDownstream.map(t => t.id).join(', '))
+  }
+
+  const diff = await getTaskDiff({ sessionId, taskId, baseSha: review.baseSha!, commitSha: review.commitSha!, workspaceRoot })
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+  if (!session?.projectDir) throw new ReviewActionError('NO_PROJECT_DIR', 'Session has no projectDir')
+
+  for (const rel of diff.files) {
+    const expected = hash(gitShow(paths.integration, review.commitSha!, rel))
+    if (hash(readProjectFile(session.projectDir, rel)) !== expected) {
+      throw new ReviewActionError('ROLLBACK_CONFLICT', `file_modified: ${rel}`)
+    }
+  }
+
+  const affected = [taskId, ...(opts.cascade ? acceptedDownstream.map(t => t.id) : [])]
+  backupFiles(session.projectDir, join(paths.backupsDir, taskId), diff.files)
+  const meta = readMeta(sessionId, workspaceRoot)
+  writeOperation(sessionId, {
+    type: 'rollback', stage: 'prepared', taskId, files: diff.files,
+    backupDir: join(paths.backupsDir, taskId),
+    prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
+  }, workspaceRoot)
+
+  // Reverse the file changes.
+  for (const rel of diff.files) {
+    const target = join(session.projectDir, rel)
+    const base = gitShow(paths.integration, review.baseSha!, rel)
+    if (base === null) {
+      if (existsSync(target)) rmSync(target, { force: true })
+    } else {
+      mkdirSync(dirname(target), { recursive: true })
+      writeFileSync(target, base)
+    }
+  }
+
+  // Rebuild accepted from baseline + remaining accepted tasks in accept order.
+  try {
+    git(['-C', paths.integration, 'checkout', '-B', 'accepted', meta.baselineSha])
+    const remaining = meta.acceptedOrder.filter(id => !affected.includes(id))
+    for (const id of remaining) {
+      const row = all.find(t => t.id === id)
+      const r = row ? parseReviewState(row.trace, { hasWorkspace: !!row.workspacePath }) : null
+      if (r?.commitSha) git(['-C', paths.integration, 'cherry-pick', r.commitSha])
+    }
+  } catch {
+    clearOperation(sessionId, workspaceRoot)
+    throw new ReviewActionError('ROLLBACK_REBUILD_FAILED', 'failed to rebuild accepted')
+  }
+
+  meta.acceptedSha = git(['-C', paths.integration, 'rev-parse', 'HEAD']).trim()
+  meta.acceptedOrder = meta.acceptedOrder.filter(id => !affected.includes(id))
+  meta.lastStableAcceptedSha = meta.acceptedSha
+  writeMeta(sessionId, meta, workspaceRoot)
+
+  await prisma.task.update({
+    where: { id: taskId },
+    data: { status: 'failed', trace: appendTrace(withReviewStatus(task.trace, 'rolled_back'), { ts: new Date().toISOString(), event: 'error', message: 'review rolled back' }), workspacePath: null },
+  })
+  for (const dep of downstream) {
+    removeWorktreeAndBranch(paths, dep.id, workspaceRoot)
+    await prisma.task.updateMany({
+      where: { id: dep.id },
+      data: { status: 'blocked', trace: appendTrace(dep.trace || '[]', { ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}` }) },
+    })
+  }
+  clearOperation(sessionId, workspaceRoot)
+  const s = await prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true } })
+  if (s?.phase === 'done') await transitionPhase(sessionId, 'execute')
+}

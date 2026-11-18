@@ -14,6 +14,8 @@ import { CreateAgentDialog } from '@/components/create-agent-dialog'
 import { ProviderImportDialog } from '@/components/provider-import-dialog'
 import { TaskCard } from '@/components/task-card'
 import { TaskTraceDialog, type TraceEntry } from '@/components/task-trace-dialog'
+import { TaskDiffDialog } from '@/components/task-diff-dialog'
+import { parseReviewState } from '@/lib/u14/review'
 import { EmptyState } from '@/components/empty-state'
 import {
   isSystemTask,
@@ -62,6 +64,7 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   const [tasksLoading, setTasksLoading] = useState(true)
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
   const [traceTask, setTraceTask] = useState<Task | null>(null)
+  const [diffTask, setDiffTask] = useState<Task | null>(null)
   const [tab, setTab] = useState<'agents' | 'tasks'>('tasks')
   const [showCreate, setShowCreate] = useState(false)
   const [showImport, setShowImport] = useState(false)
@@ -124,6 +127,14 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
       } catch {
         map.set(task.id, [])
       }
+    }
+    return map
+  }, [tasks])
+
+  const reviewStatuses = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const task of tasks) {
+      map.set(task.id, parseReviewState(task.trace, { hasWorkspace: !!task.trace?.includes('review') })?.status || '')
     }
     return map
   }, [tasks])
@@ -281,6 +292,8 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                           expanded={expandedTasks.has(task.id)}
                           onToggle={() => toggleTask(task.id)}
                           onOpenTrace={() => setTraceTask(task)}
+                          reviewStatus={reviewStatuses.get(task.id)}
+                          onOpenDiff={() => setDiffTask(task)}
                           onRedo={() => {
                             setRedoTask(task)
                             setRedoDescription(task.description)
@@ -308,6 +321,7 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                         expanded={expandedTasks.has(task.id)}
                         onToggle={() => toggleTask(task.id)}
                         onOpenTrace={() => setTraceTask(task)}
+                        reviewStatus={reviewStatuses.get(task.id)}
                       />
                     ))}
                   </div>
@@ -450,6 +464,13 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
         title={traceTaskTitle}
         entries={traceTask ? (parsedTraces.get(traceTask.id) || []) : []}
         raw={traceTask?.trace || ''}
+      />
+      <TaskDiffDialog
+        open={!!diffTask}
+        onOpenChange={(open) => { if (!open) setDiffTask(null) }}
+        sessionId={sessionId || ''}
+        taskId={diffTask?.id || null}
+        onReviewed={() => setRedoPollFast(v => !v)}
       />
     </div>
   )

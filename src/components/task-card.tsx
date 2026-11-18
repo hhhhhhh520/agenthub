@@ -80,6 +80,8 @@ export interface TaskCardProps {
   onToggle: () => void
   onOpenTrace: () => void
   onRedo?: () => void
+  reviewStatus?: string
+  onOpenDiff?: () => void
 }
 
 export function TaskCard({
@@ -90,6 +92,8 @@ export function TaskCard({
   onToggle,
   onOpenTrace,
   onRedo,
+  reviewStatus,
+  onOpenDiff,
 }: TaskCardProps) {
   const system = isSystemTask(task.description)
   const title = system ? systemTaskTitle(task.description) : taskDisplayTitle(task.description)
@@ -126,6 +130,11 @@ export function TaskCard({
             <span className={STATUS_TONE[task.status] || 'text-gray-400'}>
               {TASK_STATUS_LABELS[task.status] || task.status}
             </span>
+            {reviewStatus && reviewStatus !== 'not_applicable' && (
+              <span className="text-indigo-600 dark:text-indigo-400">
+                {reviewStatus === 'pending' ? '待合入' : reviewStatus === 'accepted' ? '已合入' : reviewStatus === 'rejected' ? '已拒绝' : '已回滚'}
+              </span>
+            )}
             {agentName && <span>{agentName}</span>}
             <TaskDuration task={task} />
             {files.length > 0 && <span>{files.length} 个文件</span>}
@@ -141,6 +150,15 @@ export function TaskCard({
               className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
             >
               轨迹 {traceCount}
+            </button>
+          )}
+          {onOpenDiff && (reviewStatus === 'pending' || reviewStatus === 'accepted') && (
+            <button
+              type="button"
+              onClick={onOpenDiff}
+              className="text-xs text-indigo-500 hover:underline whitespace-nowrap"
+            >
+              Diff
             </button>
           )}
           {canRedo && (

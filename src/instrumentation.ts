@@ -19,6 +19,15 @@ export async function register(): Promise<void> {
     const { cleanupOrphanShadowGits } = await import('@/lib/services/shadow-git')
     const sessions = await prisma.session.findMany({ select: { id: true, projectDir: true } })
     const validIds = new Set(sessions.map(s => s.id))
+
+    // U14: clean orphan workspaces and recover interrupted Accept/Rollback operations.
+    try {
+      const { reconcileU14Workspaces } = await import('@/lib/u14/reconcile')
+      await reconcileU14Workspaces(validIds)
+    } catch {
+      // best-effort
+    }
+
     const projectDirs = [...new Set(sessions.map(s => s.projectDir).filter(Boolean))]
     for (const dir of projectDirs) {
       try {

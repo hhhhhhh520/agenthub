@@ -1,0 +1,34 @@
+import { NextResponse } from 'next/server'
+import { acquireSessionLock } from '@/lib/session-lock'
+import { isU14Enabled } from '@/lib/u14/config'
+import { rejectTask, ReviewActionError } from '@/lib/u14/actions'
+
+export async function POST(
+  _request: Request,
+  { params }: { params: Promise<{ id: string; taskId: string }> }
+) {
+  if (!isU14Enabled()) {
+    return NextResponse.json({ error: 'ISOLATION_DISABLED' }, { status: 409 })
+  }
+  const { id: sessionId, taskId } = await params
+  let release: () => void
+  try {
+    release = await acquireSessionLock(sessionId)
+  } catch {
+    return NextResponse.json({ error: 'SESSION_BUSY' }, { status: 429 })
+  }
+  try {
+    await rejectTask(sessionId, taskId)
+    return NextResponse.json({ ok: true, taskId })
+  } catch (err) {
+    if (err instanceof ReviewActionError) {
+      const status = err.code === 'TASK_NOT_FOUND' ? 404
+        : err.code === 'REJECT_ACCEPTED_DOWNSTREAM' ? 409
+        : 400
+      return NextResponse.json({ error: err.code, message: err.message }, { status })
+    }
+    throw err
+  } finally {
+    release()
+  }
+}
