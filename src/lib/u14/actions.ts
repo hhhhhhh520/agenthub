@@ -132,8 +132,16 @@ export function buildRollbackTargetRevs(
   return targetRevs
 }
 
+function assertNoPendingOperation(sessionId: string, workspaceRoot: string): void {
+  const meta = readMeta(sessionId, workspaceRoot)
+  if (meta.operation && meta.operation.stage !== 'done') {
+    throw new ReviewActionError('OPERATION_PENDING', 'Previous review operation is not recovered yet')
+  }
+}
+
 export async function acceptTask(sessionId: string, taskId: string, opts: { force?: boolean } = {}): Promise<void> {
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  assertNoPendingOperation(sessionId, workspaceRoot)
   const deps = parseList(task.dependencies)
   const accepted = await acceptedTaskIds(sessionId)
   const check = canAcceptTask(review, deps, accepted)
@@ -154,12 +162,13 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
     }
   }
 
-  const backupDir = join(paths.backupsDir, taskId)
+  const opId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const backupDir = join(paths.backupsDir, `accept-${opId}`)
   const newFiles = diff.files.filter(rel => !existsSync(join(session.projectDir, rel)))
   backupFiles(session.projectDir, backupDir, diff.files)
   const metaBefore = readMeta(sessionId, workspaceRoot)
   const operation = {
-    type: 'accept', stage: 'prepared', taskId, files: diff.files, newFiles, backupDir,
+    type: 'accept', stage: 'prepared', taskId, opId, files: diff.files, newFiles, backupDir,
     prevAcceptedSha: metaBefore.acceptedSha, prevAcceptedOrder: [...metaBefore.acceptedOrder],
   }
   writeOperation(sessionId, operation, workspaceRoot)
@@ -203,6 +212,7 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
 
 export async function rejectTask(sessionId: string, taskId: string): Promise<void> {
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  assertNoPendingOperation(sessionId, workspaceRoot)
   if (review.status !== 'pending') throw new ReviewActionError('REJECT_PRECONDITION', 'Only pending tasks can be rejected')
 
   const all = await prisma.task.findMany({ where: { sessionId } }) as TaskRow[]
@@ -239,6 +249,7 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<voi
 
 export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<void> {
   const { review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+  assertNoPendingOperation(sessionId, workspaceRoot)
   if (review.status !== 'accepted') throw new ReviewActionError('ROLLBACK_PRECONDITION', 'Only accepted tasks can be rolled back')
 
   const all = await prisma.task.findMany({ where: { sessionId } }) as TaskRow[]
@@ -331,12 +342,14 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     try {
       try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* not in cherry-pick */ }
       git(['-C', paths.integration, 'reset', '--hard', meta.acceptedSha])
-      writeMeta(sessionId, meta, workspaceRoot)
     } catch {
       resetOk = false
-      consistent = false
     }
-    if (consistent && resetOk) clearOperation(sessionId, workspaceRoot)
+    if (consistent && resetOk) {
+      meta.operation = null
+      writeMeta(sessionId, meta, workspaceRoot)
+      clearOperation(sessionId, workspaceRoot)
+    }
     throw new ReviewActionError('ROLLBACK_REBUILD_FAILED', 'failed to rebuild accepted')
   }
 
