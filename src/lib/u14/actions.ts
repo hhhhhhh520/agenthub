@@ -140,10 +140,11 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   }
 
   const backupDir = join(paths.backupsDir, taskId)
+  const newFiles = diff.files.filter(rel => !existsSync(join(session.projectDir, rel)))
   backupFiles(session.projectDir, backupDir, diff.files)
   const metaBefore = readMeta(sessionId, workspaceRoot)
   const operation = {
-    type: 'accept', stage: 'prepared', taskId, files: diff.files, backupDir,
+    type: 'accept', stage: 'prepared', taskId, files: diff.files, newFiles, backupDir,
     prevAcceptedSha: metaBefore.acceptedSha, prevAcceptedOrder: [...metaBefore.acceptedOrder],
   }
   writeOperation(sessionId, operation, workspaceRoot)
@@ -298,9 +299,9 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   freshMeta.acceptedOrder = freshMeta.acceptedOrder.filter(id => !affectedIds.includes(id))
   freshMeta.lastStableAcceptedSha = freshMeta.acceptedSha
   freshMeta.operation = {
+    ...(freshMeta.operation || {}),
     type: freshMeta.operation?.type || 'rollback',
     stage: 'applied',
-    ...(freshMeta.operation || {}),
   }
   writeMeta(sessionId, freshMeta, workspaceRoot)
 
@@ -313,10 +314,14 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     })
   }
   for (const dep of downstream) {
+    // Affected tasks were already marked rolled_back above; do not overwrite
+    // their review state with a stale trace loaded before the rollback.
+    if (affectedIds.includes(dep.id)) continue
     removeWorktreeAndBranch(paths, dep.id, workspaceRoot)
+    const fresh = await prisma.task.findUnique({ where: { id: dep.id }, select: { trace: true } })
     await prisma.task.updateMany({
       where: { id: dep.id },
-      data: { status: 'blocked', trace: appendTrace(dep.trace || '[]', { ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}` }) },
+      data: { status: 'blocked', trace: appendTrace(fresh?.trace || '[]', { ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}` }) },
     })
   }
   clearOperation(sessionId, workspaceRoot)

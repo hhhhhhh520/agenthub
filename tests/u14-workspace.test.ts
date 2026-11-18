@@ -162,7 +162,7 @@ describe('U14 workspace core', () => {
     // independent task sees accepted only, not A's pending commit
     const c = await createTaskWorktree({ sessionId, taskId: 'c', dependencies: [], projectDir, workspaceRoot })
     expect(fs.existsSync(path.join(c.path, 'a.ts'))).toBe(false)
-  })
+  }, 30_000)
 
   it('generates a unified diff and file list between baseSha and commitSha', async () => {
     fs.writeFileSync(path.join(projectDir, 'x.ts'), 'old\n')

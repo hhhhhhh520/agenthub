@@ -37,4 +37,20 @@ describe('quarantineUndeclared keeps tracked files intact', () => {
     expect(existsSync(join(worktree, 'notes.txt'))).toBe(true)
     expect(readFileSync(join(worktree, 'notes.txt'), 'utf8')).toBe('baseline\n')
   })
+
+  it('discards a staged edit as well as the worktree edit', () => {
+    git(['add', 'notes.txt'], worktree)
+    const undeclared = ['notes.txt']
+    quarantineUndeclared(worktree, [], [], shared, quarantine, undeclared)
+    expect(readFileSync(join(worktree, 'notes.txt'), 'utf8')).toBe('baseline\n')
+    expect(git(['-C', worktree, 'status', '--porcelain', '-z']).replace(/\0/g, '')).toBe('')
+  })
+
+  it('restores a tracked file that the agent deleted', () => {
+    rmSync(join(worktree, 'notes.txt'))
+    const undeclared = ['notes.txt']
+    quarantineUndeclared(worktree, [], [], shared, quarantine, undeclared)
+    expect(existsSync(join(worktree, 'notes.txt'))).toBe(true)
+    expect(readFileSync(join(worktree, 'notes.txt'), 'utf8')).toBe('baseline\n')
+  })
 })

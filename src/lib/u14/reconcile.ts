@@ -1,5 +1,5 @@
 /** Startup reconciliation for U14 isolated workspaces (best-effort). */
-import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'fs'
 import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
 import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
@@ -23,19 +23,31 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
     const paths = getWorkspacePaths(sessionId)
 
     if (meta.operation) {
-      const op = meta.operation as { type?: string; stage?: string; backupDir?: string; files?: string[]; prevAcceptedSha?: string; prevAcceptedOrder?: string[]; taskId?: string; descendantIds?: string[] }
+      const op = meta.operation as { type?: string; stage?: string; backupDir?: string; files?: string[]; newFiles?: string[]; affectedIds?: string[]; prevAcceptedSha?: string; prevAcceptedOrder?: string[]; taskId?: string; descendantIds?: string[] }
       if (op.type === 'reject') {
-        // Replay descendant invalidation that may have been lost on crash.
+        // Replay the whole reject: root task + every transitive descendant.
+        if (op.taskId) {
+          const root = await prisma.task.findUnique({ where: { id: op.taskId }, select: { trace: true } })
+          if (root) {
+            await prisma.task.update({
+              where: { id: op.taskId },
+              data: { status: 'failed', trace: withReviewStatus(root.trace, 'rejected'), workspacePath: null },
+            })
+          }
+        }
         for (const id of op.descendantIds || []) {
           await prisma.task.updateMany({ where: { id, status: { not: 'failed' } }, data: { status: 'blocked' } })
         }
         clearOperation(sessionId)
       } else if (op.stage === 'applied' && op.taskId) {
-        // Files and accepted branch are already committed; finalize the review state.
-        const task = await prisma.task.findUnique({ where: { id: op.taskId }, select: { trace: true } })
-        if (task) {
-          const status = op.type === 'rollback' ? 'rolled_back' : 'accepted'
-          await prisma.task.update({ where: { id: op.taskId }, data: { trace: withReviewStatus(task.trace, status) } })
+        // Files and accepted branch are already committed; finalize review states.
+        const status = op.type === 'rollback' ? 'rolled_back' : 'accepted'
+        const statusUpdate = op.type === 'rollback' ? { status: 'failed' } : {}
+        for (const id of op.affectedIds || [op.taskId]) {
+          const task = await prisma.task.findUnique({ where: { id }, select: { trace: true } })
+          if (task) {
+            await prisma.task.update({ where: { id }, data: { ...statusUpdate, trace: withReviewStatus(task.trace, status) } })
+          }
         }
         clearOperation(sessionId)
       } else if (op.stage === 'prepared' && op.prevAcceptedSha) {
@@ -48,6 +60,13 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
             const target = join(session.projectDir, rel)
             mkdirSync(dirname(target), { recursive: true })
             writeFileSync(target, readFileSync(backup))
+          }
+        }
+        // Files that did not exist before Accept have no backup; delete them.
+        if (session?.projectDir) {
+          for (const rel of op.newFiles || []) {
+            const target = join(session.projectDir, rel)
+            if (existsSync(target)) rmSync(target, { force: true })
           }
         }
         try {

@@ -35,7 +35,7 @@ import { join } from 'path'
 
 const MAX_ITERATIONS_FACTOR = MAX_CORRECTION_RETRIES + 1
 
-interface U14TaskRow {
+export interface U14TaskRow {
   id: string
   description: string
   status: string
@@ -59,27 +59,23 @@ function parseList(raw: string | null | undefined): string[] {
 }
 
 /** Parse `git status --porcelain` into normalized relative paths. */
-export function changedPaths(worktree: string): string[] {
-  // -z avoids quoting/escaping; -uall expands untracked directories into files.
-  const out = git(['-C', worktree, 'status', '--porcelain', '-z', '-uall'])
-  const parts = out.split('\0')
+export function changedPaths(worktree: string, baseSha: string): string[] {
+  // Diff against the task baseline (not `git status`) so staged edits, deletions
+  // and renames are all captured relative to the task's starting commit.
+  // --no-renames keeps both the old and new path of a rename.
+  const tracked = git(['-C', worktree, 'diff', '--name-only', '-z', '--no-renames', baseSha])
+  const untracked = git(['-C', worktree, 'ls-files', '--others', '--exclude-standard', '-z'])
   const paths: string[] = []
-  for (let i = 0; i < parts.length; i++) {
-    const record = parts[i]
-    if (!record) continue
-    const status = record.slice(0, 2)
-    let path = record.slice(3)
-    if (status.includes('R') || status.includes('C')) {
-      // rename/copy records store the new path in the next NUL-separated field.
-      path = parts[++i] || path
+  for (const chunk of [tracked, untracked]) {
+    for (const raw of chunk.split('\0')) {
+      const normalized = normalizePath(raw.replace(/^"|"$/g, ''))
+      if (normalized) paths.push(normalized)
     }
-    const normalized = normalizePath(path.replace(/^"|"$/g, ''))
-    if (normalized) paths.push(normalized)
   }
   return paths
 }
 
-function dependencyClosure(deps: string[], tasks: U14TaskRow[]): string[] {
+export function dependencyClosure(deps: string[], tasks: U14TaskRow[]): string[] {
   const byId = new Map(tasks.map(t => [t.id, t]))
   const seen = new Set<string>()
   const queue = [...deps]
@@ -91,7 +87,9 @@ function dependencyClosure(deps: string[], tasks: U14TaskRow[]): string[] {
       if (!seen.has(next)) queue.push(next)
     }
   }
-  return [...seen]
+  // Apply in task-creation (topological) order: ancestors before descendants.
+  const order = new Map(tasks.map((t, i) => [t.id, i]))
+  return [...seen].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
 }
 
 /** Dependency commits are taken from each upstream task's review event. */
@@ -276,7 +274,7 @@ export async function handleExecutionU14(
       const info = worktreeInfo.get(taskId)!
       const ownDeclared = parseList(task.declaredFiles)
       const otherDeclared = tasks.filter(t => t.id !== taskId).flatMap(t => parseList(t.declaredFiles))
-      const changed = changedPaths(info.path)
+      const changed = changedPaths(info.path, info.baseSha)
       const undeclared = changed.filter(f => !ownDeclared.some(d => normalizePath(d) === f))
       const sensitive = pickSensitive(undeclared)
       if (sensitive.length > 0) {

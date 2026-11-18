@@ -12,6 +12,7 @@ import { changedPaths } from '../src/lib/execution/u14-pipeline'
 
 describe('U14 changedPaths', () => {
   let dir: string
+  let base: string
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'u14-diff-'))
     git(['init', '-q'], dir)
@@ -20,6 +21,7 @@ describe('U14 changedPaths', () => {
     writeFileSync(join(dir, 'tracked.txt'), 'one\n')
     git(['add', '-A'], dir)
     git(['commit', '-qm', 'base'], dir)
+    base = git(['-C', dir, 'rev-parse', 'HEAD'], dir).trim()
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -28,18 +30,36 @@ describe('U14 changedPaths', () => {
     git(['add', '-A'], dir)
     git(['commit', '-qm', 'add notes'], dir)
     writeFileSync(join(dir, 'notes.txt'), 'changed\n')
-    expect(changedPaths(dir)).toContain('notes.txt')
+    expect(changedPaths(dir, base)).toContain('notes.txt')
   })
 
   it('expands untracked files inside a new directory', () => {
     mkdirSync(join(dir, 'src'))
     writeFileSync(join(dir, 'src', 'main.txt'), 'hello\n')
-    expect(changedPaths(dir)).toContain('src/main.txt')
+    expect(changedPaths(dir, base)).toContain('src/main.txt')
   })
 
   it('does not report the collapsed directory name', () => {
     mkdirSync(join(dir, 'src'))
     writeFileSync(join(dir, 'src', 'main.txt'), 'hello\n')
-    expect(changedPaths(dir)).not.toContain('src/')
+    expect(changedPaths(dir, base)).not.toContain('src/')
+  })
+
+  it('includes staged edits relative to the baseline', () => {
+    writeFileSync(join(dir, 'tracked.txt'), 'staged\n')
+    git(['add', 'tracked.txt'], dir)
+    expect(changedPaths(dir, base)).toContain('tracked.txt')
+  })
+
+  it('includes deletions of existing files', () => {
+    rmSync(join(dir, 'tracked.txt'))
+    expect(changedPaths(dir, base)).toContain('tracked.txt')
+  })
+
+  it('includes both sides of a git mv', () => {
+    git(['mv', 'tracked.txt', 'renamed.txt'], dir)
+    const paths = changedPaths(dir, base)
+    expect(paths).toContain('tracked.txt')
+    expect(paths).toContain('renamed.txt')
   })
 })

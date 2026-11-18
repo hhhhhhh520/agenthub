@@ -361,12 +361,14 @@ export async function getTaskDiff({
     paths.integration,
     'diff',
     '--name-only',
+    '-z',
+    '--no-renames',
     '--no-ext-diff',
     baseSha,
     commitSha,
   ])
   const files = nameOnly
-    .split(/\r?\n/)
+    .split('\0')
     .map((f) => normalizeRelative(f.trim()))
     .filter(Boolean)
   const diff = git([
@@ -438,17 +440,23 @@ export function quarantineUndeclared(
       throw new Error(`Undeclared path escapes worktree: ${raw}`)
     }
 
+    const tracked = isTrackedInHead(worktree, rel)
     if (!existsSync(src)) {
-      result.missing.push(rel)
+      if (tracked) {
+        // The agent deleted a tracked file: restore it from the baseline commit.
+        try { git(['-C', worktree, 'checkout', 'HEAD', '--', rel]) } catch { /* best effort */ }
+      } else {
+        result.missing.push(rel)
+      }
       continue
     }
     mkdirSync(dirname(dest), { recursive: true })
-    if (isTrackedInHead(worktree, rel)) {
-      // Preserve the agent's edit as evidence, but put the baseline file back so
-      // the task commit does not record an accidental deletion.
+    if (tracked) {
+      // Copy the edit as evidence, then reset BOTH index and worktree to the
+      // baseline commit (git checkout -- would keep a staged edit).
       copyFileSync(src, dest)
       try {
-        git(['-C', worktree, 'checkout', '--', rel])
+        git(['-C', worktree, 'checkout', 'HEAD', '--', rel])
       } catch {
         // Best effort; if restore fails, fall back to keeping the file in place.
         copyFileSync(dest, src)
