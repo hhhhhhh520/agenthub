@@ -79,6 +79,15 @@ export function normalizeRelative(p: string): string {
   return p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '')
 }
 
+/** Compare paths using platform semantics (Windows is case-insensitive). */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => {
+    const resolved = resolve(p)
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+  }
+  return norm(a) === norm(b)
+}
+
 function isTaskIdSafe(taskId: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(taskId) && taskId !== '.' && taskId !== '..'
 }

@@ -31,6 +31,7 @@ import {
   getWorkspacePaths,
   isAcceptPathSafe,
   normalizeRelative,
+  samePath,
 } from './paths'
 import type {
   CommitTaskChangesOptions,
@@ -229,7 +230,7 @@ export async function ensureSessionWorkspace({
   assertWorkspaceRootSafe(paths.root, absProject)
   if (existsSync(paths.metaPath)) {
     const meta = readMeta(sessionId, workspaceRoot)
-    if (resolve(meta.projectDir) !== absProject) {
+    if (!samePath(meta.projectDir, absProject)) {
       throw new Error(`Workspace for session ${sessionId} belongs to ${meta.projectDir}, not ${absProject}`)
     }
     return paths

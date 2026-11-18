@@ -1,10 +1,11 @@
-/** U14 review actions: Accept / Reject / Rollback. Used by API routes. */
+﻿/** U14 review actions: Accept / Reject / Rollback. Used by API routes. */
 import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs'
-import { dirname, join, resolve } from 'path'
+import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
 import { git, gitBuffer, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff, removeTaskWorktree } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
+import { samePath } from '@/lib/u14/paths'
 import { parseReviewState, canAcceptTask, withReviewStatus, type ReviewEvent } from '@/lib/u14/review'
 import { appendTrace } from '@/lib/execution/trace'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
@@ -148,19 +149,20 @@ function assertNoPendingOperation(sessionId: string, workspaceRoot: string): voi
   }
 }
 
-async function assertWorkspaceMatchesProject(sessionId: string, workspaceRoot: string): Promise<void> {
+async function assertWorkspaceMatchesProject(sessionId: string, workspaceRoot: string): Promise<string> {
   const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
   if (!session?.projectDir) throw new ReviewActionError('NO_PROJECT_DIR', 'Session has no projectDir')
   let meta
-  try { meta = readMeta(sessionId, workspaceRoot) } catch { return }
-  if (resolve(meta.projectDir) !== resolve(session.projectDir)) {
+  try { meta = readMeta(sessionId, workspaceRoot) } catch { return session.projectDir }
+  if (!samePath(meta.projectDir, session.projectDir)) {
     throw new ReviewActionError('PROJECT_MISMATCH', `Workspace belongs to ${meta.projectDir}, session is now ${session.projectDir}`)
   }
+  return session.projectDir
 }
 
 export async function acceptTask(sessionId: string, taskId: string, opts: { force?: boolean } = {}): Promise<{ recoveryPending: boolean }> {
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
-  await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
+  const projectDir = await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
   const deps = parseList(task.dependencies)
   const accepted = await acceptedTaskIds(sessionId)
@@ -168,14 +170,12 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   if (!check.ok) throw new ReviewActionError('ACCEPT_PRECONDITION', check.reason || 'Cannot accept')
 
   const diff = await getTaskDiff({ sessionId, taskId, baseSha: review.baseSha!, commitSha: review.commitSha!, workspaceRoot })
-  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
-  if (!session?.projectDir) throw new ReviewActionError('NO_PROJECT_DIR', 'Session has no projectDir')
 
   // Conflict preflight before any write or operation journal.
   if (!opts.force) {
     for (const rel of diff.files) {
       const base = hash(gitShow(paths.integration, review.baseSha!, rel))
-      const current = hash(readProjectFile(session.projectDir, rel))
+      const current = hash(readProjectFile(projectDir, rel))
       if (base !== current) {
         throw new ReviewActionError('ACCEPT_CONFLICT', `file_modified: ${rel}`)
       }
@@ -184,11 +184,11 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
 
   const opId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const backupDir = join(paths.backupsDir, `accept-${opId}`)
-  const newFiles = diff.files.filter(rel => !existsSync(join(session.projectDir, rel)))
-  backupFiles(session.projectDir, backupDir, diff.files)
+  const newFiles = diff.files.filter(rel => !existsSync(join(projectDir, rel)))
+  backupFiles(projectDir, backupDir, diff.files)
   const metaBefore = readMeta(sessionId, workspaceRoot)
   const operation = {
-    type: 'accept', stage: 'prepared', taskId, opId, projectDir: session.projectDir, files: diff.files, newFiles, backupDir,
+    type: 'accept', stage: 'prepared', taskId, opId, projectDir, files: diff.files, newFiles, backupDir,
     prevAcceptedSha: metaBefore.acceptedSha, prevAcceptedOrder: [...metaBefore.acceptedOrder],
   }
   writeOperation(sessionId, operation, workspaceRoot)
@@ -202,7 +202,7 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   }
 
   for (const rel of diff.files) {
-    const target = join(session.projectDir, rel)
+    const target = join(projectDir, rel)
     if (!commitHas(paths.integration, review.commitSha!, rel)) {
       if (existsSync(target)) rmSync(target, { force: true })
       continue
@@ -282,7 +282,7 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<{ r
 
 export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<{ recoveryPending: boolean }> {
   const { review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
-  await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
+  const projectDir = await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
   if (review.status !== 'accepted') throw new ReviewActionError('ROLLBACK_PRECONDITION', 'Only accepted tasks can be rolled back')
 
@@ -312,7 +312,7 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   // a downstream task may have legitimately touched the same file afterwards.
   for (const rel of new Set(plans.flatMap(p => p.files))) {
     const expected = hash(gitShow(paths.integration, meta.acceptedSha, rel))
-    if (hash(readProjectFile(session.projectDir, rel)) !== expected) {
+    if (hash(readProjectFile(projectDir, rel)) !== expected) {
       throw new ReviewActionError('ROLLBACK_CONFLICT', `file_modified: ${rel}`)
     }
   }
@@ -321,13 +321,13 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   const orderIndex = (id: string) => meta.acceptedOrder.indexOf(id)
   const opId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const backupDir = join(paths.backupsDir, `rollback-${opId}`)
-  backupFiles(session.projectDir, backupDir, allFiles)
+  backupFiles(projectDir, backupDir, allFiles)
   // Map each file to the baseline revision that defines its post-rollback state.
   // Earliest affected task wins for files touched by multiple tasks.
   const targetRevs = buildRollbackTargetRevs(plans, meta.acceptedOrder)
-  const absentBefore = allFiles.filter(rel => !existsSync(join(session.projectDir, rel)))
+  const absentBefore = allFiles.filter(rel => !existsSync(join(projectDir, rel)))
   writeOperation(sessionId, {
-    type: 'rollback', stage: 'prepared', taskId, projectDir: session.projectDir, files: allFiles, backupDir,
+    type: 'rollback', stage: 'prepared', taskId, projectDir, files: allFiles, backupDir,
     targetRevs, affectedIds, descendantIds: downstream.map(t => t.id), absentBefore,
     prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
   }, workspaceRoot)
@@ -335,7 +335,7 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   // Reverse affected tasks in reverse accept order so later edits are undone first.
   for (const plan of [...plans].sort((a, b) => orderIndex(b.id) - orderIndex(a.id))) {
     for (const rel of plan.files) {
-      const target = join(session.projectDir, rel)
+      const target = join(projectDir, rel)
       const base = gitShow(paths.integration, plan.baseSha, rel)
       if (base === null) {
         if (existsSync(target)) rmSync(target, { force: true })
@@ -360,7 +360,7 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     let consistent = true
     for (const rel of allFiles) {
       const backup = join(backupDir, rel)
-      const target = join(session.projectDir, rel)
+      const target = join(projectDir, rel)
       try {
         if (existsSync(backup)) {
           mkdirSync(dirname(target), { recursive: true })

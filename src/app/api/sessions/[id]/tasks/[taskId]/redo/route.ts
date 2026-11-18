@@ -8,6 +8,7 @@ import { stateFromSession, applyTransition, transitionPhase } from '@/lib/orches
 import { isSessionCancelled } from '@/lib/cancellation'
 import { isU14Enabled } from '@/lib/u14/config'
 import { readMeta } from '@/lib/u14/workspace'
+import { samePath } from '@/lib/u14/paths'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 
 export async function POST(
@@ -60,8 +61,7 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
         return NextResponse.json({ error: 'OPERATION_PENDING', message: '上一审查操作尚未恢复完成，请重启服务或先完成恢复再重做' }, { status: 409 })
       }
       const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
-      const { resolve } = await import('path')
-      if (session?.projectDir && resolve(meta.projectDir) !== resolve(session.projectDir)) {
+      if (session?.projectDir && !samePath(meta.projectDir, session.projectDir)) {
         return NextResponse.json({ error: 'PROJECT_MISMATCH', message: '隔离工作区属于另一个项目目录，不能重做' }, { status: 409 })
       }
     } catch { /* workspace may not exist */ }

@@ -5,7 +5,7 @@ import { getTaskDiff } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { isU14Enabled } from '@/lib/u14/config'
 import { readMeta } from '@/lib/u14/workspace'
-import { resolve } from 'path'
+import { samePath } from '@/lib/u14/paths'
 
 export async function GET(
   _request: Request,
@@ -22,7 +22,7 @@ export async function GET(
   const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
   try {
     const meta = readMeta(sessionId, getWorkspaceRoot())
-    if (session?.projectDir && resolve(meta.projectDir) !== resolve(session.projectDir)) {
+    if (session?.projectDir && !samePath(meta.projectDir, session.projectDir)) {
       return NextResponse.json({ error: 'PROJECT_MISMATCH', message: '该任务属于另一个项目目录' }, { status: 409 })
     }
   } catch { /* no workspace */ }

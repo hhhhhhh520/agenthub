@@ -6,12 +6,13 @@ import { cleanupShadowGit } from '@/lib/services/shadow-git'
 import { isU14Enabled } from '@/lib/u14/config'
 import { readMeta } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
-import { resolve } from 'path'
 import { removeSessionWorkspace } from '@/lib/u14/workspace'
 import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
 import { markSessionDeleting, clearSessionDeleting, isSessionDeleting } from '@/lib/session-lifecycle'
 import { waitForSessionUnlock } from '@/lib/session-lock'
 import { isPermissionMode } from '@/lib/permission-mode'
+import { acquireSessionLock } from '@/lib/session-lock'
+import { samePath } from '@/lib/u14/paths'
 
 export async function GET(
   request: Request,
@@ -73,12 +74,31 @@ export async function PUT(
 ) {
   const { id } = await params
   const body = await request.json()
+  const { projectDir } = body
+
+  // projectDir changes race with review actions; hold the same session lock.
+  let release: (() => void) | undefined
+  if (projectDir !== undefined) {
+    try {
+      release = await acquireSessionLock(id)
+    } catch {
+      return NextResponse.json({ error: 'SESSION_BUSY' }, { status: 429 })
+    }
+  }
+  try {
+    return await updateSession(id, body)
+  } finally {
+    release?.()
+  }
+}
+
+async function updateSession(id: string, body: Record<string, unknown>) {
   const { title, projectDir, permissionMode, isPinned, isArchived } = body
   if (projectDir !== undefined && isU14Enabled()) {
     try {
       const meta = readMeta(id, getWorkspaceRoot())
       const boundDir = typeof meta.operation?.projectDir === 'string' ? meta.operation.projectDir : meta.projectDir
-      if (typeof projectDir === 'string' && boundDir && resolve(projectDir) !== resolve(boundDir)) {
+      if (typeof projectDir === 'string' && boundDir && !samePath(projectDir, boundDir)) {
         return NextResponse.json({
           error: 'PROJECT_BOUND',
           message: `该会话的隔离工作区绑定在 ${boundDir}，只能改回该目录；如需换项目请新建会话`,

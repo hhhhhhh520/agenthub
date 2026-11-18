@@ -1,10 +1,11 @@
 /** Startup reconciliation for U14 isolated workspaces (best-effort). */
-import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'fs'
-import { dirname, join, resolve } from 'path'
+import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, lstatSync } from 'fs'
+import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
 import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
 import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths, removeSessionWorkspace } from '@/lib/u14/workspace'
 import { withReviewStatus } from '@/lib/u14/review'
+import { samePath } from '@/lib/u14/paths'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
 
 interface OperationLog {
@@ -79,13 +80,24 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
 
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
-    if (!validSessionIds.has(entry.name)) {
-      try { await removeSessionWorkspace(entry.name) } catch { /* best effort */ }
+    const entryPath = join(root, entry.name)
+    if (lstatSync(entryPath).isSymbolicLink()) continue
+    let meta
+    let sessionId = entry.name
+    try {
+      meta = JSON.parse(readFileSync(join(entryPath, 'meta.json'), 'utf8'))
+      if (typeof meta.sessionId === 'string') sessionId = meta.sessionId
+    } catch {
+      // No meta: only a directory named after a live session id is trustworthy.
+      if (!validSessionIds.has(entry.name)) {
+        try { rmSync(entryPath, { recursive: true, force: true }) } catch { /* best effort */ }
+      }
       continue
     }
-    const sessionId = entry.name
-    let meta
-    try { meta = readMeta(sessionId) } catch { continue }
+    if (!validSessionIds.has(sessionId)) {
+      try { await removeSessionWorkspace(sessionId) } catch { /* best effort */ }
+      continue
+    }
     const paths = getWorkspacePaths(sessionId)
 
     if (meta.operation) {
@@ -93,7 +105,7 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
       const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
       const boundDir = op.projectDir || meta.projectDir
       const projectDir = boundDir
-      const projectMatches = !!boundDir && !!session?.projectDir && resolve(session.projectDir) === resolve(boundDir)
+      const projectMatches = !!boundDir && !!session?.projectDir && samePath(session.projectDir, boundDir)
 
       if (!projectMatches) {
         // Never write one project's backup into another project; keep the journal.
