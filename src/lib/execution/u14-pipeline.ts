@@ -153,6 +153,13 @@ export async function handleExecutionU14(
     sendEvent({ agentId: 'orchestrator', type: 'error', content: '请先设置项目目录' })
     return
   }
+  // executeTaskBatch reads permissionMode from each agent (the Agent row itself
+  // has no such column). Legacy handleExecution injects the session policy here;
+  // U14 must do the same or OpenCode auto-rejects edit/write in default mode.
+  const executionAgents = agents.map(a => ({
+    ...a,
+    permissionMode: session?.permissionMode || 'default',
+  }))
 
   const workspaceRoot = getWorkspaceRoot()
   try {
@@ -268,7 +275,7 @@ export async function handleExecutionU14(
     try {
       results = await executeTaskBatch(
         scheduled.filter(t => batchIds.includes(t.id)),
-        agents,
+        executionAgents,
         (taskId, chunk) => sendEvent({ agentId: taskId, type: chunk.type, content: chunk.content, data: chunk.data }),
         sessionId,
         projectDir,

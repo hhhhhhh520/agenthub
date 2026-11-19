@@ -87,4 +87,15 @@ describe('U14 executeTaskBatch per-task workDir', () => {
 
     expect(connect).toHaveBeenCalledWith(expect.objectContaining({ workDir: '/shared/project' }))
   })
+
+  it('forwards the session permission mode to the adapter', async () => {
+    const tasks = [
+      { id: 'task-a', description: 'a', assignedAgent: 'dev', dependencies: [], declaredFiles: [], batch: 0 },
+    ]
+    const agents = [{ name: 'dev', systemPrompt: '', platform: 'opencode' as const, permissionMode: 'auto', tools: '' }]
+
+    await executeTaskBatch(tasks, agents, () => {}, 'session-1', '/shared/project')
+
+    expect(connect).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'auto' }))
+  })
 })
