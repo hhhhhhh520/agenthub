@@ -1,5 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { clearSessionDeleting, isSessionDeleting } from '@/lib/session-lifecycle'
+import { getWorkspacePaths } from '@/lib/u14/workspace'
 
 const mocks = vi.hoisted(() => ({
   sessionFindUnique: vi.fn(),
@@ -45,6 +49,23 @@ import { DELETE } from '@/app/api/sessions/[id]/route'
 import { POST as stopPOST } from '@/app/api/sessions/[id]/stop/route'
 
 const params = { params: Promise.resolve({ id: 's1' }) }
+const tempRoots: string[] = []
+
+function makeU14Workspace(withOperation: boolean) {
+  const root = mkdtempSync(join(tmpdir(), 'u14-delete-guard-'))
+  tempRoots.push(root)
+  vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+  vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', root)
+  const paths = getWorkspacePaths('s1', root)
+  mkdirSync(paths.root, { recursive: true })
+  writeFileSync(paths.metaPath, JSON.stringify({
+    version: 1,
+    sessionId: 's1',
+    projectDir: '/tmp/project',
+    operation: withOperation ? { type: 'accept', stage: 'prepared' } : null,
+  }))
+  return paths
+}
 
 function req() {
   return new Request('http://localhost/api/sessions/s1', { method: 'DELETE' })
@@ -63,6 +84,12 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 1_000): Promise<v
     await new Promise(r => setTimeout(r, 5))
   }
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  for (const root of tempRoots) rmSync(root, { recursive: true, force: true })
+  tempRoots.length = 0
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -181,6 +208,41 @@ describe('DELETE /api/sessions/[id] — 取消 → 退出 → 锁释放 → 删�
     expect(res.status).toBe(409)
     expect(mocks.sessionDelete).not.toHaveBeenCalled()
     expect(mocks.clearSessionCancel).not.toHaveBeenCalled()
+    expect(isSessionDeleting('s1')).toBe(false)
+  })
+
+  it('U14: 未完成审查操作存在时拒绝删除，保留日志与备份', async () => {
+    const paths = makeU14Workspace(true)
+
+    const res = await DELETE(req(), params)
+
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ error: 'OPERATION_PENDING' })
+    expect(mocks.cancelByOwnerSession).not.toHaveBeenCalled()
+    expect(mocks.sessionDelete).not.toHaveBeenCalled()
+    expect(existsSync(paths.metaPath)).toBe(true)
+    expect(isSessionDeleting('s1')).toBe(false)
+  })
+
+  it('U14: 等锁期间出现未完成操作时，删除前二次检查仍拒绝并保留现场', async () => {
+    const paths = makeU14Workspace(false)
+    mocks.waitForSessionUnlock.mockImplementationOnce(async () => {
+      writeFileSync(paths.metaPath, JSON.stringify({
+        version: 1,
+        sessionId: 's1',
+        projectDir: '/tmp/project',
+        operation: { type: 'accept', stage: 'prepared' },
+      }))
+      return true
+    })
+
+    const res = await DELETE(req(), params)
+
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ error: 'OPERATION_PENDING' })
+    expect(mocks.cleanupAttachmentFiles).not.toHaveBeenCalled()
+    expect(mocks.sessionDelete).not.toHaveBeenCalled()
+    expect(existsSync(paths.metaPath)).toBe(true)
     expect(isSessionDeleting('s1')).toBe(false)
   })
 

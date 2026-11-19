@@ -141,6 +141,30 @@ async function updateSession(id: string, body: Record<string, unknown>) {
   return NextResponse.json(session)
 }
 
+/**
+ * U14: never delete a workspace that still holds an unfinished review operation
+ * or unreadable recovery metadata — that would destroy the journal and backups
+ * needed to repair project files. Returns a 409 response when deletion must wait.
+ */
+function workspaceDeleteBlock(id: string) {
+  if (!isU14Enabled()) return null
+  try {
+    const metaPath = getWorkspacePaths(id, getWorkspaceRoot()).metaPath
+    if (!existsSync(metaPath)) return null
+    const meta = readMeta(id, getWorkspaceRoot())
+    if (!meta.operation || meta.operation.stage === 'done') return null
+    return NextResponse.json({
+      error: 'OPERATION_PENDING',
+      message: '该会话有未完成的审查操作，请先恢复（重启服务）后再删除',
+    }, { status: 409 })
+  } catch {
+    return NextResponse.json({
+      error: 'WORKSPACE_META_UNREADABLE',
+      message: '隔离工作区元数据不可读，已拒绝删除以保留恢复现场',
+    }, { status: 409 })
+  }
+}
+
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -156,28 +180,10 @@ export async function DELETE(
     return NextResponse.json({ error: 'Session not found' }, { status: 404 })
   }
 
-  // U14: never delete a workspace that still holds an unfinished review
-  // operation or unreadable recovery metadata — that would destroy the journal
-  // and backups needed to repair project files.
-  if (isU14Enabled()) {
-    try {
-      const metaPath = getWorkspacePaths(id, getWorkspaceRoot()).metaPath
-      if (existsSync(metaPath)) {
-        const meta = readMeta(id, getWorkspaceRoot())
-        if (meta.operation) {
-          return NextResponse.json({
-            error: 'OPERATION_PENDING',
-            message: '该会话有未完成的审查操作，请先恢复（重启服务）后再删除',
-          }, { status: 409 })
-        }
-      }
-    } catch {
-      return NextResponse.json({
-        error: 'WORKSPACE_META_UNREADABLE',
-        message: '隔离工作区元数据不可读，已拒绝删除以保留恢复现场',
-      }, { status: 409 })
-    }
-  }
+  // Fast-fail before cancelling processes. The same check runs again after the
+  // execution lock is released: Accept may have been interrupted while waiting.
+  const blockedBeforeStop = workspaceDeleteBlock(id)
+  if (blockedBeforeStop) return blockedBeforeStop
 
   // 删除 = 标记 deleting → 取消 → 阻止重建 → 杀并等待真实退出 → 等业务 finally → 再删数据。
   // 任一步未确认都返回 409/500，不删 DB，避免“进程还在写、记录已消失”。
@@ -206,6 +212,11 @@ export async function DELETE(
       )
     }
 
+    // An Accept/Reject/Rollback may have written its journal while DELETE was
+    // waiting for the lock. Check again before removing the recovery scene.
+    const blockedAfterUnlock = workspaceDeleteBlock(id)
+    if (blockedAfterUnlock) return blockedAfterUnlock
+
     // Clean up attachment files before deleting session (cascade deletes DB records)
     const attachments = await prisma.attachment.findMany({
       where: { sessionId: id },
@@ -227,6 +238,10 @@ export async function DELETE(
       try {
         await removeSessionWorkspace(id)
       } catch (e) {
+        // A journal may have appeared after the check above, or metadata may
+        // have become unreadable. Keep the DB row so recovery remains possible.
+        const blockedDuringCleanup = workspaceDeleteBlock(id)
+        if (blockedDuringCleanup) return blockedDuringCleanup
         console.warn(`[DELETE /sessions/${id}] removeSessionWorkspace 失败,启动时会重试:`, e)
       }
     }

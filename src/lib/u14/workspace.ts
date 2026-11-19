@@ -542,13 +542,18 @@ export async function removeSessionWorkspace(sessionId: string, workspaceRoot?: 
     throw new Error(`Refusing to remove a symlink workspace root: ${paths.root}`)
   }
   if (existsSync(paths.metaPath)) {
+    let meta: ReturnType<typeof readMeta>
     try {
-      const meta = readMeta(sessionId, workspaceRoot)
-      assertWorkspaceRootSafe(paths.root, meta.projectDir)
+      meta = readMeta(sessionId, workspaceRoot)
     } catch (err) {
       // A corrupt meta must not turn into a recursive delete of an unknown path.
       throw new Error(`Cannot verify workspace root before removal: ${(err as Error).message}`)
     }
+    if (meta.operation && meta.operation.stage !== 'done') {
+      // The workspace contains the journal and backups needed to repair projectDir.
+      throw new Error(`Refusing to remove workspace with unfinished ${meta.operation.type} operation (${meta.operation.stage})`)
+    }
+    assertWorkspaceRootSafe(paths.root, meta.projectDir)
   }
   rmSync(paths.root, { recursive: true, force: true, maxRetries: 4 })
 }

@@ -268,6 +268,16 @@ describe('U14 workspace core', () => {
     await removeSessionWorkspace(sessionId, workspaceRoot)
     expect(fs.existsSync(paths.root)).toBe(false)
   })
+
+  it('refuses to remove a workspace with an unfinished operation', async () => {
+    fs.writeFileSync(path.join(projectDir, 'x.ts'), 'x\n')
+    const sessionId = sid()
+    const paths = await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+    writeOperation(sessionId, { type: 'accept', stage: 'prepared', taskId: 'a' }, workspaceRoot)
+
+    await expect(removeSessionWorkspace(sessionId, workspaceRoot)).rejects.toThrow(/unfinished accept operation/)
+    expect(fs.existsSync(paths.metaPath)).toBe(true)
+  })
 })
 
 describe('U14 quarantineUndeclared — 8 invariants', () => {

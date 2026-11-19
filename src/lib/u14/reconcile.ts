@@ -81,7 +81,14 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
     const entryPath = join(root, entry.name)
-    if (lstatSync(entryPath).isSymbolicLink()) continue
+    try {
+      if (lstatSync(entryPath).isSymbolicLink()) continue
+    } catch {
+      // The entry can disappear or become inaccessible between readdir and lstat.
+      // Skip only this entry; never abort recovery for every workspace.
+      console.warn(`[u14-reconcile] skipping workspace whose state cannot be read: ${entry.name}`)
+      continue
+    }
     let meta
     let sessionId = entry.name
     try {
