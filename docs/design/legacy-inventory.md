@@ -18,11 +18,11 @@
 
 | 项 | 位置 | 引入 / 退役 | 现状 | 处理建议 |
 |---|---|---|---|---|
-| 旧隔离工作区 | `src/lib/workspace.ts` | `9996fed`（2026-05-21）引入；`cb27594`（2026-05-28）移除调用 | 生产无调用；只有 `tests/workspace.test.ts` 覆盖 `diffFileLists`。实现基于 `process.cwd()` 整库复制 + mtime 审计，与当前 `Session.projectDir` 模型不兼容 | 不要作为 U14 基座（原因见 [U14 设计](u14-isolated-workspace.md) §2.2）。等 U14 测试迁移后删除；不要复用 |
-| 越界文件清理原语 | `src/lib/services/execution.ts` 的 `cleanupUndeclared` | `b0e1969`（2026-06-26）引入自动删除；`67b8bd4`（2026-10-19）改为共享目录只告警 | 生产无调用；8 个旧测试 + 3 个护栏测试。函数会 `unlink` 文件；已加隔离根护栏：拒绝共享 `projectDir`、其祖先/子目录、symlink/junction 根 | 保留给 U14；U14 用 `quarantineUndeclared` 移出未声明文件（见 [U14 设计](u14-isolated-workspace.md) §9）。不要移除护栏 |
+| 旧隔离工作区 | `src/lib/workspace.ts` | `9996fed`（2026-05-21）引入；`cb27594`（2026-05-28）移除调用 | 生产无调用；只有 `tests/workspace.test.ts` 覆盖 `diffFileLists`。U14 已用 `src/lib/u14/workspace.ts` 重新实现，不复用本文件 | 不要作为 U14 基座；可在独立清理中删除（先迁/删 `diffFileLists` 测试） |
+| 越界文件清理原语 | `src/lib/execution/audit.ts` 的 `cleanupUndeclared`（由 `services/execution.ts` facade 转出） | `b0e1969`（2026-06-26）引入自动删除；`67b8bd4`（2026-10-19）改为共享目录只告警 | U14 主路径使用 `src/lib/u14/workspace.ts` 的 `quarantineUndeclared`（移出未声明文件，保留隔离副本）；`cleanupUndeclared` 仅保留为底层 unlink/护栏原语 | 不要移除护栏；不要把 U14 的 quarantine 改回共享目录删除 |
 | 直连 SDK 适配器 | `src/lib/adapter/llm-adapter.ts` 的 `LLMAdapter` 类 | `7490bf1`（2026-05-19）引入；`28d32c4`（2026-05-27）改为 CLI-first | 类只在 4 个测试文件里使用；同文件 `detectUseAnthropic` 仍被生产 `src/lib/llm-connection.ts` 使用 | 这是产品决策，不是死代码清理。若直连 LLM 不再是 supported fallback：先把 `detectUseAnthropic` 拆到独立 helper，再删类。不要整文件删 |
 | 位置参数 prompt 开关 | `src/lib/adapter/process-registry.ts` 的 `promptAsArg` | `4c1348d`（2026-06-09）引入；全仓从未在生产设为 `true` | 参与 `buildConfigHash`；仅 `tests/process-registry-refactor.test.ts` 设为 `true` | 删除会改变进程配置指纹，需单独一批 process-registry 清理并跑相关测试。当前保留，勿在新 adapter 使用 |
-| 旧工作区字段 | `prisma/schema.prisma` 的 `Task.workspacePath` | 与 v2 schema / 隔离工作区同期（2026-05-21） | 只有 schema、migrations、`tests/database.test.ts` 引用；生产不读不写 | **U14 复用**存 task worktree 路径；保持 nullable，不做 schema 迁移 |
+| 旧工作区字段 | `prisma/schema.prisma` 的 `Task.workspacePath` | 与 v2 schema / 隔离工作区同期（2026-05-21） | U14 生产路径已写入 task worktree 路径；仍 nullable | 保持 nullable；U14 复用，不做 schema 迁移 |
 | 全局 Agent 状态 | `prisma/schema.prisma` 的 `Agent.status` | 早期全局状态（2026-05-22 前后）；后改为 `SessionMember.status` per-session | `/api/agents` 已不 select；更新路由不写；`reconcile` 只写 `SessionMember.status`；客户端圆点已于 2026-11-16 移除 | 列先保留（seed 仍写默认值）。等 schema 迁移窗口再 drop；不要再用它做 UI 状态 |
 | 旧 Set 差异 API | `src/lib/services/shadow-git.ts` 的 `getChangedFiles` | 旧审计路径；`67b8bd4` / `3b73f38`（2026-10-19/20）引入 `getChangedFilesDetailed` + `GitEvidence` | 生产 `execution.ts` 只用 Detailed；旧包装被约 12 个测试文件引用/mock | 保留，标 deprecated。删除是测试语义迁移，不是一行删除；等下次专门收敛审计测试时做 |
 | 整数字符串解析 | `src/utils/parser.ts` | `af9b15b`（2026-09-27） | 全仓无 import，也没有落盘测试 | 低优先级。可在独立小清理里删；不要和新功能混 |

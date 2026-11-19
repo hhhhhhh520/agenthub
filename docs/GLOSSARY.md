@@ -187,11 +187,21 @@ done + ""                     → done
 
 关键规则：
 
-- `Session.projectDir` 是 Agent 的工作目录；当前所有 Agent 直接写它。
+- `Session.projectDir` 是 Agent 的工作目录；默认所有 Agent 直接写它。`AGENTHUB_U14_ISOLATION=on` 时，任务型会话改为写 task worktree，Accept 才回写 `projectDir`。
 - 执行时优先用 `Task.cliSessionId`；没有则 fallback 到 `SessionMember.cliSessionId`（对齐阶段的 CLI 历史）。
 - CLI session 失效/切换必须走 `invalidateCliSession()` 统一入口；不要手写两表 `cliSessionId: null`。
 - `SessionMember.status` 不是 `Agent.status`；`Agent.status` 已弃用。
 - `Session.type` 当前主要是 `group` / `private`（schema 还允许 `orchestrator`）。
+
+### U14 相关
+
+| 名字 | 含义 |
+|---|---|
+| **workspace meta** | `<workspace>/<session>/meta.json`：`projectDir`、`baselineSha`、`acceptedSha`、`acceptedOrder`、`activeBatch`、`operation` |
+| **task worktree** | 每个任务的独立 git worktree；从 `accepted` + 依赖闭包创建；`Task.workspacePath` 指向它 |
+| **review** | `Task.trace` 里的 `review` 事件：`pending` / `accepted` / `rejected` / `rolled_back` / `not_applicable` |
+| **operation journal** | `meta.operation`：Accept/Reject/Rollback 的 stage、备份、prevAccepted、projectDir；恢复/删除前必须先处理 |
+| **quarantine** | 把普通未声明文件移出 task worktree 到 `backups/undeclared`，不进入 commit/Accept |
 
 ---
 

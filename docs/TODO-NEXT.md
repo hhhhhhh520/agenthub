@@ -1,10 +1,10 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 进行中（核心已实现，验收未全部完成）** | 代码基线 HEAD：`0ef2470`（2026-11-16 清理提交） | 基线：**162 files / 1687 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现，验收未完成** | 代码基线：`feature/u14-isolated-workspace` / `2a95cb2`（未推送） | 基线：**171 files / 1734 passed / 3 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
-> 红线：**U14 未明确批准前不实现隔离/回滚**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
+> 红线：**U14 默认 `AGENTHUB_U14_ISOLATION=off`，验收完成前不要翻 on**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
 
 ## 原则
 
@@ -152,23 +152,17 @@
 - [ ] 回滚后任务/下游状态正确（未做端到端验证）
 - [ ] analytics DFG/conformance 与基线一致（未跑）
 - [x] `npm test` / `npm run build` / UI 3100 检查（flag on，0 console/page error）
-- [ ] 更新 README / demo 脚本 / `legacy-inventory`（尚未更新运行说明）
+- [x] 更新 README / docs 索引 / `legacy-inventory`（U14 现状与 flag 默认 off 已同步）
 - [ ] 提交并推送（已提交本地分支，未推送）
 
-**Phase 2 当前结果（2026-11-17）**：
+**Phase 2 当前结果（2026-11-18）**：
 
-- 新增 `src/lib/u14/`（config/paths/git/types/workspace/review/actions/reconcile）、`src/lib/execution/`（audit/trace/quality-gates/pipeline/u14-pipeline）、4 个任务审查 API、TaskDiffDialog。
-- `executeTaskBatch` 支持 `workDirByTaskId`；U14 flag on 时任务在隔离 worktree 执行，projectDir 只在 Accept 写入。
-- 全量测试：**171 files / 1734 passed / 3 skipped**；`npm run build` 通过；UI 3100（flag on）无 console/page error；dev server 已停止，端口释放。
-- 第二轮复核修复：基于基线的 Diff（暂存/删除/重命名两端）、隔离助手恢复 staged/deleted tracked 文件、依赖拓扑顺序、回滚后代状态不再被覆盖、rollback operation stage、Accept 新增文件恢复、Reject 根任务恢复。
-- 第三轮复核修复：保留 Git 原始大小写；依赖顺序按依赖边拓扑；prepared Rollback 按 targetRevs 重放；Reject/Accept/Rollback 恢复清理 worktree、workspacePath 与全部后代；回滚重建失败时恢复项目文件。
-- 第四轮复核修复：prepared Rollback 改为恢复操作前状态（文件/accepted/acceptedOrder 一致，任务保持 accepted）；同一文件级联 targetRevs 取最早基线；Git 重建失败同时恢复磁盘、accepted HEAD 与 meta，只有一致时才清日志；恢复补齐 done→execute 与工作树清理。
-- 第五轮复核修复：未完成 operation 检查提前到备份之前；Accept 备份目录按 opId 唯一；Rollback 补偿只有磁盘/Git/meta 全一致才清日志；工作树清理与阶段更新失败时保留日志；prepared Accept/Rollback 恢复失败保留日志供重试。
-- 第六轮复核修复：operation 绑定操作时 `projectDir`（切换项目时拒绝恢复）；待恢复期间阻止续跑/redo/切换项目目录；缺失必需备份时保留日志；正常 Accept/Rollback/Reject 收尾（工作树、workspacePath、done→execute）全部成功后才清日志。
-- 第七轮复核修复：工作区/任务/恢复日志统一绑定创建时 `projectDir`（旧日志回退到 meta.projectDir）；切换项目后旧任务 Accept/Reject/Rollback 返回 409；允许 PUT 改回绑定目录；正常收尾未完成时 API 返回 202 `recoveryPending`，UI 显示警告而非成功。
-- 第八轮复核修复：projectDir PUT 与审查共用会话锁；Accept/Rollback 使用校验时快照的项目目录；启动恢复按 `meta.sessionId` 识别缩短目录，避免误删有效工作区；Windows 目录比较改为大小写不敏感（`samePath`）。
-- 第九轮复核修复：启动清理遇到不可读 `meta.json` 时保留目录（仅删除明确 UUID 孤儿）；DELETE 遇到未完成 operation 或不可读工作区元数据时返回 409，保留恢复现场与备份。
-- 尚未完成：golden path 实跑、analytics 基线、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、质量门（纠偏/LLM 审查/preflight）、三项既有 UI 问题、运行文档更新、推送。
+- 实现：`src/lib/u14/`（workspace / review / actions / reconcile）、`src/lib/execution/`（audit / trace / quality-gates / pipeline / u14-pipeline）、4 个任务审查 API、`TaskDiffDialog`；`executeTaskBatch` 支持 `workDirByTaskId`。
+- 行为：flag on 时任务在私有 git worktree 执行，`projectDir` 只在 Accept 写入；任务级 Diff / Accept / Reject / Rollback，操作日志绑定 `projectDir`，启动恢复负责 prepared/applied 收尾。
+- 已完成的硬化：暂存/删除/重命名/大小写 Diff、二进制字节保真、依赖拓扑、级联回滚状态、operation 崩溃恢复、项目绑定、目录 PUT 锁、缩短目录识别、未完成 operation 阻止续跑/redo/删除。
+- 当前验证：**171 files / 1734 passed / 3 skipped**；build ✓；UI 3100（flag on）无 console/page error；docs:check 132 md / 161 links 0 broken。
+- 未完成：golden path 实跑、analytics 基线、质量门（结构化纠偏/LLM 审查/preflight）、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送。
+- 已知结构风险：U14 是实验路径，默认 off；未跑真实 CLI 前不要把它当作已交付能力。
 
 ## Phase 3 — LATER（触发式，不主动做）
 
@@ -198,8 +192,6 @@
 - [ ] `git status` clean
 - [ ] 更新“当前基线”文档，不改历史快照
 
-## 如果 U14 不批准
+## 如果 U14 验收不通过
 
-**停在 Phase 1（设计完成），不做 Phase 2–P6。**
-
-当前代码能跑、测试全绿、demo 可用；没有 U14 作为载体，独立重构只会增加风险和维护面。
+**保持 `AGENTHUB_U14_ISOLATION=off`，继续收尾验收项；不要为了“看起来完成”翻 on。** 旧路径能跑、测试全绿、demo 可用；U14 的实验代码保留在分支，不阻塞默认使用。

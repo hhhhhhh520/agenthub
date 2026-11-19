@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-11-17）：162 个测试文件 / 1687 passed / 3 skipped，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 真实 Diff Accept）核心已实现（flag `AGENTHUB_U14_ISOLATION=on`），golden path/analytics 验收未完成。
+> 当前基线（2026-11-18）：**171 个测试文件 / 1734 passed / 3 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**，golden path/analytics 验收未完成。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -12,7 +12,7 @@
 
 AgentHub 是一个**本地优先的 IM 风格多 Agent 工作区**：用户在聊天里描述任务，Orchestrator 决定“自己回答 / 委派 / 讨论 / 对齐 / 执行 / 验证 / 结束”，架构师把需求拆成带依赖的任务，执行层按 DAG 分批调用 Claude Code 或 OpenCode CLI，在**用户指定的 `Session.projectDir`** 里真实读写文件，最后用影子 git 做批次级文件边界审计。
 
-当前没有隔离工作区：所有 Agent 直接写共享 `projectDir`。因此也没有任务级回滚和真正可用的 Diff Accept；这些是 U14，不是现状。
+当前默认仍没有隔离工作区：所有 Agent 直接写共享 `projectDir`。设置 `AGENTHUB_U14_ISOLATION=on` 后，任务型会话才走 `src/lib/u14/` 的隔离 worktree + 任务级 Accept/Reject/Rollback；默认关闭，验收完成前不要翻 on。
 
 ### 一条消息的完整路径
 
@@ -99,6 +99,16 @@ handleExecution
 | [`src/components/agent-panel.tsx`](../src/components/agent-panel.tsx) | Agent 面板 + 任务看板 |
 | [`src/components/task-card.tsx`](../src/components/task-card.tsx) | 任务状态/批次/trace/redo 入口 |
 
+### U14（仅在 `AGENTHUB_U14_ISOLATION=on` 时）
+
+| 文件 | 作用 |
+|---|---|
+| [`src/lib/u14/workspace.ts`](../src/lib/u14/workspace.ts) | 会话私有 git、task worktree、diff、quarantine、meta/operation |
+| [`src/lib/u14/actions.ts`](../src/lib/u14/actions.ts) | 任务级 Accept / Reject / Rollback |
+| [`src/lib/u14/reconcile.ts`](../src/lib/u14/reconcile.ts) | 启动恢复、孤儿工作区、缩短目录识别 |
+| [`src/lib/execution/u14-pipeline.ts`](../src/lib/execution/u14-pipeline.ts) | U14 任务执行编排（`workDirByTaskId`） |
+| [`src/components/task-diff-dialog.tsx`](../src/components/task-diff-dialog.tsx) | 任务 Diff / Accept / Reject / Rollback UI |
+
 > 不要先读：`PROGRESS.md` 全文、20+ handoff、`experiments/p5`、`docs/archive`。它们是历史或实验记录，不是当前主链路。
 
 ---
@@ -133,8 +143,8 @@ handleExecution
 | 多 Agent 编排、对齐、DAG 执行、批次审计 | ✅ 可用 | 3 次 golden path + 测试；见 [FEATURE-TRUTH.md](FEATURE-TRUTH.md) |
 | 双 CLI（Claude Code / OpenCode） | ✅ 可用 | 单元测试覆盖两条适配器；run3 golden path 同一会话混合 Claude Code（前端）+ OpenCode（后端/测试） |
 | 停止 / 删除时杀真实 CLI 进程 | ✅ 已验证 | 真实 stop 测试：`total=1, exited=1, unconfirmed=[]`；私聊停止会先显示一条“执行失败: ... cancelled”再结束（UX 小缺口，未修） |
-| Diff Accept / Reject | ⚠️ 未接线 | 解析器/组件/accept API 存在，但没有 prompt 让 Agent 输出 `artifact:diff`；accept 写入 `workspaces/<sessionId>`，不是 `projectDir`。留给 U14 |
-| 隔离工作区 / 任务级回滚 | ⚠️ 已实现（flag on 生效） | 代码见 `src/lib/u14/`；默认 flag `off`；设计见 [U14](design/u14-isolated-workspace.md)，验收状态见 TODO-NEXT Phase 2 |
+| Diff Accept / Reject | ⚠️ 任务级可用（flag on） | 任务级 diff/accept/reject/rollback 已实现；artifact diff 仍未接线；默认 off。见 [FEATURE-TRUTH](FEATURE-TRUTH.md) |
+| 隔离工作区 / 任务级回滚 | ⚠️ 实验可用（flag on） | 代码见 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；默认 off；验收状态见 TODO-NEXT Phase 2 |
 | outputSchema | ⚠️ 软校验 | 缺字段/缺 JSON 只告警；结构化监控会把它当纠偏信号，产生“警告 + 纠偏”两条消息 |
 | preflight 命令 | ⚠️ 默认关闭 | `EXPERIMENT_PREFLIGHT_VERIFY=on` 才执行；只记 trace，不纠偏 |
 | 认证 / 多用户 | ❌ 无 | 只在本机运行；不要公网暴露 |
@@ -152,7 +162,7 @@ handleExecution
 - [TODO-NEXT.md](TODO-NEXT.md) — 下一阶段执行清单与 U14 gate
 - [FEATURE-TRUTH.md](FEATURE-TRUTH.md) — README 功能声明的证据与缺口
 - [design/legacy-inventory.md](design/legacy-inventory.md) — 已退役 / 未接线 / 仅测试使用的代码
-- [design/u14-isolated-workspace.md](design/u14-isolated-workspace.md) — U14 设计草案：隔离、Diff Accept、回滚、清理
+- [design/u14-isolated-workspace.md](design/u14-isolated-workspace.md) — U14 已实现（flag off）：隔离、任务级 Diff/Accept/Reject/Rollback、恢复
 - [design/workspace-and-permissions.md](design/workspace-and-permissions.md) — 当前直接写 `projectDir` 的权限模型
 - [discussions/agenthub-contract-v1.md](discussions/agenthub-contract-v1.md) — Contract v1 原始契约
 
@@ -187,6 +197,6 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 
 ## 7. 下一步
 
-1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 Phase 1 / Phase 2。
-2. Phase 0 与 Phase 1 已完成；下一步是 **U14 设计批准**，批准后才进入 Phase 2 实施。
-3. 未批准前不要写隔离/回滚代码，也不要做 P2–P6 独立重构。
+1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 Phase 2 结果与剩余项。
+2. U14 核心已实现但 **flag 默认 off**；下一步是 golden path / analytics 验收、质量门补齐和既有 UI 问题，不是重新设计 U14。
+3. 验收完成前不要翻 `AGENTHUB_U14_ISOLATION=on`，也不要做 P2–P6 独立重构。

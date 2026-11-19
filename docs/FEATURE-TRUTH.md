@@ -21,7 +21,7 @@
 | 新手引导：Setup Wizard 后 3 步 checklist、示例需求、对齐三拍 | `onboarding.ts`、`setup-wizard.tsx`、`empty-state.tsx`；`onboarding.test.ts` | ✅ 可用（UI 未在本轮重走） |
 | 可停止、可恢复：同会话串行；stop/delete 等真实退出；失败/阻塞可 redo | `session-lock.ts`、`cancellation.ts`、`stop/route.ts`；`session-stop-delete.test.ts`；**本轮真实 stop 测试** | ✅ 可用，有 1 个 UX 小缺口（见 §2） |
 | 流式与回放：SSE；过程事件落库；断线/刷新按 seq 补发 | `event-log.ts`、`events-replay.ts`、`use-chat.ts`；`event-log-*.test.ts`、`events-replay.test.ts` | ✅ 可用（未做真实断网演练） |
-| 内联产物：代码块、Web 预览、文件卡片、Diff（Accept/Reject）、Monaco 编辑器 | 解析器/组件/accept API 存在；但见 §3 | ⚠️ **部分不成立**：Diff Accept/Reject 未接线；Monaco 实际是 Diff 预览，不是通用编辑器 |
+| 内联产物：代码块、Web 预览、文件卡片、Diff（Accept/Reject）、Monaco 编辑器 | 解析器/组件/旧 accept API 存在；任务级 U14 路径见 §3 | ⚠️ **部分**：任务级 Accept/Reject 已实现但默认 off；artifact diff 未接线；Monaco 实际是 Diff 预览，不是通用编辑器 |
 
 ---
 
@@ -45,22 +45,23 @@
 
 ---
 
-## 3. Diff Accept / Reject：未接线
+## 3. Diff Accept / Reject：artifact 未接线；任务级 U14 已实现（默认关闭）
 
-**证据**：
+**旧 artifact 路径（仍未接线）**：
 
 1. 解析器支持 `<!-- artifact:diff ... -->...<!-- /artifact -->`（`message-parser.ts`）。
-2. UI 有 `CodeDiff` + Accept/Reject 按钮，Accept 调 `POST /api/sessions/[id]/files/accept`（`chat-area.tsx`）。
-3. **没有任何 prompt 指示 Agent 输出 `artifact:diff`**；全仓 `artifact:` 只出现在解析器和 URL 安全注释里。
-4. DB 实测：`Message` 中 `artifact:%` = **0**，`artifact:diff` = **0**。
-5. accept 路由的写入根是 `process.cwd()/workspaces/<sessionId>`，**不是** `Session.projectDir`；前端只传 `filePath` / `content`，没有传 `target`，而 `target=project` 已被 403 禁用。
+2. 聊天区有 `CodeDiff` + Accept/Reject 按钮，Accept 调 `POST /api/sessions/[id]/files/accept`（`chat-area.tsx`）。
+3. **没有任何 prompt 指示 Agent 输出 `artifact:diff`**；DB 实测 `artifact:%` = 0。
+4. accept 路由的写入根是 `process.cwd()/workspaces/<sessionId>`，**不是** `Session.projectDir`；`target=project` 已被 403 禁用。
 
-**结论**：Diff Accept/Reject 在真实执行链路中**不会触发**；即使手工构造 artifact，Accept 也会写到未被 Agent 使用的 `workspaces/` 沙箱。README 已改为“Monaco Diff 预览；Accept/Reject 留给 U14”。U14 已给出任务级 diff/Accept/Reject/Rollback 设计，见 [u14-isolated-workspace.md](design/u14-isolated-workspace.md)。U14 需要同时解决：
+**任务级 U14 路径（已实现，默认关闭）**：
 
-- 谁生成 diff（`artifact:diff` 或服务端 diff 结构）；
-- Accept 写回 `projectDir` 的路径与冲突语义；
-- Reject 的丢弃/回滚语义；
-- 与隔离工作区、任务级回滚的关系。
+- 服务端从 task commit 生成 diff；新增 `GET /api/sessions/[id]/tasks/[taskId]/diff`、`POST .../accept|reject|rollback`。
+- Accept 经过基线 hash 冲突检查、备份、`meta.operation` 日志后写回 `projectDir`；Reject/Rollback 支持下游失效与级联。
+- 仅在 `AGENTHUB_U14_ISOLATION=on` 时生效；默认 off，验收完成前不要打开。
+- 设计/实现入口：[u14-isolated-workspace.md](design/u14-isolated-workspace.md) + `src/lib/u14/`。
+
+**结论**：README 不再说“Accept/Reject 完全没有”；准确说法是“任务级 Accept/Reject 已实现但默认关闭；artifact diff 仍未接线”。
 
 ---
 

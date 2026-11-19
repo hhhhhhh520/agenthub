@@ -1,8 +1,10 @@
 # U14：隔离工作区、任务级回滚与真实 Diff Accept
 
-> 状态：**设计草案（Phase 1）** | 日期：2026-11-17 | 代码基线：`60ceb0d` / 162 files / 1687 passed
+> 状态：**已实现（flag 默认 off；验收未完成）** | 日期：2026-11-18 | 代码基线：`2a95cb2` / 171 files / 1734 passed
 >
-> 本文件只做设计，**不包含实现**。Phase 2 必须等用户确认本设计后才能开始。
+> 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。验收完成前不要翻 on。
+>
+> 实现入口：`src/lib/u14/`（workspace/review/actions/reconcile）、`src/lib/execution/u14-pipeline.ts`、任务审查 API、`TaskDiffDialog`。剩余项见 [TODO-NEXT](../TODO-NEXT.md) Phase 2。
 >
 > 关联：[TODO-NEXT](../TODO-NEXT.md) Phase 1–2、[legacy-inventory](legacy-inventory.md)、[workspace-and-permissions](workspace-and-permissions.md)、[FEATURE-TRUTH](../FEATURE-TRUTH.md)。
 
@@ -736,7 +738,7 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 
 ---
 
-## 16. 需要你拍板的 4 件事
+## 16. 已采纳的默认决策（Phase 2 按此实施）
 
 ### 16.1 Direct chat / private / @mention 是否纳入 U14 v1？
 

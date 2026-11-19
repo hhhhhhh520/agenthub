@@ -1,5 +1,5 @@
 # AgentHub 项目进度
-> 创建时间: 2026-05-22 | 最后更新: 2026-11-17
+> 创建时间: 2026-05-22 | 最后更新: 2026-11-18
 
 ## 项目概述
 **项目地址**: <repo> | **技术选型**: Next.js 16 + Prisma 7 + SQLite + Claude Code CLI + OpenCode CLI | **目标**: IM 风格多 Agent 协作平台
@@ -344,14 +344,14 @@
 | 路线评审（文档） | 复盘历史包袱、认知成本与二阶影响；确定 P0 文档 → U14 设计/实施路线；新增 `docs/TODO-NEXT.md`，更新 AGENTS/CLAUDE/docs 索引；未改代码 | 2026-11-17 |
 | P0 入口文档 + 真相对齐 | 新增 `docs/START-HERE.md`、`docs/GLOSSARY.md`、`docs/FEATURE-TRUTH.md`、`tests/README.md`、`scripts/check-doc-links.mjs`；更新 docs 索引/AGENTS/CLAUDE/TODO-NEXT/README；`npm run docs:check` 131 文件 / 145 相对链接 0 broken；真实 CLI stop 实测 `total=1/exited=1/unconfirmed=[]`（tool_use 前，验证退出确认）；确认 Diff Accept 未接线并修正 README；schema 警告实测 6/8/6 条，决定文档化；fresh-agent 走读 Gate PASS，修正 10 处不准确。未改运行时代码 | 2026-11-17 |
 | U14 设计（Phase 1） | 新增 `docs/design/u14-isolated-workspace.md`：session 私有 git + task worktree、临时代码副本/非 git 同路径、`Task.workspacePath` 复用、`Task.trace review` 事件（不改 schema）、服务端 task diff、Accept 冲突检查、Reject/Rollback 下游失效、`quarantineUndeclared`、生命周期/Windows/验收；4 个待拍板项。更新 TODO-NEXT/docs 索引/workspace/legacy/START-HERE。未改运行时代码 | 2026-11-17 |
-| U14 核心实施（Phase 2） | 新增 `src/lib/u14/*`、`src/lib/execution/*`、`u14-pipeline.ts`、4 个任务审查 API、TaskDiffDialog；`executeTaskBatch` 支持 `workDirByTaskId`；flag `AGENTHUB_U14_ISOLATION=on` 时任务在隔离 worktree 执行，projectDir 仅在 Accept 写入。全量 166 files / 1720 passed / 3 skipped，build ✓，UI 3100 flag on 无错误。golden path/analytics 基线/并行上限/文件锁重试/文档更新未完成 | 2026-11-17 |
+| U14 核心实施（Phase 2） | 新增 `src/lib/u14/*`、`src/lib/execution/*`、`u14-pipeline.ts`、4 个任务审查 API、TaskDiffDialog；`executeTaskBatch` 支持 `workDirByTaskId`；flag `AGENTHUB_U14_ISOLATION=on` 时任务在隔离 worktree 执行，projectDir 仅在 Accept 写入。后续多轮复核补修 Diff/二进制/依赖顺序/回滚恢复/项目绑定/目录锁/缩短目录/删除保护。当前全量 171 files / 1734 passed / 3 skipped，build ✓；flag 默认 off，golden path/analytics/质量门/UI 旧问题未完成 | 2026-11-18 |
 
 ### ⏳ 进行中
 
 | 任务 | 状态 |
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
-| U14 隔离工作区 / 任务级回滚 / Diff Accept | **设计完成，等待用户批准**（`docs/design/u14-isolated-workspace.md`）；未批准前不写代码 |
+| U14 隔离工作区 / 任务级回滚 / Diff Accept | **核心实现完成（flag 默认 off）**；剩余 golden path、analytics 基线、质量门与三项既有 UI 问题；验收前不翻 on |
 
 ### 📋 待办（2026-09-20 更新）
 

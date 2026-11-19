@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-17）：**162 个测试文件 / 1687 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-18）：**171 个测试文件 / 1734 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -110,6 +110,19 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `architecture-phase-guard.test.ts`、`ci-coverage-gate.test.ts`
 - `api-safety.test.ts`、`http-error.test.ts`、`url-safety.test.ts`、`utils.test.ts`
 - `p5-config.test.ts`（只校验实验配置，不跑 p5 harness）
+
+### u14（隔离工作区 / 审查恢复）
+
+U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CLI。
+
+- `u14-workspace.test.ts` — workspace 复制、私有 git、task worktree、依赖 cherry-pick、node_modules 模式
+- `u14-review.test.ts` — review 状态解析与 Accept 前置条件
+- `u14-execute-task-batch.test.ts` — `workDirByTaskId` 路由
+- `u14-diff-files.test.ts` — 暂存/删除/重命名/大小写 Diff 文件集合
+- `u14-quarantine-tracked.test.ts` — tracked/staged/deleted 文件隔离
+- `u14-binary.test.ts` — 二进制字节保真
+- `u14-dependency-order.test.ts` — 依赖边拓扑顺序
+- `u14-rollback-targets.test.ts` — 同文件级联回滚目标版本
 
 ### experiments（独立实验，不在 npm test）
 

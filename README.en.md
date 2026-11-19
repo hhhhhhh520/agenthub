@@ -41,6 +41,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Alignment before execution** — PM confirms scope, the architect decomposes tasks, and agents ask clarifying questions. Three failed decompositions stop for human input.
 - **Contract v1** — `<authoritative_input>`, `declaredFiles`, and `outputSchema` make agent-to-agent handoffs explicit instead of prompt-only.
 - **File-boundary audits** — a shadow-git diff after each batch. Undeclared sensitive paths fail the whole batch; ordinary out-of-scope changes are warnings, and shared files are never auto-deleted.
+- **Task-level isolation & review (experimental, off by default)** — with `AGENTHUB_U14_ISOLATION=on`, tasks run in private git worktrees; Accept writes back to `projectDir`, with task-level Diff / Reject / Rollback. Keep it off until acceptance is complete.
 - **Two CLI adapters** — Claude Code and OpenCode behind one interface, with tool allowlists, `default`/`auto` permission modes, process pooling, and config fingerprinting.
 - **Role identity & permission guardrails** — agents speak as their role instead of the CLI; OpenCode sessions use auto mode, and identity/platform changes reset stale CLI sessions.
 - **Session management** — search, project/time grouping, rename, auto-title from the first request, and bulk archive/delete.
@@ -48,7 +49,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Guided onboarding** — a setup checklist, example prompts in an empty workspace, alignment-flow explanation, and a first-deliverable hint.
 - **Stop and recover** — one session runs serially; stop/delete cancels work and waits for real process exit; failed or blocked tasks can be edited, retried, and cascaded downstream.
 - **Streaming and replay** — SSE output with persisted process events and sequence-based replay after reconnect.
-- **Inline artifacts** — code blocks, web preview, file cards, and Monaco diff preview. Accept/Reject is not wired into the real execution path yet (tracked for U14).
+- **Inline artifacts** — code blocks, web preview, file cards, and Monaco diff preview. Task-level Accept/Reject is implemented behind the U14 flag (off by default); artifact diffs are not wired yet.
 
 ## Quick start
 
@@ -113,7 +114,8 @@ Baseline (2026-11-16): **162 test files, 1,687 passed / 3 skipped**. CI runs on 
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)
-- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — P0 docs → U14 design/implementation; not started without approval
+- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2 core implemented; flag off by default; acceptance checklist
+- [U14 isolated workspace](docs/design/u14-isolated-workspace.md) (Chinese) — implemented behind `AGENTHUB_U14_ISOLATION=off`
 - [v2 design decisions](docs/design/agenthub-v2-design-decisions.md)
 - [Workspace and permissions](docs/design/workspace-and-permissions.md)
 - [Issue log](issues/)

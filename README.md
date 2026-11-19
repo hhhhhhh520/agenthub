@@ -39,6 +39,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **先对齐再执行** — PM 确认需求 → 架构师拆解 → Agent 提问澄清；拆解失败 3 次硬停转人工。
 - **Contract v1** — `<authoritative_input>`、`declaredFiles`、`outputSchema` 把 Agent 间的数据流和产物写成契约，而不是靠 prompt 自觉。
 - **文件边界审计** — 每批任务后做影子 git diff；未声明的敏感路径让整批失败，普通越界只告警，共享目录文件不自动删除。
+- **任务级隔离与审查（实验，默认关闭）** — `AGENTHUB_U14_ISOLATION=on` 时任务在私有 git worktree 执行，Accept 才写回 `projectDir`；支持任务级 Diff / Reject / Rollback。默认 off，验收完成前不要打开。
 - **双 CLI 适配** — Claude Code + OpenCode 统一抽象；工具白名单、default/auto 权限模式、进程池与配置指纹隔离。
 - **角色身份与权限护栏** — Agent 以角色名发言，不复述 CLI 身份；含 OpenCode 的会话强制自动模式，身份/平台变更会清旧 CLI 会话。
 - **会话管理** — 搜索、按项目/时间分组、重命名、首条消息自动标题、批量归档/删除。
@@ -46,7 +47,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **新手引导** — Setup Wizard 完成后的 3 步 checklist、空工作区示例需求、对齐三拍说明和首次产物提示。
 - **可停止、可恢复** — 同会话串行执行；stop/delete 会取消执行并等待进程真实退出；失败/阻塞任务可编辑后重做并级联下游。
 - **流式与回放** — SSE 推送输出；过程事件落库，断线/刷新后按 seq 补发。
-- **内联产物** — 代码块、Web 预览、文件卡片、Monaco Diff 预览；Accept/Reject 尚未接入真实执行链路（留给 U14）。
+- **内联产物** — 代码块、Web 预览、文件卡片、Monaco Diff 预览；任务级 Accept/Reject 已实现（U14，默认关闭），artifact diff 仍未接线。
 
 ## 快速开始
 
@@ -111,7 +112,8 @@ npm run test:e2e  # Playwright UI E2E
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3 分钟演示视频](docs/demo/agenthub-demo-3min.mp4)（2:03，中文旁白）
 - [3 分钟 Demo 脚本](docs/demo-3min.md)
-- [下一阶段 TODO](docs/TODO-NEXT.md) — P0 文档 → U14 设计/实施；U14 未拍板前不启动
+- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2 核心已实现（flag 默认关闭），验收清单与剩余项
+- [U14 隔离工作区设计](docs/design/u14-isolated-workspace.md) — 已实现，默认 `AGENTHUB_U14_ISOLATION=off`
 - [v2 设计决策](docs/design/agenthub-v2-design-decisions.md)
 - [工作区与权限](docs/design/workspace-and-permissions.md)
 - [开发问题记录](issues/)

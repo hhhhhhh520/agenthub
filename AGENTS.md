@@ -5,13 +5,14 @@
 1. 读 `CLAUDE.md` 了解项目结构和关键规则
 2. 新接手先读 `docs/START-HERE.md`（调用链 / 必读文件 / 改哪里）；词汇见 `docs/GLOSSARY.md`
 3. 读 `issues/` 目录了解已知踩坑
-4. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14/U15 为 P2 遗留）
+4. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14 已实验实现但默认 off；U15 待做）
 5. Prisma 操作前确认 v7 API（不是 v5/v6）；schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢数据）
 
-## 下一阶段（2026-11-17）
+## 下一阶段（2026-11-18）
 
-- 接手/规划先读 `docs/TODO-NEXT.md`；U14 设计已出（`docs/design/u14-isolated-workspace.md`），未明确批准前不要实现隔离/回滚。
-- 当前 Agent 仍直接写 `Session.projectDir`；隔离/回滚是 U14，不是现状。
+- U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）已在 `feature/u14-isolated-workspace` 实现，入口 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；**默认 `AGENTHUB_U14_ISOLATION=off`，验收完成前不要翻 on**。
+- 接手/规划先读 `docs/TODO-NEXT.md`；当前剩余工作是 golden path、analytics 基线、质量门补齐与三项既有 UI 问题，不要重复做已完成的审查/恢复硬化。
+- 默认路径仍是直接写 `Session.projectDir`；只有 flag on 的任务型会话走隔离 worktree。
 
 ## UX 身份与权限红线
 
