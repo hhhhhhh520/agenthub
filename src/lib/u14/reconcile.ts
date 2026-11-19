@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync, lstatSync } from 'fs'
 import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
-import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
+import { getWorkspaceRoot } from '@/lib/u14/config'
 import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths, removeSessionWorkspace } from '@/lib/u14/workspace'
 import { withReviewStatus } from '@/lib/u14/review'
 import { samePath } from '@/lib/u14/paths'
@@ -74,7 +74,8 @@ async function finalizeReview(sessionId: string, paths: ReturnType<typeof getWor
 }
 
 export async function reconcileU14Workspaces(validSessionIds: Set<string>): Promise<void> {
-  if (!isU14Enabled()) return
+  // Recovery is not gated by AGENTHUB_U14_ISOLATION: a journal created while
+  // the flag was on must still be finalized/rolled back after it is switched off.
   const root = getWorkspaceRoot()
   if (!existsSync(root)) return
 

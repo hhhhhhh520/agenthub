@@ -22,6 +22,11 @@ export async function POST(
     return NextResponse.json({ error: 'SESSION_BUSY' }, { status: 429 })
   }
   try {
+    // A request can pass the fast check above and then wait behind another
+    // lock holder. DELETE may mark the session while it is queued.
+    if (isSessionDeleting(sessionId)) {
+      return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能接受任务' }, { status: 409 })
+    }
     const body = await request.json().catch(() => ({}))
     const result = await acceptTask(sessionId, taskId, { force: body?.force === true })
     return NextResponse.json({ ok: true, taskId, ...result }, { status: result.recoveryPending ? 202 : 200 })

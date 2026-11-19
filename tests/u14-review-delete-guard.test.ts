@@ -71,4 +71,52 @@ describe('U14 review routes refuse to start while the session is deleting', () =
     expect(mocks.acquireSessionLock).not.toHaveBeenCalled()
     expect(mocks.rollbackTask).not.toHaveBeenCalled()
   })
+
+  it('accept rechecks deletion after a queued lock acquisition', async () => {
+    clearSessionDeleting('s1')
+    const release = vi.fn()
+    mocks.acquireSessionLock.mockImplementationOnce(async () => {
+      markSessionDeleting('s1')
+      return release
+    })
+
+    const res = await accept(request('/api/sessions/s1/tasks/t1/accept', {}), params)
+
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ error: 'SESSION_DELETING' })
+    expect(mocks.acceptTask).not.toHaveBeenCalled()
+    expect(release).toHaveBeenCalled()
+  })
+
+  it('reject rechecks deletion after a queued lock acquisition', async () => {
+    clearSessionDeleting('s1')
+    const release = vi.fn()
+    mocks.acquireSessionLock.mockImplementationOnce(async () => {
+      markSessionDeleting('s1')
+      return release
+    })
+
+    const res = await reject(request('/api/sessions/s1/tasks/t1/reject'), params)
+
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ error: 'SESSION_DELETING' })
+    expect(mocks.rejectTask).not.toHaveBeenCalled()
+    expect(release).toHaveBeenCalled()
+  })
+
+  it('rollback rechecks deletion after a queued lock acquisition', async () => {
+    clearSessionDeleting('s1')
+    const release = vi.fn()
+    mocks.acquireSessionLock.mockImplementationOnce(async () => {
+      markSessionDeleting('s1')
+      return release
+    })
+
+    const res = await rollback(request('/api/sessions/s1/tasks/t1/rollback', {}), params)
+
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ error: 'SESSION_DELETING' })
+    expect(mocks.rollbackTask).not.toHaveBeenCalled()
+    expect(release).toHaveBeenCalled()
+  })
 })

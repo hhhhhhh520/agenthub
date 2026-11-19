@@ -8,6 +8,10 @@ const faults = vi.hoisted(() => ({
   failLstat: '',
 }))
 
+const db = vi.hoisted(() => ({
+  projectDir: '',
+}))
+
 vi.mock('fs', async importOriginal => {
   const fs = await importOriginal<typeof import('fs')>()
   return {
@@ -27,11 +31,25 @@ vi.mock('fs', async importOriginal => {
   }
 })
 
-vi.mock('@/lib/db', () => ({ prisma: {} }))
+vi.mock('@/lib/db', () => ({
+  prisma: {
+    session: { findUnique: async () => ({ projectDir: db.projectDir }) },
+    task: {
+      findUnique: async () => null,
+      update: async () => ({}),
+      updateMany: async () => ({ count: 0 }),
+    },
+  },
+}))
 vi.mock('@/lib/orchestrator/state-machine', () => ({ transitionPhase: vi.fn() }))
 
 import { reconcileU14Workspaces } from '@/lib/u14/reconcile'
-import { getWorkspacePaths } from '@/lib/u14/workspace'
+import {
+  ensureSessionWorkspace,
+  getWorkspacePaths,
+  readMeta,
+  writeOperation,
+} from '@/lib/u14/workspace'
 
 let roots: string[] = []
 
@@ -57,6 +75,7 @@ beforeEach(() => {
   vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
   faults.failRead = ''
   faults.failLstat = ''
+  db.projectDir = ''
 })
 
 afterEach(() => {
@@ -104,6 +123,35 @@ describe('U14 startup reconciliation data preservation', () => {
 
     expect(existsSync(marker)).toBe(true)
     expect(existsSync(paths.metaPath)).toBe(true)
+  })
+
+  it('recovers a prepared operation even when the isolation flag is off', async () => {
+    const base = makeRoot('u14-reconcile-off-')
+    const root = join(base, 'workspaces')
+    mkdirSync(root)
+    vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', root)
+    const project = join(base, 'project')
+    mkdirSync(project)
+    writeFileSync(join(project, 'readme.txt'), 'baseline')
+    const sessionId = 'session-off'
+    const paths = await ensureSessionWorkspace({ sessionId, projectDir: project, workspaceRoot: root })
+    db.projectDir = project
+    const meta = readMeta(sessionId, root)
+    writeOperation(sessionId, {
+      type: 'accept',
+      stage: 'prepared',
+      projectDir: project,
+      files: [],
+      newFiles: [],
+      prevAcceptedSha: meta.acceptedSha,
+      prevAcceptedOrder: [],
+    }, root)
+    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off')
+
+    await reconcileU14Workspaces(new Set([sessionId]))
+
+    expect(readMeta(sessionId, root).operation).toBeNull()
+    expect(existsSync(paths.integration)).toBe(true)
   })
 
   it('isolates a transient stat failure to one entry and continues the scan', async () => {
