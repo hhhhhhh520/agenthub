@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const rows = new Map<string, Record<string, unknown>>()
+const transitionCalls: string[] = []
+const events: Array<{ type?: string; content?: string }> = []
+
+function task(id: string, description: string, declaredFiles: string) {
+  return {
+    id,
+    sessionId: 's1',
+    description,
+    status: 'pending',
+    dependencies: '[]',
+    declaredFiles,
+    assignedAgentId: 'a1',
+    cliSessionId: null,
+    correctionCount: 0,
+    trace: '[]',
+    result: null,
+    outputSchema: null,
+  }
+}
+
+vi.mock('@/lib/db', () => ({
+  prisma: {
+    session: {
+      findUnique: async () => ({ id: 's1', projectDir: '/project', permissionMode: 'auto' }),
+    },
+    task: {
+      findMany: async () => structuredClone([...rows.values()]),
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const row = rows.get(String(where.id))
+        if (!row) return { count: 0 }
+        if (typeof where.status === 'string' && row.status !== where.status) return { count: 0 }
+        if (where.status && typeof where.status === 'object') {
+          const cond = where.status as { in?: string[]; not?: string }
+          if (cond.in && !cond.in.includes(String(row.status))) return { count: 0 }
+          if (cond.not && row.status === cond.not) return { count: 0 }
+        }
+        Object.assign(row, data)
+        return { count: 1 }
+      },
+      update: async () => ({ id: 's1' }),
+    },
+    message: { create: async () => ({}) },
+  },
+}))
+
+vi.mock('@/lib/u14/workspace', () => ({
+  ensureSessionWorkspace: async () => ({
+    sessionId: 's1', root: '/ws', integration: '/ws/integration',
+    tasksDir: '/ws/tasks', backupsDir: '/ws/backups',
+    metaPath: '/ws/meta.json', manifestPath: '/ws/manifest.json', emptyHooksDir: '/ws/hooks',
+  }),
+  createTaskWorktree: async ({ taskId }: { taskId: string }) => ({
+    sessionId: 's1', taskId, path: `/wt/${taskId}`, branch: `task/${taskId}`, baseSha: 'base',
+  }),
+  commitTaskChanges: async () => 'base',
+  getTaskDiff: async () => ({ files: [], diff: '' }),
+  quarantineUndeclared: () => {},
+  copySensitiveEvidence: () => {},
+  readMeta: () => ({ operation: null, activeBatch: null, acceptedSha: 'base', acceptedOrder: [] }),
+  writeMeta: () => {},
+  removeTaskWorktree: async () => {},
+  git: () => '',
+}))
+
+vi.mock('@/lib/orchestrator', () => ({
+  executeTaskBatch: async (tasks: Array<{ id: string }>) => ({
+    results: new Map(tasks.map(t => [t.id, { result: t.id === 'verify' ? '结论：不通过' : 'done' }])),
+    preloadedIds: [],
+    failedTaskIds: [],
+    failedTaskReasons: {},
+  }),
+}))
+vi.mock('@/lib/orchestrator/scheduler', () => ({ enforceFileOverlap: () => {} }))
+vi.mock('@/lib/orchestrator/state-machine', () => ({
+  transitionPhase: async (_sessionId: string, action: string) => {
+    transitionCalls.push(action)
+    return { ok: true }
+  },
+  MAX_CORRECTION_RETRIES: 3,
+}))
+vi.mock('@/lib/cancellation', () => ({ isSessionCancelled: () => false }))
+vi.mock('@/lib/services/sensitive-paths', () => ({ pickSensitive: () => [] }))
+vi.mock('@/lib/execution/audit', () => ({
+  auditChangedFiles: () => ({ status: 'pass' }),
+  normalizePath: (x: string) => x,
+}))
+vi.mock('@/lib/execution/quality-gates', () => ({
+  checkSchemaGate: async () => ({ valid: true }),
+  evaluateStructuredMonitor: () => ({ verdict: 'pass', signals: [] }),
+  recordMonitorSignals: async () => {},
+}))
+
+import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
+
+beforeEach(() => {
+  rows.clear()
+  rows.set('code', task('code', '创建代码文件', '["a.ts"]'))
+  rows.set('verify', task('verify', '[系统验证任务] 验证产出物是否真实可用', '[]'))
+  transitionCalls.length = 0
+  events.length = 0
+})
+
+describe('U14 system verification completion gate', () => {
+  it('marks the verification task failed and never transitions the session to done', async () => {
+    await handleExecutionU14('', 's1', [], event => events.push(event))
+
+    expect(rows.get('verify')?.status).toBe('failed')
+    expect(transitionCalls).not.toContain('done')
+    expect(events.some(e => e.type === 'error' && String(e.content).includes('系统验证未通过'))).toBe(true)
+    expect(events.some(e => e.type === 'awaiting_user_input' && e.content === 'system_verification_failed')).toBe(true)
+    expect(events.some(e => e.content === '所有任务已完成，请在任务卡中审查并接受改动')).toBe(false)
+  })
+})

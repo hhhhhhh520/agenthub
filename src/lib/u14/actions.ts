@@ -6,7 +6,7 @@ import { prisma } from '@/lib/db'
 import { git, gitBuffer, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff, removeTaskWorktree } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { samePath } from '@/lib/u14/paths'
-import { parseReviewState, canAcceptTask, withReviewStatus, type ReviewEvent } from '@/lib/u14/review'
+import { parseReviewState, canAcceptTask, withReviewStatus, isDependencySatisfied, type ReviewEvent } from '@/lib/u14/review'
 import { appendTrace } from '@/lib/execution/trace'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
 
@@ -105,7 +105,7 @@ async function loadTask(sessionId: string, taskId: string): Promise<{ task: Task
 async function acceptedTaskIds(sessionId: string): Promise<Set<string>> {
   const tasks = await prisma.task.findMany({ where: { sessionId }, select: { id: true, trace: true, workspacePath: true } })
   return new Set(tasks
-    .filter(t => parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })?.status === 'accepted')
+    .filter(t => isDependencySatisfied(parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })))
     .map(t => t.id))
 }
 

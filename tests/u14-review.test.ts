@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildReviewEvent, parseReviewState, canAcceptTask, withReviewStatus } from '../src/lib/u14/review'
+import { buildReviewEvent, parseReviewState, canAcceptTask, withReviewStatus, isDependencySatisfied } from '../src/lib/u14/review'
 
 describe('U14 review state helpers', () => {
   it('reads the latest review event from task trace', () => {
@@ -18,6 +18,25 @@ describe('U14 review state helpers', () => {
 
   it('treats legacy completed task without workspace as not_applicable', () => {
     expect(parseReviewState(JSON.stringify([{ event: 'success' }]), { hasWorkspace: false })?.status).toBe('not_applicable')
+  })
+
+  it('marks a no-file task as not_applicable instead of pending review', () => {
+    const review = buildReviewEvent({
+      baseSha: 'b', commitSha: 'b', branch: 'task/x',
+      files: [], declaredFiles: [], undeclared: [], cleanedUndeclared: [],
+    })
+    expect(review.status).toBe('not_applicable')
+    expect(review.acceptBlockedReason).toBeUndefined()
+  })
+
+  it('treats accepted and not_applicable reviews as satisfied dependencies', () => {
+    const base = { ts: '1', event: 'review' as const, status: 'pending' as const }
+    expect(isDependencySatisfied({ ...base, status: 'accepted' })).toBe(true)
+    expect(isDependencySatisfied({ ...base, status: 'not_applicable' })).toBe(true)
+    expect(isDependencySatisfied({ ...base, status: 'pending' })).toBe(false)
+    expect(isDependencySatisfied({ ...base, status: 'rejected' })).toBe(false)
+    expect(isDependencySatisfied({ ...base, status: 'rolled_back' })).toBe(false)
+    expect(isDependencySatisfied(null)).toBe(false)
   })
 
   it('blocks accept when declaredFiles is empty but the task changed files', () => {

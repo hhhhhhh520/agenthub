@@ -31,6 +31,7 @@ import { normalizePath, auditChangedFiles } from '@/lib/execution/audit'
 import { appendTrace } from '@/lib/execution/trace'
 import { buildReviewEvent, parseReviewState, type ReviewEvent } from '@/lib/u14/review'
 import { checkSchemaGate, evaluateStructuredMonitor, recordMonitorSignals } from '@/lib/execution/quality-gates'
+import { evaluateSystemVerification } from '@/lib/execution/verification'
 import { join } from 'path'
 
 const MAX_ITERATIONS_FACTOR = MAX_CORRECTION_RETRIES + 1
@@ -115,7 +116,9 @@ function dependencyCommits(deps: string[], tasks: U14TaskRow[]): Array<{ taskId:
     const review = parseReviewState(dep.trace, { hasWorkspace: true })
     // Accepted dependencies are already part of `accepted`; re-applying them
     // would produce an empty/conflicting cherry-pick.
-    if (review?.status === 'pending' && review.commitSha) {
+    // No-file tasks have commitSha === baseSha; accepted/not_applicable tasks
+    // are already in accepted. Replaying either stops downstream cherry-pick.
+    if (review?.status === 'pending' && review.commitSha && review.commitSha !== review.baseSha) {
       result.push({ taskId: depId, commitSha: review.commitSha })
     }
   }
@@ -386,6 +389,35 @@ export async function handleExecutionU14(
   if (cancelled) {
     sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止。未完成任务可继续或 redo。' })
     sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行已停止' })
+    return
+  }
+
+  // System verification is a gate, not an advisory message. A failed check
+  // must keep the session in execution; otherwise "done" would be published
+  // with known-broken integration.
+  const verification = evaluateSystemVerification(tasks)
+  if (!verification.ok) {
+    for (const taskId of verification.failedTaskIds) {
+      const task = tasks.find(t => t.id === taskId)
+      await prisma.task.updateMany({
+        where: { id: taskId, status: 'completed' },
+        data: {
+          status: 'failed',
+          trace: appendTrace(task?.trace || '[]', {
+            ts: new Date().toISOString(),
+            event: 'error',
+            message: '系统验证未通过',
+          }),
+        },
+      })
+    }
+    await refreshTasks()
+    sendEvent({
+      agentId: 'orchestrator',
+      type: 'error',
+      content: '系统验证未通过或未完成，会话未完成。请修复/重做相关任务后重试。',
+    })
+    sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'system_verification_failed' })
     return
   }
 

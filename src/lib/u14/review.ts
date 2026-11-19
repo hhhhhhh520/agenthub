@@ -38,7 +38,11 @@ export function buildReviewEvent(input: BuildReviewEventInput): ReviewEvent {
   const review: ReviewEvent = {
     ts: new Date().toISOString(),
     event: 'review',
-    status: 'pending',
+    // A task with no files and no declared files has nothing to merge (PM
+    // confirmation, system verification, pure discussion). Do not leave it in
+    // pending: it would look like a blocked review and an unaccepted
+    // dependency forever.
+    status: input.files.length === 0 && input.declaredFiles.length === 0 ? 'not_applicable' : 'pending',
     baseSha: input.baseSha,
     commitSha: input.commitSha,
     branch: input.branch,
@@ -51,6 +55,11 @@ export function buildReviewEvent(input: BuildReviewEventInput): ReviewEvent {
     review.acceptBlockedReason = 'no_declared_files'
   }
   return review
+}
+
+/** A dependency is satisfied when it is merged or has nothing to merge. */
+export function isDependencySatisfied(review: ReviewEvent | null): boolean {
+  return review?.status === 'accepted' || review?.status === 'not_applicable'
 }
 
 interface ParseOptions {

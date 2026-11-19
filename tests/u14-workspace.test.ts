@@ -269,6 +269,31 @@ describe('U14 workspace core', () => {
     expect(fs.existsSync(paths.root)).toBe(false)
   })
 
+  it('skips ancestor or empty dependency commits when creating a downstream worktree', async () => {
+    fs.writeFileSync(path.join(projectDir, 'base.txt'), 'base\n')
+    const sessionId = sid()
+    await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+    const a = await createTaskWorktree({ sessionId, taskId: 'a', dependencies: [], projectDir, workspaceRoot })
+    const aCommit = await commitTaskChanges({ sessionId, taskId: 'a', workspaceRoot })
+    expect(aCommit).toBe(a.baseSha)
+
+    // commitSha === baseSha: already in accepted, must be skipped.
+    const b = await createTaskWorktree({
+      sessionId, taskId: 'b', projectDir, workspaceRoot,
+      dependencies: [{ taskId: 'a', commitSha: aCommit }],
+    })
+    expect(b.baseSha).toBe(a.baseSha)
+
+    // An empty commit is not an ancestor, but has no tree changes: skip it.
+    git(['-C', a.path, 'commit', '--allow-empty', '-m', 'empty dependency'], a.path)
+    const emptyCommit = git(['-C', a.path, 'rev-parse', 'HEAD']).trim()
+    const c = await createTaskWorktree({
+      sessionId, taskId: 'c', projectDir, workspaceRoot,
+      dependencies: [{ taskId: 'a', commitSha: emptyCommit }],
+    })
+    expect(c.baseSha).toBe(a.baseSha)
+  })
+
   it('refuses to remove a workspace with an unfinished operation', async () => {
     fs.writeFileSync(path.join(projectDir, 'x.ts'), 'x\n')
     const sessionId = sid()

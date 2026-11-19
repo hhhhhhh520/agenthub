@@ -299,6 +299,27 @@ function copyNodeModules(projectDir: string, worktree: string, maxBytes: number)
  * Open a task worktree from `accepted`, optionally cherry-picking pending
  * dependency commits, then return the HEAD sha the agent should build on.
  */
+function commitIsAncestor(worktree: string, commit: string): boolean {
+  try {
+    git(['-C', worktree, 'merge-base', '--is-ancestor', commit, 'HEAD'])
+    return true
+  } catch {
+    return false
+  }
+}
+
+function commitHasChanges(worktree: string, commit: string): boolean {
+  try {
+    const changed = git([
+      '-C', worktree, 'diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commit,
+    ]).trim()
+    return changed.length > 0
+  } catch {
+    // Let cherry-pick report the real error if the object is unreadable.
+    return true
+  }
+}
+
 export async function createTaskWorktree({
   sessionId,
   taskId,
@@ -321,6 +342,11 @@ export async function createTaskWorktree({
       copyNodeModules(resolve(projectDir), worktree, nodeModulesMaxBytes)
     }
     for (const dep of dependencies) {
+      // A completed no-file task has commitSha === baseSha (or an empty
+      // commit). Replaying an ancestor/empty commit stops cherry-pick and
+      // falsely fails the downstream worktree.
+      if (commitIsAncestor(worktree, dep.commitSha)) continue
+      if (!commitHasChanges(worktree, dep.commitSha)) continue
       git(['-C', worktree, 'cherry-pick', dep.commitSha], worktree, {
         env: { GIT_EDITOR: 'true' },
       })
