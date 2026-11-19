@@ -67,7 +67,7 @@ vi.mock('@/lib/u14/workspace', () => ({
 
 vi.mock('@/lib/orchestrator', () => ({
   executeTaskBatch: async (tasks: Array<{ id: string }>) => ({
-    results: new Map(tasks.map(t => [t.id, { result: t.id === 'verify' ? '结论：不通过' : 'done' }])),
+    results: new Map(tasks.map(t => [t.id, { result: t.id === 'verify-1' ? '结论：不通过' : 'done' }])),
     preloadedIds: [],
     failedTaskIds: [],
     failedTaskReasons: {},
@@ -98,7 +98,7 @@ import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
 beforeEach(() => {
   rows.clear()
   rows.set('code', task('code', '创建代码文件', '["a.ts"]'))
-  rows.set('verify', task('verify', '[系统验证任务] 验证产出物是否真实可用', '[]'))
+  rows.set('verify-1', task('verify-1', '[系统验证任务] 验证产出物是否真实可用', '[]'))
   transitionCalls.length = 0
   events.length = 0
 })
@@ -107,7 +107,7 @@ describe('U14 system verification completion gate', () => {
   it('marks the verification task failed and never transitions the session to done', async () => {
     await handleExecutionU14('', 's1', [], event => events.push(event))
 
-    expect(rows.get('verify')?.status).toBe('failed')
+    expect(rows.get('verify-1')?.status).toBe('failed')
     expect(transitionCalls).not.toContain('done')
     expect(events.some(e => e.type === 'error' && String(e.content).includes('系统验证未通过'))).toBe(true)
     expect(events.some(e => e.type === 'awaiting_user_input' && e.content === 'system_verification_failed')).toBe(true)

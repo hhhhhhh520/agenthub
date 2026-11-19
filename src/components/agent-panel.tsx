@@ -156,7 +156,7 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   }
 
   const traceTaskTitle = traceTask
-    ? (isSystemTask(traceTask.description)
+    ? (isSystemTask(traceTask.description, traceTask.id)
         ? systemTaskTitle(traceTask.description)
         : taskDisplayTitle(traceTask.description))
     : ''

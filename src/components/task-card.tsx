@@ -95,7 +95,7 @@ export function TaskCard({
   reviewStatus,
   onOpenDiff,
 }: TaskCardProps) {
-  const system = isSystemTask(task.description)
+  const system = isSystemTask(task.description, task.id)
   const title = system ? systemTaskTitle(task.description) : taskDisplayTitle(task.description)
   const files = parseDeclaredFiles(task.declaredFiles)
   const deps = parseTaskDependencies(task.dependencies)

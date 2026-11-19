@@ -56,6 +56,20 @@ describe('TaskCard', () => {
     expect(html).not.toContain('[系统验证任务]')
   })
 
+  it('recognizes a renamed verification task by its stable verify- id', () => {
+    const html = render({
+      task: task({
+        id: 'verify-1',
+        description: '重新检查页面是否能运行',
+        status: 'failed',
+        declaredFiles: '[]',
+      }),
+      onRedo: () => {},
+    })
+    expect(html).toContain('系统校验')
+    expect(html).toContain('重做')
+  })
+
   it('shows redo for a failed system verification task', () => {
     const html = render({
       task: task({

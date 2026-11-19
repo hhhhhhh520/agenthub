@@ -551,8 +551,17 @@ export async function removeTaskWorktree({
   assertTaskIdSafe(taskId)
   const paths = getWorkspacePaths(sessionId, workspaceRoot)
   const worktree = join(paths.tasksDir, taskId)
-  if (!existsSync(worktree)) return
-  git(['-C', paths.integration, 'worktree', 'remove', '--force', worktree])
+  if (existsSync(worktree)) {
+    try {
+      git(['-C', paths.integration, 'worktree', 'remove', '--force', worktree])
+    } catch (err) {
+      if (existsSync(worktree)) throw err
+      // The directory may already be gone while metadata still needs pruning.
+    }
+  }
+  // A missing directory can still leave a registered worktree and a task
+  // branch behind. Prune before deleting the branch so redo can recreate it.
+  try { git(['-C', paths.integration, 'worktree', 'prune']) } catch { /* best effort */ }
   try {
     git(['-C', paths.integration, 'branch', '-D', `task/${taskId}`])
   } catch {

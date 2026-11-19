@@ -294,6 +294,19 @@ describe('U14 workspace core', () => {
     expect(c.baseSha).toBe(a.baseSha)
   })
 
+  it('removes a leftover task branch when the worktree directory is already gone', async () => {
+    fs.writeFileSync(path.join(projectDir, 'base.txt'), 'base\n')
+    const sessionId = sid()
+    await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+    const first = await createTaskWorktree({ sessionId, taskId: 'a', dependencies: [], projectDir, workspaceRoot })
+    fs.rmSync(first.path, { recursive: true, force: true })
+
+    await removeTaskWorktree({ sessionId, taskId: 'a', workspaceRoot })
+
+    const recreated = await createTaskWorktree({ sessionId, taskId: 'a', dependencies: [], projectDir, workspaceRoot })
+    expect(recreated.path).toBe(first.path)
+  })
+
   it('refuses to remove a workspace with an unfinished operation', async () => {
     fs.writeFileSync(path.join(projectDir, 'x.ts'), 'x\n')
     const sessionId = sid()
