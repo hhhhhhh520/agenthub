@@ -89,6 +89,23 @@ describe('U14 startup reconciliation data preservation', () => {
     expect(existsSync(paths.metaPath)).toBe(true)
   })
 
+  it('keeps an unreadable plain-UUID workspace even when the session is not live', async () => {
+    const root = makeRoot('u14-reconcile-uuid-')
+    vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', root)
+    const sessionId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    const paths = writeWorkspaceMeta(root, sessionId)
+    const marker = join(paths.root, 'keep.txt')
+    writeFileSync(marker, 'valid workspace data')
+
+    faults.failRead = paths.metaPath
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await reconcileU14Workspaces(new Set())
+    faults.failRead = ''
+
+    expect(existsSync(marker)).toBe(true)
+    expect(existsSync(paths.metaPath)).toBe(true)
+  })
+
   it('isolates a transient stat failure to one entry and continues the scan', async () => {
     const root = makeRoot('u14-reconcile-lstat-')
     vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', root)
