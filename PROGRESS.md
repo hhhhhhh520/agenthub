@@ -344,15 +344,16 @@
 | 路线评审（文档） | 复盘历史包袱、认知成本与二阶影响；确定 P0 文档 → U14 设计/实施路线；新增 `docs/TODO-NEXT.md`，更新 AGENTS/CLAUDE/docs 索引；未改代码 | 2026-11-17 |
 | P0 入口文档 + 真相对齐 | 新增 `docs/START-HERE.md`、`docs/GLOSSARY.md`、`docs/FEATURE-TRUTH.md`、`tests/README.md`、`scripts/check-doc-links.mjs`；更新 docs 索引/AGENTS/CLAUDE/TODO-NEXT/README；`npm run docs:check` 131 文件 / 145 相对链接 0 broken；真实 CLI stop 实测 `total=1/exited=1/unconfirmed=[]`（tool_use 前，验证退出确认）；确认 Diff Accept 未接线并修正 README；schema 警告实测 6/8/6 条，决定文档化；fresh-agent 走读 Gate PASS，修正 10 处不准确。未改运行时代码 | 2026-11-17 |
 | U14 设计（Phase 1） | 新增 `docs/design/u14-isolated-workspace.md`：session 私有 git + task worktree、临时代码副本/非 git 同路径、`Task.workspacePath` 复用、`Task.trace review` 事件（不改 schema）、服务端 task diff、Accept 冲突检查、Reject/Rollback 下游失效、`quarantineUndeclared`、生命周期/Windows/验收；4 个待拍板项。更新 TODO-NEXT/docs 索引/workspace/legacy/START-HERE。未改运行时代码 | 2026-11-17 |
-| U14 核心实施（Phase 2） | 新增 `src/lib/u14/*`、`src/lib/execution/*`、`u14-pipeline.ts`、4 个任务审查 API、TaskDiffDialog；`executeTaskBatch` 支持 `workDirByTaskId`；flag `AGENTHUB_U14_ISOLATION=on` 时任务在隔离 worktree 执行，projectDir 仅在 Accept 写入。后续多轮复核补修 Diff/二进制/依赖顺序/回滚恢复/项目绑定/目录锁/缩短目录/删除保护；DELETE 在等锁后再查未完成 operation，保护不依赖 U14 开关；删除期间持会话锁并阻止 accept/reject/rollback，排队请求拿锁后二次复查，`removeSessionWorkspace` 拒绝删除带日志工作区且关闭开关后仍清理无日志旧工作区；启动扫描不依赖开关、隔离单条 lstat 失败且不可读 meta 一律保留。当前全量 173 files / 1750 passed / 3 skipped，build ✓；flag 默认 off，质量门/UI 旧问题未完成 | 2026-11-19 |
-| U14 真实 CLI 机制链路（1/3；系统验证未通过） | 独立 DB + 临时项目 + 真实 OpenCode CLI（`mimo-v2.6-flash`，架构师临时切 `qwen3.8-flash`）：3 个代码任务 + 系统验证完成；Accept 前项目仅 baseline；Accept index 只写 index、Reject styles 无 diff、Accept app 写 app、Rollback app/index 回到 baseline；UI 已截图。修复 U14 未注入 session `permissionMode` 导致 OpenCode auto-reject edit（`1f95e77`）。analytics stateSeq/conformance 与 U13 基线一致；质量门 parity 未过（缺 correction/LLM review/preflight/重试）；报告 `docs/reports/2026-11-19-u14-golden-path/` | 2026-11-19 |
+| U14 核心实施（Phase 2） | 新增 `src/lib/u14/*`、`src/lib/execution/*`、`u14-pipeline.ts`、4 个任务审查 API、TaskDiffDialog；`executeTaskBatch` 支持 `workDirByTaskId`；flag `AGENTHUB_U14_ISOLATION=on` 时任务在隔离 worktree 执行，projectDir 仅在 Accept 写入。后续多轮复核补修 Diff/二进制/依赖顺序/回滚恢复/项目绑定/目录锁/缩短目录/删除保护；DELETE 在等锁后再查未完成 operation，保护不依赖 U14 开关；删除期间持会话锁并阻止 accept/reject/rollback，排队请求拿锁后二次复查，`removeSessionWorkspace` 拒绝删除带日志工作区且关闭开关后仍清理无日志旧工作区；启动扫描不依赖开关、隔离单条 lstat 失败且不可读 meta 一律保留。当前全量 175 files / 1759 passed / 3 skipped，build ✓；flag 默认 off，质量门/UI 旧问题未完成 | 2026-11-19 |
+| U14 无文件依赖 + 系统验证收尾修复（`4c5a14f`） | 无文件任务 review 改为 `not_applicable`，下游视为已满足；dependency worktree 创建跳过 ancestor/empty commit，修复“上游 completed 但无新提交 → 下游隔离工作区创建失败”。系统验证失败时验证任务标 failed、发 `system_verification_failed`、不调用 `transitionPhase(done)`；新增真实 worktree 与 pipeline 级回归。全量 175 files / 1759 passed / 3 skipped，build ✓，改动文件 ESLint 0 error（1 条既有 warning） | 2026-11-19 |
+| U14 真实 CLI 机制链路（1/3；本次系统验证未通过） | 独立 DB + 临时项目 + 真实 OpenCode CLI（`mimo-v2.6-flash`，架构师临时切 `qwen3.8-flash`）：3 个代码任务 + 系统验证完成；Accept 前项目仅 baseline；Accept index 只写 index、Reject styles 无 diff、Accept app 写 app、Rollback app/index 回到 baseline；UI 已截图。修复 U14 未注入 session `permissionMode` 导致 OpenCode auto-reject edit（`1f95e77`）。analytics stateSeq/conformance 与 U13 基线一致；质量门 parity 未过（缺 correction/LLM review/preflight/重试）；报告 `docs/reports/2026-11-19-u14-golden-path/` | 2026-11-19 |
 
 ### ⏳ 进行中
 
 | 任务 | 状态 |
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
-| U14 隔离工作区 / 任务级回滚 / Diff Accept | **核心实现完成（flag 默认 off）**；真实 CLI 机制链路 1/3 已跑（系统验证未通过），analytics 基线已存；剩余 2 次 golden path、质量门 parity、系统验证无文件任务 UI 与三项既有 UI 问题；验收前不翻 on |
+| U14 隔离工作区 / 任务级回滚 / Diff Accept | **核心实现完成（flag 默认 off）**；真实 CLI 机制链路 1/3 已跑；无文件依赖/系统验证收尾已修，analytics 基线已存；剩余 2 次功能 golden path、质量门 parity 与三项既有 UI 问题；验收前不翻 on |
 
 ### 📋 待办（2026-09-20 更新）
 

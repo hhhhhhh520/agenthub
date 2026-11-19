@@ -1,8 +1,8 @@
 # U14 real-CLI golden path（2026-11-19）
 
-> 结论：**U14 隔离 → 任务级 Diff/审查 → Accept/Reject/Rollback 机制链路通过；但系统验证任务未通过（功能不可用），质量门 parity 未通过；U14 继续保持默认关闭。**
+> 结论：**U14 隔离 → 任务级 Diff/审查 → Accept/Reject/Rollback 机制链路通过；但本次运行系统验证未通过（功能不可用），质量门 parity 未通过；后续 `4c5a14f` 已修无文件依赖与验证失败收尾，U14 仍默认关闭。**
 >
-> 代码基线：`1f95e77`（在 `f2e7de8` 上补 `permissionMode` 注入） | 会话：`ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04` | 独立测试 DB：临时 `golden.db`（从 `dev.db` 快照清空 Session/Task/Message），未写生产库。
+> 代码基线：`4c5a14f`（本次运行使用 `1f95e77` + 后续修复） | 会话：`ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04` | 独立测试 DB：临时 `golden.db`（从 `dev.db` 快照清空 Session/Task/Message），未写生产库。
 
 ## 1. 测试设置
 
@@ -107,6 +107,8 @@ U14 的额外边来自本次环境的失败/重试，不是状态漂移：
 | preflight verify（opt-in） | ✅ | ❌ | U14 未调用 `recordPreflightOutcome` |
 | 纠偏重试/CLI session invalidation | ✅ | ❌ | 无 correction 事件/重试回路 |
 | Task.trace `start` 事件 | ✅ | ❌ | U14 trace 从 success 开始 |
+| 无文件任务依赖/合入 | — | ✅（`4c5a14f`） | `not_applicable` + 跳过 ancestor/empty cherry-pick |
+| 系统验证失败阻止 done | — | ✅（`4c5a14f`） | 失败任务标 failed，不调用 `transitionPhase(done)` |
 
 本次 trace 计数：
 
@@ -118,11 +120,18 @@ U14 的额外边来自本次环境的失败/重试，不是状态漂移：
 ## 7. 本次发现的代码问题
 
 - **已修（`1f95e77`）**：U14 `handleExecutionU14` 直接把原始 Agent 传给 `executeTaskBatch`，没有注入 `session.permissionMode`。`executeTaskBatch` 从 `agent.permissionMode` 读取权限；缺失时 OpenCode 在 auto 会话里仍 auto-reject `edit`。修复后真实 CLI 成功写入 `index.html` / `styles.css` / `app.js`。
-- **开放（P1 质量门）**：系统验证任务明确报告“不通过”，但三个代码任务仍 completed；U14 没有 correction/LLM review 把失败回退重做。这是本次功能 golden path 未通过的直接原因。
-- **开放（UI）**：系统验证任务无声明文件却保持 pending；UI 显示「待合入 / 系统校验」，与 blocked 状态不一致。
+- **已修（`4c5a14f`）无文件任务**：completed 且 `files=[] && declaredFiles=[]` 的 review 改为 `not_applicable`，下游依赖视为已满足；task worktree 创建会跳过 ancestor/empty dependency commit，不再卡住下游。
+- **已修（`4c5a14f`）系统验证收尾**：验证结果未通过或任务未 completed 时，验证任务标 failed，不调用 `transitionPhase(done)`，并发出 `system_verification_failed`；新增 pipeline 级回归。
+- **仍开放（P1 质量门）**：U14 仍缺 structured correction、LLM review、preflight 与纠偏重试；系统验证失败现在能阻止 done，但不会自动纠偏/重做。这是功能 golden path 未通过的直接原因。
 - **环境**：架构师 mimo 两次 stall、Claude Code tokenrhythm 402；已用本地 OpenCode + qwen3.8-flash 绕过，不代表产品默认配置。
 
-## 8. 附件
+## 8. 后续修复（`4c5a14f`）
+
+- 无文件任务：review 状态改为 `not_applicable`；`isDependencySatisfied` 将其视为已满足；`dependencyCommits` 跳过 `commitSha === baseSha`；`createTaskWorktree` 跳过 ancestor 与无树变更 commit。新增真实 git worktree 回归。
+- 系统验证门：`evaluateSystemVerification` 在 all-tasks 完成后检查验证任务；失败/未完成时把验证任务标 failed、发 error + `awaiting_user_input`、**不写 done**。新增 pipeline 级测试，断言未调用 `transitionPhase('done')`。
+- 回归：**175 files / 1759 passed / 3 skipped**；build ✓；改动文件 ESLint 0 error（1 条既有 warning）。
+
+## 9. 附件
 
 - [`golden-report.json`](golden-report.json) — 会话、任务、每步动作与最终状态的原始记录。
 - [`session-after-execution.json`](session-after-execution.json) — 执行完成、Accept 前的会话快照；含系统验证“未通过”原文。

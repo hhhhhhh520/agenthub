@@ -1,6 +1,6 @@
 # U14：隔离工作区、任务级回滚与真实 Diff Accept
 
-> 状态：**已实现（flag 默认 off；真实 CLI 机制链路 1/3 已跑，但系统验证未通过；质量门 parity 未完成）** | 日期：2026-11-19 | 代码基线：`1f95e77` / 173 files / 1750 passed
+> 状态：**已实现（flag 默认 off；真实 CLI 机制链路 1/3 已跑；无文件依赖/验证收尾已修，质量门 parity 未完成）** | 日期：2026-11-19 | 代码基线：`4c5a14f` / 175 files / 1759 passed
 >
 > 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。真实 CLI 报告：[`reports/2026-11-19-u14-golden-path/README.md`](../reports/2026-11-19-u14-golden-path/README.md)。验收完成前不要翻 on。
 >
@@ -698,7 +698,7 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 - 3 次 golden path（isolation on）— **1/3 机制链路已跑；系统验证未通过，功能 golden path 未过**（2026-11-19，见 [报告](../reports/2026-11-19-u14-golden-path/README.md)）。
 - Accept 前 projectDir 源码 hash 不变；Accept 后正确写入 — 真实 CLI 机制通过。
 - Reject 后 projectDir 不变；Rollback 恢复；下游状态正确 — 真实 CLI 机制通过。
-- system verification 任务 — **未通过**：index.html 未引用 CSS/JS、选择器不匹配；U14 无 correction/LLM review，任务仍标 completed。
+- system verification 任务 — 本次未通过：index.html 未引用 CSS/JS、选择器不匹配；`4c5a14f` 已改为验证失败标 failed、阻止 done；仍缺自动纠偏/重做。
 - analytics DFG/conformance 与基线一致 — state sequence/conformance 一致；边权受本次重试影响。
 - `npm test` / `npm run build` / 改动文件 ESLint / UI 3100 — 已通过，UI 截图已存档。
 - README / demo / legacy-inventory 更新 — 已同步；质量门 parity 仍待补。
@@ -715,11 +715,13 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 - [x] Rollback 已 accept 任务后，文件恢复；下游 accepted 需 cascade，否则 409。真实路径：app/index 非 cascade 回滚，index 回滚后 app blocked；正式 cascade 仍由单测覆盖。
 - [ ] `Task.workspacePath` 指向真实 task worktree；会话删除后目录消失。（真实 worktree 已验证；会话删除未在本轮真实路径重走）
 - [ ] Diff API 能在 worktree 删除后从 branch/commit 生成。（本轮在 Accept 前取 diff；Accept 后未重取）
-- [x] 空 `declaredFiles` 且有实际改动的任务不能 Accept（U14 路径）。真实拆解曾生成空 PM 任务，U14 拒绝 Accept，最终需移除该任务才能解锁代码任务。
+- [x] 空 `declaredFiles` 且有实际改动的任务不能 Accept（U14 路径）。
+- [x] 无文件任务（`files=[] && declaredFiles=[]`）为 `not_applicable`，不要求 Accept，且满足下游依赖；依赖重放跳过 ancestor/empty commit（`4c5a14f`）。
+- [x] 系统验证失败任务标 failed，阻止 `transitionPhase(done)`（`4c5a14f`）。
 
 ### 回归
 
-- [x] 162+ 测试文件全绿；新增 U14 测试。当前 173 files / 1750 passed / 3 skipped。
+- [x] 162+ 测试文件全绿；新增 U14 测试。当前 175 files / 1759 passed / 3 skipped。
 - [x] `npm run build` 通过；改动文件 ESLint 0 error（仅既有 warning）。
 - [x] UI 3100 已打开并截图；页面无可见错误，发现系统验证任务 no-file pending 的显示缺口。
 - [x] U1–U13 的 UX/TODO 行为不回归（flag off 旧路径 + flag on 任务路径）。
