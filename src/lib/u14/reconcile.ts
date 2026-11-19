@@ -88,9 +88,13 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
       meta = JSON.parse(readFileSync(join(entryPath, 'meta.json'), 'utf8'))
       if (typeof meta.sessionId === 'string') sessionId = meta.sessionId
     } catch {
-      // No meta: only a directory named after a live session id is trustworthy.
-      if (!validSessionIds.has(entry.name)) {
+      // Unreadable meta: keep shortened/unknown dirs (data may be recoverable).
+      // Only remove a plain UUID directory that is not a live session.
+      const looksLikeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.name)
+      if (looksLikeUuid && !validSessionIds.has(entry.name)) {
         try { rmSync(entryPath, { recursive: true, force: true }) } catch { /* best effort */ }
+      } else {
+        console.warn(`[u14-reconcile] keeping workspace with unreadable meta: ${entry.name}`)
       }
       continue
     }

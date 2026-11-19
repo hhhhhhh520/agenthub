@@ -167,6 +167,7 @@
 - 第六轮复核修复：operation 绑定操作时 `projectDir`（切换项目时拒绝恢复）；待恢复期间阻止续跑/redo/切换项目目录；缺失必需备份时保留日志；正常 Accept/Rollback/Reject 收尾（工作树、workspacePath、done→execute）全部成功后才清日志。
 - 第七轮复核修复：工作区/任务/恢复日志统一绑定创建时 `projectDir`（旧日志回退到 meta.projectDir）；切换项目后旧任务 Accept/Reject/Rollback 返回 409；允许 PUT 改回绑定目录；正常收尾未完成时 API 返回 202 `recoveryPending`，UI 显示警告而非成功。
 - 第八轮复核修复：projectDir PUT 与审查共用会话锁；Accept/Rollback 使用校验时快照的项目目录；启动恢复按 `meta.sessionId` 识别缩短目录，避免误删有效工作区；Windows 目录比较改为大小写不敏感（`samePath`）。
+- 第九轮复核修复：启动清理遇到不可读 `meta.json` 时保留目录（仅删除明确 UUID 孤儿）；DELETE 遇到未完成 operation 或不可读工作区元数据时返回 409，保留恢复现场与备份。
 - 尚未完成：golden path 实跑、analytics 基线、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、质量门（纠偏/LLM 审查/preflight）、三项既有 UI 问题、运行文档更新、推送。
 
 ## Phase 3 — LATER（触发式，不主动做）

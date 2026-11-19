@@ -3,8 +3,9 @@ import { prisma } from '@/lib/db'
 import { hasLoneSurrogates } from '@/lib/utils'
 import { cleanupAttachmentFiles } from '@/lib/attachment-cleanup'
 import { cleanupShadowGit } from '@/lib/services/shadow-git'
+import { existsSync } from 'fs'
 import { isU14Enabled } from '@/lib/u14/config'
-import { readMeta } from '@/lib/u14/workspace'
+import { readMeta, getWorkspacePaths } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { removeSessionWorkspace } from '@/lib/u14/workspace'
 import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
@@ -153,6 +154,29 @@ export async function DELETE(
   })
   if (!sess) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 })
+  }
+
+  // U14: never delete a workspace that still holds an unfinished review
+  // operation or unreadable recovery metadata — that would destroy the journal
+  // and backups needed to repair project files.
+  if (isU14Enabled()) {
+    try {
+      const metaPath = getWorkspacePaths(id, getWorkspaceRoot()).metaPath
+      if (existsSync(metaPath)) {
+        const meta = readMeta(id, getWorkspaceRoot())
+        if (meta.operation) {
+          return NextResponse.json({
+            error: 'OPERATION_PENDING',
+            message: '该会话有未完成的审查操作，请先恢复（重启服务）后再删除',
+          }, { status: 409 })
+        }
+      }
+    } catch {
+      return NextResponse.json({
+        error: 'WORKSPACE_META_UNREADABLE',
+        message: '隔离工作区元数据不可读，已拒绝删除以保留恢复现场',
+      }, { status: 409 })
+    }
   }
 
   // 删除 = 标记 deleting → 取消 → 阻止重建 → 杀并等待真实退出 → 等业务 finally → 再删数据。
