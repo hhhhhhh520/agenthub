@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 核心已实现；真实 CLI 机制链路 1/3 已跑，本次系统验证未通过；无文件依赖/验证收尾已修，质量门 parity 未完成** | 代码基线：`feature/u14-isolated-workspace` / `e57006f`（未推送） | 基线：**175 files / 1762 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；真实 CLI 机制链路 1/3 已跑，本次系统验证未通过；无文件依赖/验证身份/redo 清理已修，质量门 parity 未完成** | 代码基线：`feature/u14-isolated-workspace` / `6e16840`（未推送） | 基线：**175 files / 1765 passed / 3 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -155,6 +155,9 @@
 - [x] 系统验证失败必须阻止会话 done（验证任务 failed、发 `system_verification_failed`、不调用 `transitionPhase(done)`；`4c5a14f`）
 - [x] 验证门读取明确最终结论；单项通过不能掩盖最终失败（`e57006f`）
 - [x] 验证失败 redo 清理旧 worktree，系统验证任务卡开放重做（`e57006f`）
+- [x] 系统验证任务按稳定 `verify-` ID 识别；描述被 redo 编辑后仍能拦截失败（`6e16840`）
+- [x] 最终结论接受「验证通过 / 全部通过」，最终失败仍优先（`6e16840`）
+- [x] 工作树目录已删但分支残留时，redo 清理先 prune 再删分支（`6e16840`）
 - [x] analytics DFG/conformance 基线已保存（state sequence/conformance 与 U13 一致；边权受本次重试影响，不能直接比计数）
 - [x] `npm test` / `npm run build` / UI 3100 检查（UI 截图已存档；发现系统验证任务 no-file pending 显示缺口）
 - [x] 更新 README / docs 索引 / `legacy-inventory`（U14 现状与 flag 默认 off 已同步）
@@ -166,8 +169,8 @@
 - 行为：flag on 时任务在私有 git worktree 执行，`projectDir` 只在 Accept 写入；任务级 Diff / Accept / Reject / Rollback，操作日志绑定 `projectDir`，启动恢复负责 prepared/applied 收尾。
 - 已完成的硬化：暂存/删除/重命名/大小写 Diff、二进制字节保真、依赖拓扑、级联回滚状态、operation 崩溃恢复、项目绑定、目录 PUT 锁、缩短目录识别、未完成 operation 阻止续跑/redo/删除。DELETE 在停止前与等锁后各检查一次未完成 operation，且该保护不依赖 U14 开关；删除期间持有会话锁并让 accept/reject/rollback 直接返回 `SESSION_DELETING`，排队请求拿锁后再复查一次，在附件清理前完成最后一次保护检查；启动恢复不依赖 U14 开关，关闭后仍能收尾已有日志；`removeSessionWorkspace` 自身拒绝删除带日志的工作区，关闭开关后仍会清理无日志旧工作区；启动扫描隔离单条 `lstat` 失败，且不可读 `meta.json` 的工作区一律保留、等待下次启动重试。
 - 真实 CLI 机制链路（2026-11-19）：3 个代码任务 + 系统验证任务真实完成；Accept 前项目仅 baseline；Accept index 写回、Reject styles 不变、Accept app 写回；Rollback app/index 全部恢复 baseline；UI 标签与 review 一致。**但系统验证任务结论为“未通过”**（index 未引用 CSS/JS、选择器不匹配），U14 仍把任务标 completed；功能 golden path 未通过。报告：[`reports/2026-11-19-u14-golden-path/README.md`](reports/2026-11-19-u14-golden-path/README.md)。
-- 当前验证：**175 files / 1762 passed / 3 skipped**；build ✓；UI 3100 已截图；docs:check 133 md / 185 links 0 broken。
-- 后续修复：`4c5a14f` 无文件任务改 `not_applicable` 并跳过 ancestor/empty dependency commit；系统验证失败把验证任务标 failed、阻止 done。`e57006f` Accept 检查传递文件依赖；验证门读取最终结论；redo 清理旧 worktree 并开放失败系统任务重做。新增真实 worktree、pipeline 级、依赖图和 UI 回归。
+- 当前验证：**175 files / 1765 passed / 3 skipped**；build ✓；UI 3100 已截图；docs:check 133 md / 185 links 0 broken。
+- 后续修复：`4c5a14f` 无文件任务改 `not_applicable` 并跳过 ancestor/empty dependency commit；系统验证失败把验证任务标 failed、阻止 done。`e57006f` Accept 检查传递文件依赖；验证门读取最终结论；redo 清理旧 worktree 并开放失败系统任务重做。`6e16840` 改用稳定 `verify-` ID 识别验证任务、接受合法「验证通过」结论、清理只有分支残留的旧工作树。新增真实 worktree、pipeline 级、依赖图和 UI 回归。
 - 未完成：剩余 2 次**功能** golden path；质量门 parity（U14 仍缺 structured correction / LLM review / preflight / 纠偏重试，已由真实 trace 证实）；系统验证失败后的自动纠偏/重做；并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送。
 - 已知结构风险：U14 是实验路径，默认 off；机制链路已跑一次真实 CLI，但系统验证未通过、质量门 parity 未过，仍不要把它当作已交付能力。
 

@@ -2,7 +2,7 @@
 
 > 结论：**U14 隔离 → 任务级 Diff/审查 → Accept/Reject/Rollback 机制链路通过；但本次运行系统验证未通过（功能不可用），质量门 parity 未通过；后续 `4c5a14f` 已修无文件依赖与验证失败收尾，U14 仍默认关闭。**
 >
-> 代码基线：`e57006f`（本次运行使用 `1f95e77` + 后续修复） | 会话：`ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04` | 独立测试 DB：临时 `golden.db`（从 `dev.db` 快照清空 Session/Task/Message），未写生产库。
+> 代码基线：`6e16840`（本次运行使用 `1f95e77` + 后续修复） | 会话：`ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04` | 独立测试 DB：临时 `golden.db`（从 `dev.db` 快照清空 Session/Task/Message），未写生产库。
 
 ## 1. 测试设置
 
@@ -112,6 +112,9 @@ U14 的额外边来自本次环境的失败/重试，不是状态漂移：
 | 系统验证失败阻止 done | — | ✅（`4c5a14f`） | 失败任务标 failed，不调用 `transitionPhase(done)` |
 | 验证最终结论 | — | ✅（`e57006f`） | 最终结论失败时，正文单项「语法通过」不能放行 |
 | 验证失败 redo | — | ✅（`e57006f`） | redo 清理旧 worktree；失败系统任务卡开放重做 |
+| 验证任务身份 | — | ✅（`6e16840`） | 使用稳定 `verify-` ID，描述被 redo 编辑不丢门禁 |
+| 合法通过结论 | — | ✅（`6e16840`） | `最终结论：验证通过` 放行；最终失败优先 |
+| 分支残留清理 | — | ✅（`6e16840`） | 目录已删但分支残留时 prune + 删分支，redo 可重建 |
 
 本次 trace 计数：
 
@@ -127,6 +130,7 @@ U14 的额外边来自本次环境的失败/重试，不是状态漂移：
 - **已修（`4c5a14f`）系统验证收尾**：验证结果未通过或任务未 completed 时，验证任务标 failed，不调用 `transitionPhase(done)`，并发出 `system_verification_failed`；新增 pipeline 级回归。
 - **已修（`e57006f`）传递依赖**：Accept 改为检查完整依赖图；无文件任务不能让下游绕过它自己的待合入代码依赖。
 - **已修（`e57006f`）最终结论/redo**：验证门读取明确最终结论；验证失败任务 redo 会先清理旧 worktree，系统任务卡开放重做入口。
+- **已修（`6e16840`）稳定身份/合法通过/分支残留**：验证任务按 `verify-` ID 识别；`最终结论：验证通过` 正常放行；目录缺失但分支残留的旧 worktree 会 prune + 删分支，redo 可重建。
 - **仍开放（P1 质量门）**：U14 仍缺 structured correction、LLM review、preflight 与纠偏重试；系统验证失败现在能阻止 done，但不会自动纠偏/重做。这是功能 golden path 未通过的直接原因。
 - **环境**：架构师 mimo 两次 stall、Claude Code tokenrhythm 402；已用本地 OpenCode + qwen3.8-flash 绕过，不代表产品默认配置。
 
@@ -142,7 +146,13 @@ U14 的额外边来自本次环境的失败/重试，不是状态漂移：
 - Accept 使用 `canAcceptTaskWithGraph` 检查完整依赖图；`A → 无文件 PM → B` 中 A 未合入时 B 返回 ACCEPT_PRECONDITION，不再写项目。
 - `verificationPassed` 优先读取最后一个「最终结论」；正文单项「语法通过」不能掩盖最终失败，明确结论模糊时 fail-closed。
 - redo 在 U14 下先 `removeTaskWorktree` 并清 `workspacePath`，再重置任务；失败的系统验证任务卡现在显示「重做」。
-- 回归：**175 files / 1762 passed / 3 skipped**；build ✓；改动文件 ESLint 0 error（2 条既有 warning）。
+
+### `6e16840`
+
+- 验证任务识别改用稳定 `verify-` ID；redo 编辑描述后仍会参与完成门禁，TaskCard/task-board 也按 ID 保留系统任务展示。
+- 最终结论接受「验证通过 / 全部通过」，同时保持最终失败优先。
+- `removeTaskWorktree` 在目录不存在时不再提前返回：先 `worktree prune`，再删残余 `task/<id>` 分支，redo 可重建。
+- 回归：**175 files / 1765 passed / 3 skipped**；build ✓；改动文件 ESLint 0 error（3 条既有 warning）。
 
 ## 9. 附件
 

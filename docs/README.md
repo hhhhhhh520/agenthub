@@ -5,7 +5,7 @@
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
 - [下一阶段 TODO](TODO-NEXT.md) — Phase 2 核心已实现，`AGENTHUB_U14_ISOLATION=off`；真实 CLI 机制链路 1/3 已跑；无文件/验证收尾已修，质量门 parity 未完成，接手先读
-- [U14 真实 CLI golden path 报告（2026-11-19）](reports/2026-11-19-u14-golden-path/README.md) — 隔离/审查/回滚机制通过；本次系统验证未通过；analytics 基线已存；后续无文件/验证收尾、传递依赖与 redo 修复
+- [U14 真实 CLI golden path 报告（2026-11-19）](reports/2026-11-19-u14-golden-path/README.md) — 隔离/审查/回滚机制通过；本次系统验证未通过；analytics 基线已存；后续无文件/验证收尾、传递依赖、验证身份与 redo 修复
 - [功能真相](FEATURE-TRUTH.md) — README 声明的证据与已知缺口（artifact Diff、真实 stop、schema 噪音）
 - [Legacy Inventory](design/legacy-inventory.md) — 已退役/未接线代码清单；删除或复用前先读
 - [测试地图](../tests/README.md) — core-flow / adapters / audit / ui / infra / experiments 分组

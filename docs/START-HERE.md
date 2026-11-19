@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-11-19）：**175 个测试文件 / 1762 passed / 3 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。真实 CLI 机制链路 1/3 已跑；无文件依赖与系统验证收尾已修，但本次系统验证未通过；剩余 2 次与质量门 parity 未完成。
+> 当前基线（2026-11-19）：**175 个测试文件 / 1765 passed / 3 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。真实 CLI 机制链路 1/3 已跑；无文件依赖与系统验证收尾已修，但本次系统验证未通过；剩余 2 次与质量门 parity 未完成。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
