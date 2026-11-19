@@ -142,12 +142,13 @@ async function updateSession(id: string, body: Record<string, unknown>) {
 }
 
 /**
- * U14: never delete a workspace that still holds an unfinished review operation
- * or unreadable recovery metadata — that would destroy the journal and backups
- * needed to repair project files. Returns a 409 response when deletion must wait.
+ * Never delete a workspace that still holds an unfinished review operation or
+ * unreadable recovery metadata — that would destroy the journal and backups
+ * needed to repair project files. This check is independent of the current
+ * AGENTHUB_U14_ISOLATION value: a workspace created while the flag was on still
+ * needs its recovery data after the flag is switched off.
  */
 function workspaceDeleteBlock(id: string) {
-  if (!isU14Enabled()) return null
   try {
     const metaPath = getWorkspacePaths(id, getWorkspaceRoot()).metaPath
     if (!existsSync(metaPath)) return null
@@ -194,6 +195,7 @@ export async function DELETE(
     return NextResponse.json({ error: '会话正在删除中，请稍后重试' }, { status: 409 })
   }
   markSessionDeleting(id)
+  let deleteLock: (() => void) | undefined
   try {
     requestSessionCancel(id)
     const { processRegistry } = await import('@/lib/adapter/process-registry')
@@ -212,8 +214,20 @@ export async function DELETE(
       )
     }
 
+    // Hold the same lock as Accept/Reject/Rollback while deleting. This closes
+    // the check-then-act window: an action that passed its deleting guard before
+    // markSessionDeleting either holds the lock (we waited above) or blocks here.
+    try {
+      deleteLock = await acquireSessionLock(id)
+    } catch {
+      return NextResponse.json({
+        error: 'SESSION_BUSY',
+        message: '会话仍在执行，未删除',
+      }, { status: 409 })
+    }
+
     // An Accept/Reject/Rollback may have written its journal while DELETE was
-    // waiting for the lock. Check again before removing the recovery scene.
+    // waiting for the lock. Check again before any irreversible cleanup.
     const blockedAfterUnlock = workspaceDeleteBlock(id)
     if (blockedAfterUnlock) return blockedAfterUnlock
 
@@ -233,17 +247,16 @@ export async function DELETE(
       }
     }
 
-    // U14: remove the isolated workspace (source, worktrees, node_modules copies, backups).
-    if (isU14Enabled()) {
-      try {
-        await removeSessionWorkspace(id)
-      } catch (e) {
-        // A journal may have appeared after the check above, or metadata may
-        // have become unreadable. Keep the DB row so recovery remains possible.
-        const blockedDuringCleanup = workspaceDeleteBlock(id)
-        if (blockedDuringCleanup) return blockedDuringCleanup
-        console.warn(`[DELETE /sessions/${id}] removeSessionWorkspace 失败,启动时会重试:`, e)
-      }
+    // Remove the isolated workspace if one exists, even when the U14 flag is now
+    // off, so an old workspace is not orphaned after its session row disappears.
+    try {
+      await removeSessionWorkspace(id)
+    } catch (e) {
+      // A journal may have appeared after the check above, or metadata may
+      // have become unreadable. Keep the DB row so recovery remains possible.
+      const blockedDuringCleanup = workspaceDeleteBlock(id)
+      if (blockedDuringCleanup) return blockedDuringCleanup
+      console.warn(`[DELETE /sessions/${id}] removeSessionWorkspace 失败,启动时会重试:`, e)
     }
 
     await prisma.session.delete({ where: { id } })
@@ -252,6 +265,7 @@ export async function DELETE(
   } finally {
     // 成功时此时 DB 已删、取消标记已清；失败时保留取消标记（防止旧进程重建），
     // 但必须清 deleting，否则该会话无法重试删除、stop 也会永远认为它在删除中。
+    deleteLock?.()
     clearSessionDeleting(id)
   }
 }

@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   cleanupShadowGit: vi.fn(),
   cancelByOwnerSession: vi.fn(),
   waitForSessionUnlock: vi.fn(),
+  acquireSessionLock: vi.fn(),
+  releaseLock: vi.fn(),
   requestSessionCancel: vi.fn(),
   clearSessionCancel: vi.fn(),
 }))
@@ -30,6 +32,7 @@ vi.mock('@/lib/adapter/process-registry', () => ({
 
 vi.mock('@/lib/session-lock', () => ({
   waitForSessionUnlock: mocks.waitForSessionUnlock,
+  acquireSessionLock: mocks.acquireSessionLock,
 }))
 
 vi.mock('@/lib/cancellation', () => ({
@@ -100,6 +103,7 @@ beforeEach(() => {
   mocks.cleanupAttachmentFiles.mockResolvedValue(undefined)
   mocks.cancelByOwnerSession.mockResolvedValue({ total: 1, exited: 1, unconfirmed: [] })
   mocks.waitForSessionUnlock.mockResolvedValue(true)
+  mocks.acquireSessionLock.mockResolvedValue(mocks.releaseLock)
 })
 
 describe('DELETE /api/sessions/[id] — 取消 → 退出 → 锁释放 → 删除', () => {
@@ -116,8 +120,9 @@ describe('DELETE /api/sessions/[id] — 取消 → 退出 → 锁释放 → 删�
     const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0]
     expect(order(mocks.requestSessionCancel)).toBeLessThan(order(mocks.cancelByOwnerSession))
     expect(order(mocks.cancelByOwnerSession)).toBeLessThan(order(mocks.waitForSessionUnlock))
-    expect(order(mocks.waitForSessionUnlock)).toBeLessThan(order(mocks.sessionDelete))
-    expect(order(mocks.sessionDelete)).toBeLessThan(order(mocks.clearSessionCancel))
+    expect(order(mocks.waitForSessionUnlock)).toBeLessThan(order(mocks.acquireSessionLock))
+    expect(order(mocks.acquireSessionLock)).toBeLessThan(order(mocks.cleanupAttachmentFiles))
+    expect(order(mocks.sessionDelete)).toBeLessThan(order(mocks.releaseLock))
     expect(isSessionDeleting('s1')).toBe(false)
   })
 
@@ -244,6 +249,29 @@ describe('DELETE /api/sessions/[id] — 取消 → 退出 → 锁释放 → 删�
     expect(mocks.sessionDelete).not.toHaveBeenCalled()
     expect(existsSync(paths.metaPath)).toBe(true)
     expect(isSessionDeleting('s1')).toBe(false)
+  })
+
+  it('U14: 关闭开关后仍拒绝删除带未完成日志的会话', async () => {
+    const paths = makeU14Workspace(true)
+    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off')
+
+    const res = await DELETE(req(), params)
+
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ error: 'OPERATION_PENDING' })
+    expect(mocks.sessionDelete).not.toHaveBeenCalled()
+    expect(existsSync(paths.metaPath)).toBe(true)
+  })
+
+  it('U14: 关闭开关后仍清理无日志的旧工作区', async () => {
+    const paths = makeU14Workspace(false)
+    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off')
+
+    const res = await DELETE(req(), params)
+
+    expect(res.status).toBe(200)
+    expect(mocks.sessionDelete).toHaveBeenCalledWith({ where: { id: 's1' } })
+    expect(existsSync(paths.root)).toBe(false)
   })
 
   it('P2-03: DELETE 失败路径清理 deleting 标记，允许重试', async () => {
