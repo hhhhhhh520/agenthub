@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-18）：**173 个测试文件 / 1745 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-18）：**173 个测试文件 / 1749 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -123,8 +123,8 @@ U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `u14-binary.test.ts` — 二进制字节保真
 - `u14-dependency-order.test.ts` — 依赖边拓扑顺序
 - `u14-rollback-targets.test.ts` — 同文件级联回滚目标版本
-- `u14-reconcile.test.ts` — 启动清理保留不可读缩短目录、单条 lstat 失败不中断整轮扫描
-- `u14-review-delete-guard.test.ts` — 删除会话期间 accept/reject/rollback 直接拒绝
+- `u14-reconcile.test.ts` — 启动清理保留不可读目录、隔离单条 lstat 失败、关闭开关后仍恢复已有日志
+- `u14-review-delete-guard.test.ts` — 删除期间及排队拿锁后 accept/reject/rollback 都拒绝
 
 ### experiments（独立实验，不在 npm test）
 
