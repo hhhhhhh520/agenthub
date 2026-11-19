@@ -1,6 +1,6 @@
 # U14：隔离工作区、任务级回滚与真实 Diff Accept
 
-> 状态：**已实现（flag 默认 off；真实 CLI 机制链路 1/3 已跑；无文件依赖/验证收尾已修，质量门 parity 未完成）** | 日期：2026-11-19 | 代码基线：`4c5a14f` / 175 files / 1759 passed
+> 状态：**已实现（flag 默认 off；真实 CLI 机制链路 1/3 已跑；无文件依赖/验证收尾已修，质量门 parity 未完成）** | 日期：2026-11-19 | 代码基线：`e57006f` / 175 files / 1762 passed
 >
 > 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。真实 CLI 报告：[`reports/2026-11-19-u14-golden-path/README.md`](../reports/2026-11-19-u14-golden-path/README.md)。验收完成前不要翻 on。
 >
@@ -718,10 +718,12 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 - [x] 空 `declaredFiles` 且有实际改动的任务不能 Accept（U14 路径）。
 - [x] 无文件任务（`files=[] && declaredFiles=[]`）为 `not_applicable`，不要求 Accept，且满足下游依赖；依赖重放跳过 ancestor/empty commit（`4c5a14f`）。
 - [x] 系统验证失败任务标 failed，阻止 `transitionPhase(done)`（`4c5a14f`）。
+- [x] Accept 检查传递依赖图，不能绕过待合入的上游代码（`e57006f`）。
+- [x] 验证门以明确最终结论为准；验证失败 redo 清理旧 worktree，系统任务卡可重做（`e57006f`）。
 
 ### 回归
 
-- [x] 162+ 测试文件全绿；新增 U14 测试。当前 175 files / 1759 passed / 3 skipped。
+- [x] 162+ 测试文件全绿；新增 U14 测试。当前 175 files / 1762 passed / 3 skipped。
 - [x] `npm run build` 通过；改动文件 ESLint 0 error（仅既有 warning）。
 - [x] UI 3100 已打开并截图；页面无可见错误，发现系统验证任务 no-file pending 的显示缺口。
 - [x] U1–U13 的 UX/TODO 行为不回归（flag off 旧路径 + flag on 任务路径）。
