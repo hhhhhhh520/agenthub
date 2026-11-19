@@ -1,8 +1,8 @@
 # U14：隔离工作区、任务级回滚与真实 Diff Accept
 
-> 状态：**已实现（flag 默认 off；验收未完成）** | 日期：2026-11-18 | 代码基线：`3a9c658` / 173 files / 1749 passed
+> 状态：**已实现（flag 默认 off；真实 CLI 机制链路 1/3 已跑，但系统验证未通过；质量门 parity 未完成）** | 日期：2026-11-19 | 代码基线：`1f95e77` / 173 files / 1750 passed
 >
-> 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。验收完成前不要翻 on。
+> 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。真实 CLI 报告：[`reports/2026-11-19-u14-golden-path/README.md`](../reports/2026-11-19-u14-golden-path/README.md)。验收完成前不要翻 on。
 >
 > 实现入口：`src/lib/u14/`（workspace/review/actions/reconcile）、`src/lib/execution/u14-pipeline.ts`、任务审查 API、`TaskDiffDialog`。剩余项见 [TODO-NEXT](../TODO-NEXT.md) Phase 2。
 >
@@ -695,12 +695,13 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 
 ### 2.6 验收
 
-- 3 次 golden path（isolation on）。
-- Accept 前 projectDir 源码 hash 不变；Accept 后正确写入。
-- Reject 后 projectDir 不变；Rollback 恢复；下游状态正确。
-- analytics DFG/conformance 与基线一致。
-- `npm test` / `npm run build` / 改动文件 ESLint / UI 3100。
-- README / demo / legacy-inventory 更新。
+- 3 次 golden path（isolation on）— **1/3 机制链路已跑；系统验证未通过，功能 golden path 未过**（2026-11-19，见 [报告](../reports/2026-11-19-u14-golden-path/README.md)）。
+- Accept 前 projectDir 源码 hash 不变；Accept 后正确写入 — 真实 CLI 机制通过。
+- Reject 后 projectDir 不变；Rollback 恢复；下游状态正确 — 真实 CLI 机制通过。
+- system verification 任务 — **未通过**：index.html 未引用 CSS/JS、选择器不匹配；U14 无 correction/LLM review，任务仍标 completed。
+- analytics DFG/conformance 与基线一致 — state sequence/conformance 一致；边权受本次重试影响。
+- `npm test` / `npm run build` / 改动文件 ESLint / UI 3100 — 已通过，UI 截图已存档。
+- README / demo / legacy-inventory 更新 — 已同步；质量门 parity 仍待补。
 
 ---
 
@@ -708,20 +709,20 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 
 ### 功能
 
-- [ ] 任务执行时 `projectDir` 源码树（含 node_modules，因 per-task copy）hash 不变。
-- [ ] Accept 后任务 diff 的文件按预期写入；普通未声明/他人声明文件被 quarantine，不写入。
-- [ ] Reject 后 `projectDir` 完全不变；任务 failed 可 redo。
-- [ ] Rollback 已 accept 任务后，文件恢复；下游 accepted 需 cascade，否则 409。
-- [ ] `Task.workspacePath` 指向真实 task worktree；会话删除后目录消失。
-- [ ] Diff API 能在 worktree 删除后从 branch/commit 生成。
-- [ ] 空 `declaredFiles` 且有实际改动的任务不能 Accept（U14 路径）。
+- [x] 任务执行时 `projectDir` 源码树（含 node_modules，因 per-task copy）hash 不变。真实 CLI：执行后仍只有 baseline README。
+- [x] Accept 后任务 diff 的文件按预期写入；普通未声明/他人声明文件被 quarantine，不写入。真实 CLI：index/app 各自只写自己的文件。
+- [x] Reject 后 `projectDir` 完全不变；任务 failed 可 redo。真实 CLI：styles.css rejected，项目 diff 为空。
+- [x] Rollback 已 accept 任务后，文件恢复；下游 accepted 需 cascade，否则 409。真实路径：app/index 非 cascade 回滚，index 回滚后 app blocked；正式 cascade 仍由单测覆盖。
+- [ ] `Task.workspacePath` 指向真实 task worktree；会话删除后目录消失。（真实 worktree 已验证；会话删除未在本轮真实路径重走）
+- [ ] Diff API 能在 worktree 删除后从 branch/commit 生成。（本轮在 Accept 前取 diff；Accept 后未重取）
+- [x] 空 `declaredFiles` 且有实际改动的任务不能 Accept（U14 路径）。真实拆解曾生成空 PM 任务，U14 拒绝 Accept，最终需移除该任务才能解锁代码任务。
 
 ### 回归
 
-- [ ] 162+ 测试文件全绿；新增 U14 测试。
-- [ ] `npm run build` 通过；改动文件 ESLint 0 error。
-- [ ] UI 3100 无 console/page error；dev server 停止。
-- [ ] U1–U13 的 UX/TODO 行为不回归（flag off 旧路径 + flag on 任务路径）。
+- [x] 162+ 测试文件全绿；新增 U14 测试。当前 173 files / 1750 passed / 3 skipped。
+- [x] `npm run build` 通过；改动文件 ESLint 0 error（仅既有 warning）。
+- [x] UI 3100 已打开并截图；页面无可见错误，发现系统验证任务 no-file pending 的显示缺口。
+- [x] U1–U13 的 UX/TODO 行为不回归（flag off 旧路径 + flag on 任务路径）。
 
 ### 审计/分析
 

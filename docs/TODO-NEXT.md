@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 核心已实现，验收未完成** | 代码基线：`feature/u14-isolated-workspace` / `3a9c658`（未推送） | 基线：**173 files / 1749 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；真实 CLI 机制链路 1/3 已跑，但系统验证未通过、质量门 parity 未完成** | 代码基线：`feature/u14-isolated-workspace` / `1f95e77`（未推送） | 基线：**173 files / 1750 passed / 3 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -146,23 +146,24 @@
 
 ### 2.6 验收
 
-- [ ] 3 次 golden path 全过（未跑）
-- [ ] 共享 `projectDir` 在 Accept 前完全不变（未做端到端 hash 验证）
-- [ ] Reject 后项目目录无变化（未做端到端验证）
-- [ ] 回滚后任务/下游状态正确（未做端到端验证）
-- [ ] analytics DFG/conformance 与基线一致（未跑）
-- [x] `npm test` / `npm run build` / UI 3100 检查（flag on，0 console/page error）
+- [ ] 3 次 golden path 全过（**1/3 机制链路已跑；系统验证未通过，功能 golden path 未过**；见 [验收报告](reports/2026-11-19-u14-golden-path/README.md)）
+- [x] 共享 `projectDir` 在 Accept 前完全不变（真实 CLI：执行后仍只有 baseline README；快照 diff 为空）
+- [x] Reject 后项目目录无变化（真实 CLI：styles.css rejected，项目 diff 为空）
+- [x] 回滚后任务/下游状态正确（app/index 回滚；index 回滚后 app blocked；最终项目回 baseline）
+- [x] analytics DFG/conformance 基线已保存（state sequence/conformance 与 U13 一致；边权受本次重试影响，不能直接比计数）
+- [x] `npm test` / `npm run build` / UI 3100 检查（UI 截图已存档；发现系统验证任务 no-file pending 显示缺口）
 - [x] 更新 README / docs 索引 / `legacy-inventory`（U14 现状与 flag 默认 off 已同步）
 - [ ] 提交并推送（已提交本地分支，未推送）
 
-**Phase 2 当前结果（2026-11-18）**：
+**Phase 2 当前结果（2026-11-19）**：
 
 - 实现：`src/lib/u14/`（workspace / review / actions / reconcile）、`src/lib/execution/`（audit / trace / quality-gates / pipeline / u14-pipeline）、4 个任务审查 API、`TaskDiffDialog`；`executeTaskBatch` 支持 `workDirByTaskId`。
 - 行为：flag on 时任务在私有 git worktree 执行，`projectDir` 只在 Accept 写入；任务级 Diff / Accept / Reject / Rollback，操作日志绑定 `projectDir`，启动恢复负责 prepared/applied 收尾。
 - 已完成的硬化：暂存/删除/重命名/大小写 Diff、二进制字节保真、依赖拓扑、级联回滚状态、operation 崩溃恢复、项目绑定、目录 PUT 锁、缩短目录识别、未完成 operation 阻止续跑/redo/删除。DELETE 在停止前与等锁后各检查一次未完成 operation，且该保护不依赖 U14 开关；删除期间持有会话锁并让 accept/reject/rollback 直接返回 `SESSION_DELETING`，排队请求拿锁后再复查一次，在附件清理前完成最后一次保护检查；启动恢复不依赖 U14 开关，关闭后仍能收尾已有日志；`removeSessionWorkspace` 自身拒绝删除带日志的工作区，关闭开关后仍会清理无日志旧工作区；启动扫描隔离单条 `lstat` 失败，且不可读 `meta.json` 的工作区一律保留、等待下次启动重试。
-- 当前验证：**173 files / 1749 passed / 3 skipped**；build ✓；UI 3100（flag on）无 console/page error；docs:check 132 md / 167 links 0 broken。
-- 未完成：golden path 实跑、analytics 基线、质量门（结构化纠偏/LLM 审查/preflight）、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送。
-- 已知结构风险：U14 是实验路径，默认 off；未跑真实 CLI 前不要把它当作已交付能力。
+- 真实 CLI 机制链路（2026-11-19）：3 个代码任务 + 系统验证任务真实完成；Accept 前项目仅 baseline；Accept index 写回、Reject styles 不变、Accept app 写回；Rollback app/index 全部恢复 baseline；UI 标签与 review 一致。**但系统验证任务结论为“未通过”**（index 未引用 CSS/JS、选择器不匹配），U14 仍把任务标 completed；功能 golden path 未通过。报告：[`reports/2026-11-19-u14-golden-path/README.md`](reports/2026-11-19-u14-golden-path/README.md)。
+- 当前验证：**173 files / 1750 passed / 3 skipped**；build ✓；UI 3100 已截图；docs:check 133 md / 185 links 0 broken。
+- 未完成：剩余 2 次 golden path；质量门 parity（U14 缺 structured correction / LLM review / preflight / 纠偏重试，已由真实 trace 证实）；系统验证任务 no-file pending 的 UI/收尾；并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送。
+- 已知结构风险：U14 是实验路径，默认 off；机制链路已跑一次真实 CLI，但系统验证未通过、质量门 parity 未过，仍不要把它当作已交付能力。
 
 ## Phase 3 — LATER（触发式，不主动做）
 

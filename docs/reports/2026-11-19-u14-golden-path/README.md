@@ -1,0 +1,132 @@
+# U14 real-CLI golden path（2026-11-19）
+
+> 结论：**U14 隔离 → 任务级 Diff/审查 → Accept/Reject/Rollback 机制链路通过；但系统验证任务未通过（功能不可用），质量门 parity 未通过；U14 继续保持默认关闭。**
+>
+> 代码基线：`1f95e77`（在 `f2e7de8` 上补 `permissionMode` 注入） | 会话：`ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04` | 独立测试 DB：临时 `golden.db`（从 `dev.db` 快照清空 Session/Task/Message），未写生产库。
+
+## 1. 测试设置
+
+- 分支：`feature/u14-isolated-workspace`；只在测试进程内设置 `AGENTHUB_U14_ISOLATION=on`。
+- 项目：临时空项目（仅 baseline `README.md`，27 bytes）。
+- 隔离根：临时 `workspaces/`；真实 OpenCode CLI；真实 git worktree/commit；真实文件写入。
+- 会话：group，`permissionMode=auto`，3 个代码任务 + 1 个系统验证任务。
+- 真实 CLI 线路：
+  - PM / 前端 / 后端 / 测试 / Orchestrator：`opencode-go/mimo-v2.6-flash`。
+  - 架构师：因 mimo 连续两次长时间无输出，测试库内切到本地 `opencode-go/qwen3.8-flash`；仍经历一次格式纠偏。
+  - 前端最初为 Claude Code，实际走到 tokenrhythm 并返回 402；按红线改为 OpenCode 后重跑。
+
+> 说明：架构师最终拆解多出一个 `declaredFiles=[]` 的 PM 任务。U14 不能 Accept 无声明文件任务，导致 3 个代码任务被依赖卡死；测试中移除了该空文件任务及其依赖（PM 确认已在 alignment 完成），保留 3 个代码任务 + 系统验证任务。真实执行未被伪造，任务描述/声明文件来自架构师输出。
+
+## 2. 执行结果
+
+真实 CLI 执行完成后，文件只出现在 task worktree：
+
+| 任务 | 声明文件 | 隔离 worktree 产出 | 任务状态 |
+|---|---|---|---|
+| index.html | `index.html` | `index.html` 2241 bytes | completed |
+| styles.css | `styles.css` | `styles.css` 3559 bytes | completed |
+| app.js | `app.js` | `app.js` 2372 bytes | completed |
+| 系统验证 | `[]` | 只读检查，无文件改动 | completed |
+
+**Accept 前项目目录**：只有 baseline `README.md`；`before-execution` 与 `after-execution` 快照 diff 为空（`pre_accept_invariant` 通过）。Session 在全部任务完成后进入 `phase=done`。
+
+**系统验证结果：不通过。** 验证任务实际检查后指出：
+
+- `index.html` 没有 `<link rel="stylesheet" href="styles.css">`，也没有 `<script src="app.js">`；内联脚本只实现“添加”，与 `app.js` 冲突。
+- `styles.css` 文件语法合格，但 `index.html` 未加载它；`.add-bar` vs `.input-row` 等选择器与 DOM 不匹配，`.task-item.completed` 也不会命中。
+- `app.js` 单文件逻辑通过（13 项 DOM 桩测试），但当前页面不会加载它。
+
+这些是**多 Agent 协作/集成质量问题**，不是 U14 隔离机制问题。U14 仍把三个代码任务标成 completed，说明质量门没有把验证失败转成 correction；详见 §6。
+
+## 3. 审查动作
+
+| 动作 | HTTP | 项目目录 diff（相对上一步） | 任务 review |
+|---|---:|---|---|
+| Accept index | 200 | added `index.html` | accepted |
+| Reject styles | 200 | 无变化 | rejected |
+| Accept app | 200 | added `app.js` | accepted |
+| Rollback app | 200 | removed `app.js` | rolled_back |
+| Rollback index | 200 | removed `index.html`；下游 app 变为 blocked | rolled_back |
+
+最终项目目录回到 baseline：**只有 `README.md`**；相对初始快照 `added/removed/modified` 全为空。Session 最终 `phase=execution`（Rollback 把完成态拉回执行态）。
+
+说明：Accept index/app 是为了验证 U14 的写回/回滚机制，**不代表代码质量已审查通过**；系统验证已明确不通过。最终全部回滚，项目没有留下半成品。
+
+任务级 diff 原文：
+
+- [`diffs/index.diff`](diffs/index.diff)
+- [`diffs/styles.diff`](diffs/styles.diff)
+- [`diffs/app.diff`](diffs/app.diff)
+
+## 4. 任务状态与界面
+
+最终 API 状态：
+
+| 任务 | status | review |
+|---|---|---|
+| index.html | failed | rolled_back |
+| styles.css | failed | rejected |
+| app.js | blocked（index 回滚后的下游失效） | rolled_back |
+| 系统验证 | blocked | pending |
+
+UI 实测截图：[`ui-session.png`](ui-session.png)。页面可见「已拒绝」「已回滚」「待合入」，回滚后不再出现「已合入」；与三个代码任务的 review 状态一致。
+
+**开放 UI 缺口**：系统验证任务 `declaredFiles=[]`、review 仍为 pending，任务板显示「系统校验 1 / 待合入」，但该任务实际 blocked 且无法 Accept。U14 对无声明文件任务的展示/收尾需要单独产品决策。
+
+## 5. Analytics 基线
+
+同一 prompt 的历史 U13 run3（U14 off）与新 U14 golden path（on）对比：
+
+| 指标 | U13 run3（off） | U14 after execution | U14 after review |
+|---|---:|---:|---:|
+| state sequence | idle→align_pm→align_arch→exec→done | 相同 | 相同 |
+| conformance ratio | 1 | 1 | 1 |
+| violations | 0 | 0 | 0 |
+| entries | 4 | 10 | 11 |
+| DFG edges | 4 条各 1 | 5 类边（含重试） | 增加 done→exec |
+
+U14 的额外边来自本次环境的失败/重试，不是状态漂移：
+
+- `align_pm>align_arch:3`：架构师两次 stall + 最终成功拆解。
+- `align_arch>exec:2`：首次计划未获批准 + redo 触发。
+- `exec>exec:3`：停止/redo 重试。
+- `done>exec:1`：Rollback 把 phase 拉回执行态。
+
+**结论**：规范化状态序列与 conformance 无违规一致；边权不能直接与单次 U13 基线比较，因为本次包含架构师/权限环境的多次重试。基线原始数据见 [`analytics-baseline.json`](analytics-baseline.json) 和 [`session-after-execution.json`](session-after-execution.json)。
+
+## 6. 质量门一致性（未通过）
+
+代码映射（`src/lib/execution/u14-pipeline.ts` vs legacy `pipeline.ts`）：
+
+| 质量门 | legacy | U14 | 证据 |
+|---|---|---|---|
+| outputSchema 软校验 | ✅ | ✅ | 新旧都有 schema 警告消息 |
+| structured monitor 信号 | ✅ | ✅ | Task.trace 有 `monitor` |
+| structured correction | ✅ | ❌ | U14 未调用 `applyStructuredCorrection` |
+| LLM review | ✅ | ❌ | U14 未调用 `runLlmReview` |
+| preflight verify（opt-in） | ✅ | ❌ | U14 未调用 `recordPreflightOutcome` |
+| 纠偏重试/CLI session invalidation | ✅ | ❌ | 无 correction 事件/重试回路 |
+| Task.trace `start` 事件 | ✅ | ❌ | U14 trace 从 success 开始 |
+
+本次 trace 计数：
+
+- U13 run3：`start=7, success=7, monitor=3, correction=3`；消息 schema 警告 6、纠偏 3。
+- U14：`success=4, review=4, monitor=3, error=3, blocked=4`；**correction=0**；消息 schema 警告 5、纠偏 0。
+
+**结论**：U14 当前只实现 schema + structured monitor 埋点，缺少纠偏、LLM 审查、preflight 与重试回路；不能宣称质量门 parity。本次系统验证明确不通过，但任务仍 completed，正是缺少 correction/LLM review 门的直接证据。U14 继续默认 `off`；功能 golden path 也应视为**未通过**，需要先补质量门/集成纠偏后重跑。
+
+## 7. 本次发现的代码问题
+
+- **已修（`1f95e77`）**：U14 `handleExecutionU14` 直接把原始 Agent 传给 `executeTaskBatch`，没有注入 `session.permissionMode`。`executeTaskBatch` 从 `agent.permissionMode` 读取权限；缺失时 OpenCode 在 auto 会话里仍 auto-reject `edit`。修复后真实 CLI 成功写入 `index.html` / `styles.css` / `app.js`。
+- **开放（P1 质量门）**：系统验证任务明确报告“不通过”，但三个代码任务仍 completed；U14 没有 correction/LLM review 把失败回退重做。这是本次功能 golden path 未通过的直接原因。
+- **开放（UI）**：系统验证任务无声明文件却保持 pending；UI 显示「待合入 / 系统校验」，与 blocked 状态不一致。
+- **环境**：架构师 mimo 两次 stall、Claude Code tokenrhythm 402；已用本地 OpenCode + qwen3.8-flash 绕过，不代表产品默认配置。
+
+## 8. 附件
+
+- [`golden-report.json`](golden-report.json) — 会话、任务、每步动作与最终状态的原始记录。
+- [`session-after-execution.json`](session-after-execution.json) — 执行完成、Accept 前的会话快照；含系统验证“未通过”原文。
+- [`analytics-baseline.json`](analytics-baseline.json) — 旧 U13 / 新 U14 的 DFG、conformance、trace 事件计数。
+- [`session-after-execution.json`](session-after-execution.json) — 执行完成、Accept 前的会话快照。
+- [`ui-session.png`](ui-session.png) — 最终任务状态的 UI 截图。
+- [`diffs/`](diffs/) — 三个代码任务的真实 diff。

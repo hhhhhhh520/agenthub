@@ -58,7 +58,8 @@
 
 - 服务端从 task commit 生成 diff；新增 `GET /api/sessions/[id]/tasks/[taskId]/diff`、`POST .../accept|reject|rollback`。
 - Accept 经过基线 hash 冲突检查、备份、`meta.operation` 日志后写回 `projectDir`；Reject/Rollback 支持下游失效与级联。
-- 仅在 `AGENTHUB_U14_ISOLATION=on` 时生效；默认 off，验收完成前不要打开。
+- 2026-11-19 真实 CLI 机制链路（1 次）：执行完成时项目目录只有 baseline；Accept index 只写 index、Reject styles 不改项目、Accept app 写 app、Rollback app/index 回到 baseline；UI review 标签一致。但系统验证任务明确“未通过”（index 未引用 CSS/JS、选择器不匹配），U14 仍把任务标 completed；功能 golden path 未通过。报告见 [reports/2026-11-19-u14-golden-path](reports/2026-11-19-u14-golden-path/README.md)。
+- 质量门 parity 未完成：U14 只有 schema + structured monitor 埋点，缺 structured correction、LLM review、preflight、纠偏重试；默认 off，验收完成前不要打开。
 - 设计/实现入口：[u14-isolated-workspace.md](design/u14-isolated-workspace.md) + `src/lib/u14/`。
 
 **结论**：README 不再说“Accept/Reject 完全没有”；准确说法是“任务级 Accept/Reject 已实现但默认关闭；artifact diff 仍未接线”。

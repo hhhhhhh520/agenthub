@@ -1,0 +1,1183 @@
+{
+  "generatedAt": "2026-11-19T09:45:45.100Z",
+  "old": {
+    "sessionId": "e7b5e21f-77f4-42b0-8718-22dd64080d02",
+    "title": "在项目目录创建一个极简待办清单网页（原生...",
+    "phase": "done",
+    "phaseStep": "",
+    "entries": 4,
+    "taskCount": 4,
+    "taskStatuses": [
+      {
+        "id": "44102c2a-7705-4810-a774-3cc634a686b9",
+        "status": "completed",
+        "declaredFiles": "[\"index.html\"]"
+      },
+      {
+        "id": "6917c3d2-ad8b-428c-a1a2-d05b59d112f0",
+        "status": "completed",
+        "declaredFiles": "[\"styles.css\"]"
+      },
+      {
+        "id": "7917ee36-e66f-46cc-b011-f2f567dc9571",
+        "status": "completed",
+        "declaredFiles": "[\"app.js\"]"
+      },
+      {
+        "id": "verify-72cd750a-3ecc-41e9-9e72-c348827b4cbe",
+        "status": "completed",
+        "declaredFiles": "[]"
+      }
+    ],
+    "taskEventCounts": {
+      "start": 7,
+      "success": 7,
+      "monitor": 3,
+      "correction": 3
+    },
+    "messageCounts": {
+      "total": 13,
+      "schemaWarnings": 6,
+      "corrections": 3
+    },
+    "process": {
+      "nodes": [
+        "idle",
+        "align_pm",
+        "align_arch",
+        "exec",
+        "done"
+      ],
+      "edges": [
+        {
+          "from": "idle",
+          "to": "align_pm",
+          "count": 1
+        },
+        {
+          "from": "align_pm",
+          "to": "align_arch",
+          "count": 1
+        },
+        {
+          "from": "align_arch",
+          "to": "exec",
+          "count": 1
+        },
+        {
+          "from": "exec",
+          "to": "done",
+          "count": 1
+        }
+      ],
+      "totalTransitions": 4,
+      "escalateCount": 0,
+      "correctionCount": 0,
+      "stateSignals": {
+        "idle": {
+          "visits": 0,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "align_pm": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "align_arch": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "align_qa": {
+          "visits": 0,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "exec": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "done": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 0
+        }
+      }
+    },
+    "variants": [
+      {
+        "id": "V1",
+        "stateSeq": [
+          "idle",
+          "align_pm",
+          "align_arch",
+          "exec",
+          "done"
+        ],
+        "count": 1,
+        "sessionIds": [
+          "e7b5e21f-77f4-42b0-8718-22dd64080d02"
+        ],
+        "correctionCount": 0,
+        "escalateCount": 0
+      }
+    ],
+    "conformance": {
+      "total": 4,
+      "conforming": 4,
+      "escalateCount": 0,
+      "correctionCount": 0,
+      "casRejectCount": 0,
+      "violations": [],
+      "ratio": 1
+    }
+  },
+  "new": {
+    "sessionId": "ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04",
+    "title": "U14 golden path 2026-11-19",
+    "phase": "execution",
+    "phaseStep": "",
+    "entries": 11,
+    "taskCount": 4,
+    "taskStatuses": [
+      {
+        "id": "3d0a05cc-9659-45c6-9f8a-bd4adf9aaa69",
+        "status": "failed",
+        "declaredFiles": "[\"index.html\"]"
+      },
+      {
+        "id": "25102ca4-544a-4ee2-98e2-349d515eaae4",
+        "status": "blocked",
+        "declaredFiles": "[\"app.js\"]"
+      },
+      {
+        "id": "daa9d7d3-e239-4ca6-8daf-9382a80e7d8e",
+        "status": "failed",
+        "declaredFiles": "[\"styles.css\"]"
+      },
+      {
+        "id": "verify-62f479d6-3a0d-4417-8229-6accc60c797a",
+        "status": "blocked",
+        "declaredFiles": "[]"
+      }
+    ],
+    "taskEventCounts": {
+      "success": 4,
+      "review": 4,
+      "monitor": 3,
+      "error": 3,
+      "blocked": 4
+    },
+    "messageCounts": {
+      "total": 21,
+      "schemaWarnings": 5,
+      "corrections": 0
+    },
+    "process": {
+      "nodes": [
+        "idle",
+        "align_pm",
+        "align_arch",
+        "exec",
+        "done"
+      ],
+      "edges": [
+        {
+          "from": "align_pm",
+          "to": "align_arch",
+          "count": 3
+        },
+        {
+          "from": "exec",
+          "to": "exec",
+          "count": 3
+        },
+        {
+          "from": "align_arch",
+          "to": "exec",
+          "count": 2
+        },
+        {
+          "from": "idle",
+          "to": "align_pm",
+          "count": 1
+        },
+        {
+          "from": "exec",
+          "to": "done",
+          "count": 1
+        },
+        {
+          "from": "done",
+          "to": "exec",
+          "count": 1
+        }
+      ],
+      "totalTransitions": 11,
+      "escalateCount": 0,
+      "correctionCount": 2,
+      "stateSignals": {
+        "idle": {
+          "visits": 0,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "align_pm": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 2
+        },
+        "align_arch": {
+          "visits": 3,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "align_qa": {
+          "visits": 0,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "exec": {
+          "visits": 6,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "done": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 0
+        }
+      }
+    },
+    "variants": [
+      {
+        "id": "V1",
+        "stateSeq": [
+          "idle",
+          "align_pm",
+          "align_arch",
+          "exec",
+          "done",
+          "exec"
+        ],
+        "count": 1,
+        "sessionIds": [
+          "ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04"
+        ],
+        "correctionCount": 2,
+        "escalateCount": 0
+      }
+    ],
+    "conformance": {
+      "total": 11,
+      "conforming": 11,
+      "escalateCount": 0,
+      "correctionCount": 2,
+      "casRejectCount": 0,
+      "violations": [],
+      "ratio": 1
+    }
+  },
+  "afterExecution": {
+    "sessionId": "ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04",
+    "entries": [
+      {
+        "ts": "2026-11-19T09:05:52.715Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "idle",
+          "phaseStep": "",
+          "state": "idle"
+        },
+        "llmProposal": {
+          "action": "align_confirm",
+          "target": null,
+          "targets": null,
+          "reason": "新开发任务尚未对齐，按规则先让产品经理确认需求"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "idle",
+          "to": "align_pm",
+          "action": "align_confirm",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:06:26.310Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "pm_confirm",
+          "state": "align_pm"
+        },
+        "llmProposal": {
+          "action": "align_decompose",
+          "target": null,
+          "targets": null,
+          "reason": "用户已确认PM理解，进入任务拆解阶段"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_pm",
+          "to": "align_arch",
+          "action": "align_decompose",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:10:35.832Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "pm_confirm",
+          "state": "align_pm"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": null,
+          "targets": [
+            "前端工程师",
+            "后端工程师"
+          ],
+          "reason": "用户已确认需求与拆解方案，无疑问，直接进入并行执行阶段"
+        },
+        "corrections": [
+          {
+            "from": "execute",
+            "to": "align_decompose",
+            "reason": "尚无任务，需架构师先拆解"
+          }
+        ],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_pm",
+          "to": "align_arch",
+          "action": "align_decompose",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:12:13.621Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "pm_confirm",
+          "state": "align_pm"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": null,
+          "targets": [
+            "前端工程师",
+            "后端工程师"
+          ],
+          "reason": "用户已确认需求与拆解方案且无疑问，按规则直接进入执行阶段，两个工程师的三个任务可并行"
+        },
+        "corrections": [
+          {
+            "from": "execute",
+            "to": "align_decompose",
+            "reason": "尚无任务，需架构师先拆解"
+          }
+        ],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_pm",
+          "to": "align_arch",
+          "action": "align_decompose",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:16:15.740Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "architect_plan",
+          "state": "align_arch"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": null,
+          "targets": [
+            "前端工程师",
+            "后端工程师"
+          ],
+          "reason": "用户确认方案，无疑问直接执行，两个工程师的任务可并行"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_arch",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:17:46.114Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "architect_plan",
+          "state": "align_arch"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": null,
+          "targets": [
+            "前端工程师",
+            "后端工程师"
+          ],
+          "reason": "用户确认执行计划，无疑问，直接开始执行批次1代码任务"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_arch",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:23:51.292Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "execution",
+          "phaseStep": "",
+          "state": "exec"
+        },
+        "llmProposal": {
+          "action": "self",
+          "target": null,
+          "targets": null,
+          "reason": "任务因权限被拒无法落地，需用户先授权才能继续执行"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "exec",
+          "to": "exec",
+          "action": "self",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:27:09.935Z",
+        "decisionPoint": "transitionPhase",
+        "inputState": {
+          "phase": "execution",
+          "phaseStep": "",
+          "state": "exec"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "reason": "代码驱动转移（不经决策点）"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "transitionPhase"
+        },
+        "actualTransition": {
+          "from": "exec",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:33:05.599Z",
+        "decisionPoint": "transitionPhase",
+        "inputState": {
+          "phase": "execution",
+          "phaseStep": "",
+          "state": "exec"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "reason": "代码驱动转移（不经决策点）"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "transitionPhase"
+        },
+        "actualTransition": {
+          "from": "exec",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:40:31.808Z",
+        "decisionPoint": "transitionPhase",
+        "inputState": {
+          "phase": "execution",
+          "phaseStep": "",
+          "state": "exec"
+        },
+        "llmProposal": {
+          "action": "done",
+          "reason": "代码驱动转移（不经决策点）"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "transitionPhase"
+        },
+        "actualTransition": {
+          "from": "exec",
+          "to": "done",
+          "action": "done",
+          "applied": true,
+          "escalated": false
+        }
+      }
+    ],
+    "conformance": {
+      "total": 10,
+      "conforming": 10,
+      "escalateCount": 0,
+      "correctionCount": 2,
+      "casRejectCount": 0,
+      "violations": [],
+      "ratio": 1
+    },
+    "process": {
+      "nodes": [
+        "idle",
+        "align_pm",
+        "align_arch",
+        "exec",
+        "done"
+      ],
+      "edges": [
+        {
+          "from": "align_pm",
+          "to": "align_arch",
+          "count": 3
+        },
+        {
+          "from": "exec",
+          "to": "exec",
+          "count": 3
+        },
+        {
+          "from": "align_arch",
+          "to": "exec",
+          "count": 2
+        },
+        {
+          "from": "idle",
+          "to": "align_pm",
+          "count": 1
+        },
+        {
+          "from": "exec",
+          "to": "done",
+          "count": 1
+        }
+      ],
+      "totalTransitions": 10,
+      "escalateCount": 0,
+      "correctionCount": 2,
+      "stateSignals": {
+        "idle": {
+          "visits": 0,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "align_pm": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 2
+        },
+        "align_arch": {
+          "visits": 3,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "align_qa": {
+          "visits": 0,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "exec": {
+          "visits": 5,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "done": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 0
+        }
+      }
+    },
+    "variants": [
+      {
+        "id": "V1",
+        "stateSeq": [
+          "idle",
+          "align_pm",
+          "align_arch",
+          "exec",
+          "done"
+        ],
+        "count": 1,
+        "sessionIds": [
+          "ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04"
+        ],
+        "correctionCount": 2,
+        "escalateCount": 0
+      }
+    ]
+  },
+  "afterReview": {
+    "sessionId": "ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04",
+    "entries": [
+      {
+        "ts": "2026-11-19T09:05:52.715Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "idle",
+          "phaseStep": "",
+          "state": "idle"
+        },
+        "llmProposal": {
+          "action": "align_confirm",
+          "target": null,
+          "targets": null,
+          "reason": "新开发任务尚未对齐，按规则先让产品经理确认需求"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "idle",
+          "to": "align_pm",
+          "action": "align_confirm",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:06:26.310Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "pm_confirm",
+          "state": "align_pm"
+        },
+        "llmProposal": {
+          "action": "align_decompose",
+          "target": null,
+          "targets": null,
+          "reason": "用户已确认PM理解，进入任务拆解阶段"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_pm",
+          "to": "align_arch",
+          "action": "align_decompose",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:10:35.832Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "pm_confirm",
+          "state": "align_pm"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": null,
+          "targets": [
+            "前端工程师",
+            "后端工程师"
+          ],
+          "reason": "用户已确认需求与拆解方案，无疑问，直接进入并行执行阶段"
+        },
+        "corrections": [
+          {
+            "from": "execute",
+            "to": "align_decompose",
+            "reason": "尚无任务，需架构师先拆解"
+          }
+        ],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_pm",
+          "to": "align_arch",
+          "action": "align_decompose",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:12:13.621Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "pm_confirm",
+          "state": "align_pm"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": null,
+          "targets": [
+            "前端工程师",
+            "后端工程师"
+          ],
+          "reason": "用户已确认需求与拆解方案且无疑问，按规则直接进入执行阶段，两个工程师的三个任务可并行"
+        },
+        "corrections": [
+          {
+            "from": "execute",
+            "to": "align_decompose",
+            "reason": "尚无任务，需架构师先拆解"
+          }
+        ],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_pm",
+          "to": "align_arch",
+          "action": "align_decompose",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:16:15.740Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "architect_plan",
+          "state": "align_arch"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": null,
+          "targets": [
+            "前端工程师",
+            "后端工程师"
+          ],
+          "reason": "用户确认方案，无疑问直接执行，两个工程师的任务可并行"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_arch",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:17:46.114Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "architect_plan",
+          "state": "align_arch"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": null,
+          "targets": [
+            "前端工程师",
+            "后端工程师"
+          ],
+          "reason": "用户确认执行计划，无疑问，直接开始执行批次1代码任务"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_arch",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:23:51.292Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "execution",
+          "phaseStep": "",
+          "state": "exec"
+        },
+        "llmProposal": {
+          "action": "self",
+          "target": null,
+          "targets": null,
+          "reason": "任务因权限被拒无法落地，需用户先授权才能继续执行"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "exec",
+          "to": "exec",
+          "action": "self",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:27:09.935Z",
+        "decisionPoint": "transitionPhase",
+        "inputState": {
+          "phase": "execution",
+          "phaseStep": "",
+          "state": "exec"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "reason": "代码驱动转移（不经决策点）"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "transitionPhase"
+        },
+        "actualTransition": {
+          "from": "exec",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:33:05.599Z",
+        "decisionPoint": "transitionPhase",
+        "inputState": {
+          "phase": "execution",
+          "phaseStep": "",
+          "state": "exec"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "reason": "代码驱动转移（不经决策点）"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "transitionPhase"
+        },
+        "actualTransition": {
+          "from": "exec",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:40:31.808Z",
+        "decisionPoint": "transitionPhase",
+        "inputState": {
+          "phase": "execution",
+          "phaseStep": "",
+          "state": "exec"
+        },
+        "llmProposal": {
+          "action": "done",
+          "reason": "代码驱动转移（不经决策点）"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "transitionPhase"
+        },
+        "actualTransition": {
+          "from": "exec",
+          "to": "done",
+          "action": "done",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-11-19T09:42:46.415Z",
+        "decisionPoint": "transitionPhase",
+        "inputState": {
+          "phase": "done",
+          "phaseStep": "",
+          "state": "done"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "reason": "代码驱动转移（不经决策点）"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "transitionPhase"
+        },
+        "actualTransition": {
+          "from": "done",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      }
+    ],
+    "conformance": {
+      "total": 11,
+      "conforming": 11,
+      "escalateCount": 0,
+      "correctionCount": 2,
+      "casRejectCount": 0,
+      "violations": [],
+      "ratio": 1
+    },
+    "process": {
+      "nodes": [
+        "idle",
+        "align_pm",
+        "align_arch",
+        "exec",
+        "done"
+      ],
+      "edges": [
+        {
+          "from": "align_pm",
+          "to": "align_arch",
+          "count": 3
+        },
+        {
+          "from": "exec",
+          "to": "exec",
+          "count": 3
+        },
+        {
+          "from": "align_arch",
+          "to": "exec",
+          "count": 2
+        },
+        {
+          "from": "idle",
+          "to": "align_pm",
+          "count": 1
+        },
+        {
+          "from": "exec",
+          "to": "done",
+          "count": 1
+        },
+        {
+          "from": "done",
+          "to": "exec",
+          "count": 1
+        }
+      ],
+      "totalTransitions": 11,
+      "escalateCount": 0,
+      "correctionCount": 2,
+      "stateSignals": {
+        "idle": {
+          "visits": 0,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "align_pm": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 2
+        },
+        "align_arch": {
+          "visits": 3,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "align_qa": {
+          "visits": 0,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "exec": {
+          "visits": 6,
+          "escalateCount": 0,
+          "correctionCount": 0
+        },
+        "done": {
+          "visits": 1,
+          "escalateCount": 0,
+          "correctionCount": 0
+        }
+      }
+    },
+    "variants": [
+      {
+        "id": "V1",
+        "stateSeq": [
+          "idle",
+          "align_pm",
+          "align_arch",
+          "exec",
+          "done",
+          "exec"
+        ],
+        "count": 1,
+        "sessionIds": [
+          "ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04"
+        ],
+        "correctionCount": 2,
+        "escalateCount": 0
+      }
+    ]
+  },
+  "comparison": {
+    "oldEdges": [
+      "idle>align_pm:1",
+      "align_pm>align_arch:1",
+      "align_arch>exec:1",
+      "exec>done:1"
+    ],
+    "execEdges": [
+      "align_pm>align_arch:3",
+      "exec>exec:3",
+      "align_arch>exec:2",
+      "idle>align_pm:1",
+      "exec>done:1"
+    ],
+    "reviewEdges": [
+      "align_pm>align_arch:3",
+      "exec>exec:3",
+      "align_arch>exec:2",
+      "idle>align_pm:1",
+      "exec>done:1",
+      "done>exec:1"
+    ],
+    "oldStateSeq": [
+      "idle",
+      "align_pm",
+      "align_arch",
+      "exec",
+      "done"
+    ],
+    "execStateSeq": [
+      "idle",
+      "align_pm",
+      "align_arch",
+      "exec",
+      "done"
+    ],
+    "stateSeqEqual": true,
+    "edgeEndpointsEqual": false,
+    "conformance": {
+      "old": {
+        "total": 4,
+        "ratio": 1,
+        "violations": [],
+        "escalateCount": 0,
+        "correctionCount": 0
+      },
+      "exec": {
+        "total": 10,
+        "ratio": 1,
+        "violations": [],
+        "escalateCount": 0,
+        "correctionCount": 2
+      },
+      "review": {
+        "total": 11,
+        "ratio": 1,
+        "violations": [],
+        "escalateCount": 0,
+        "correctionCount": 2
+      }
+    },
+    "gates": {
+      "old": {
+        "start": 7,
+        "success": 7,
+        "monitor": 3,
+        "correction": 3
+      },
+      "new": {
+        "success": 4,
+        "review": 4,
+        "monitor": 3,
+        "error": 3,
+        "blocked": 4
+      },
+      "oldMessages": {
+        "total": 13,
+        "schemaWarnings": 6,
+        "corrections": 3
+      },
+      "newMessages": {
+        "total": 21,
+        "schemaWarnings": 5,
+        "corrections": 0
+      }
+    }
+  }
+}
