@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-18）：**172 个测试文件 / 1739 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-18）：**172 个测试文件 / 1740 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
