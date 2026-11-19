@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 核心已实现，验收未完成** | 代码基线：`feature/u14-isolated-workspace` / `2a95cb2`（未推送） | 基线：**171 files / 1734 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现，验收未完成** | 代码基线：`feature/u14-isolated-workspace` / `3525fe1`（未推送） | 基线：**172 files / 1739 passed / 3 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -159,8 +159,8 @@
 
 - 实现：`src/lib/u14/`（workspace / review / actions / reconcile）、`src/lib/execution/`（audit / trace / quality-gates / pipeline / u14-pipeline）、4 个任务审查 API、`TaskDiffDialog`；`executeTaskBatch` 支持 `workDirByTaskId`。
 - 行为：flag on 时任务在私有 git worktree 执行，`projectDir` 只在 Accept 写入；任务级 Diff / Accept / Reject / Rollback，操作日志绑定 `projectDir`，启动恢复负责 prepared/applied 收尾。
-- 已完成的硬化：暂存/删除/重命名/大小写 Diff、二进制字节保真、依赖拓扑、级联回滚状态、operation 崩溃恢复、项目绑定、目录 PUT 锁、缩短目录识别、未完成 operation 阻止续跑/redo/删除。
-- 当前验证：**171 files / 1734 passed / 3 skipped**；build ✓；UI 3100（flag on）无 console/page error；docs:check 132 md / 161 links 0 broken。
+- 已完成的硬化：暂存/删除/重命名/大小写 Diff、二进制字节保真、依赖拓扑、级联回滚状态、operation 崩溃恢复、项目绑定、目录 PUT 锁、缩短目录识别、未完成 operation 阻止续跑/redo/删除。DELETE 在停止前与等锁后各检查一次未完成 operation，`removeSessionWorkspace` 自身拒绝删除带日志的工作区；启动扫描隔离单条 `lstat` 失败。
+- 当前验证：**172 files / 1739 passed / 3 skipped**；build ✓；UI 3100（flag on）无 console/page error；docs:check 132 md / 167 links 0 broken。
 - 未完成：golden path 实跑、analytics 基线、质量门（结构化纠偏/LLM 审查/preflight）、并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送。
 - 已知结构风险：U14 是实验路径，默认 off；未跑真实 CLI 前不要把它当作已交付能力。
 

@@ -344,7 +344,7 @@
 | 路线评审（文档） | 复盘历史包袱、认知成本与二阶影响；确定 P0 文档 → U14 设计/实施路线；新增 `docs/TODO-NEXT.md`，更新 AGENTS/CLAUDE/docs 索引；未改代码 | 2026-11-17 |
 | P0 入口文档 + 真相对齐 | 新增 `docs/START-HERE.md`、`docs/GLOSSARY.md`、`docs/FEATURE-TRUTH.md`、`tests/README.md`、`scripts/check-doc-links.mjs`；更新 docs 索引/AGENTS/CLAUDE/TODO-NEXT/README；`npm run docs:check` 131 文件 / 145 相对链接 0 broken；真实 CLI stop 实测 `total=1/exited=1/unconfirmed=[]`（tool_use 前，验证退出确认）；确认 Diff Accept 未接线并修正 README；schema 警告实测 6/8/6 条，决定文档化；fresh-agent 走读 Gate PASS，修正 10 处不准确。未改运行时代码 | 2026-11-17 |
 | U14 设计（Phase 1） | 新增 `docs/design/u14-isolated-workspace.md`：session 私有 git + task worktree、临时代码副本/非 git 同路径、`Task.workspacePath` 复用、`Task.trace review` 事件（不改 schema）、服务端 task diff、Accept 冲突检查、Reject/Rollback 下游失效、`quarantineUndeclared`、生命周期/Windows/验收；4 个待拍板项。更新 TODO-NEXT/docs 索引/workspace/legacy/START-HERE。未改运行时代码 | 2026-11-17 |
-| U14 核心实施（Phase 2） | 新增 `src/lib/u14/*`、`src/lib/execution/*`、`u14-pipeline.ts`、4 个任务审查 API、TaskDiffDialog；`executeTaskBatch` 支持 `workDirByTaskId`；flag `AGENTHUB_U14_ISOLATION=on` 时任务在隔离 worktree 执行，projectDir 仅在 Accept 写入。后续多轮复核补修 Diff/二进制/依赖顺序/回滚恢复/项目绑定/目录锁/缩短目录/删除保护。当前全量 171 files / 1734 passed / 3 skipped，build ✓；flag 默认 off，golden path/analytics/质量门/UI 旧问题未完成 | 2026-11-18 |
+| U14 核心实施（Phase 2） | 新增 `src/lib/u14/*`、`src/lib/execution/*`、`u14-pipeline.ts`、4 个任务审查 API、TaskDiffDialog；`executeTaskBatch` 支持 `workDirByTaskId`；flag `AGENTHUB_U14_ISOLATION=on` 时任务在隔离 worktree 执行，projectDir 仅在 Accept 写入。后续多轮复核补修 Diff/二进制/依赖顺序/回滚恢复/项目绑定/目录锁/缩短目录/删除保护；DELETE 在等锁后再查未完成 operation，`removeSessionWorkspace` 拒绝删除带日志工作区，启动扫描隔离单条 lstat 失败。当前全量 172 files / 1739 passed / 3 skipped，build ✓；flag 默认 off，golden path/analytics/质量门/UI 旧问题未完成 | 2026-11-18 |
 
 ### ⏳ 进行中
 
