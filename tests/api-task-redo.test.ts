@@ -1,9 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const {
   mockTaskFindUnique, mockTaskUpdate, mockTaskFindMany, mockTaskUpdateMany,
   mockSessionFindUnique, mockSessionUpdate, mockSessionUpdateMany, mockMessageFindMany, mockAgentFindMany,
-  mockSessionMemberUpdateMany, mockHandleExecution, mockAcquireSessionLock,
+  mockSessionMemberUpdateMany, mockHandleExecution, mockAcquireSessionLock, mockRemoveTaskWorktree,
 } = vi.hoisted(() => ({
   mockTaskFindUnique: vi.fn(),
   mockTaskUpdate: vi.fn(),
@@ -17,6 +17,7 @@ const {
   mockSessionMemberUpdateMany: vi.fn().mockResolvedValue({ count: 0 }),
   mockHandleExecution: vi.fn().mockResolvedValue(undefined),
   mockAcquireSessionLock: vi.fn(),
+  mockRemoveTaskWorktree: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('@/lib/db', () => ({
@@ -40,6 +41,11 @@ vi.mock('@/lib/session-lock', () => ({
   acquireSessionLock: mockAcquireSessionLock,
 }))
 
+vi.mock('@/lib/u14/workspace', () => ({
+  readMeta: vi.fn(() => { throw new Error('no workspace') }),
+  removeTaskWorktree: mockRemoveTaskWorktree,
+}))
+
 import { POST } from '@/app/api/sessions/[id]/tasks/[taskId]/redo/route'
 
 function makeReq(body: Record<string, unknown> = {}) {
@@ -56,6 +62,10 @@ const FAKE_AGENT = {
   id: 'a1', name: '前端', systemPrompt: 'sp', platform: 'claude-code',
   model: 'm', baseUrl: '', apiKey: 'k', tools: '[]',
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -101,6 +111,29 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
     expect(res.status).toBe(400)
     const body = await res.json()
     expect(body.error).toContain('Cannot redo')
+  })
+
+  it('cleans the stale U14 worktree before resetting and re-running a failed task', async () => {
+    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+    mockTaskFindUnique
+      .mockResolvedValueOnce({
+        id: 't1', sessionId: 's1', status: 'failed', description: '验证产出物',
+        assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+        workspacePath: '/stale/worktree',
+      })
+      .mockResolvedValueOnce({ id: 't1', status: 'completed' })
+    mockTaskFindMany.mockResolvedValue([])
+    mockTaskUpdate.mockResolvedValue({})
+
+    const res = await POST(makeReq(), params)
+
+    expect(res.status).toBe(200)
+    expect(mockRemoveTaskWorktree).toHaveBeenCalledWith({
+      sessionId: 's1',
+      taskId: 't1',
+      workspaceRoot: expect.any(String),
+    })
+    expect(mockHandleExecution).toHaveBeenCalled()
   })
 
   it('[❌-2] resets failed task to pending and clears cliSessionId before calling handleExecution', async () => {

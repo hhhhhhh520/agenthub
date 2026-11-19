@@ -322,6 +322,10 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                         onToggle={() => toggleTask(task.id)}
                         onOpenTrace={() => setTraceTask(task)}
                         reviewStatus={reviewStatuses.get(task.id)}
+                        onRedo={() => {
+                          setRedoTask(task)
+                          setRedoDescription(task.description)
+                        }}
                       />
                     ))}
                   </div>

@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { buildReviewEvent, parseReviewState, canAcceptTask, withReviewStatus, isDependencySatisfied } from '../src/lib/u14/review'
+import {
+  buildReviewEvent,
+  parseReviewState,
+  canAcceptTask,
+  canAcceptTaskWithGraph,
+  collectTransitiveDependencies,
+  withReviewStatus,
+  isDependencySatisfied,
+} from '../src/lib/u14/review'
 
 describe('U14 review state helpers', () => {
   it('reads the latest review event from task trace', () => {
@@ -46,6 +54,25 @@ describe('U14 review state helpers', () => {
     })
     expect(review.acceptBlockedReason).toBe('no_declared_files')
     expect(canAcceptTask(review).ok).toBe(false)
+  })
+
+  it('requires transitive code dependencies behind a no-file task to be accepted', () => {
+    const review = buildReviewEvent({
+      baseSha: 'b', commitSha: 'c', branch: 'task/b',
+      files: ['b.ts'], declaredFiles: ['b.ts'], undeclared: [], cleanedUndeclared: [],
+    })
+    const tasks = [
+      { id: 'A', dependencies: '[]' },
+      { id: 'PM', dependencies: '["A"]' },
+      { id: 'B', dependencies: '["PM"]' },
+    ]
+    expect(collectTransitiveDependencies('B', tasks)).toEqual(['A', 'PM'])
+    const accepted = new Set(['PM']) // no-file PM is satisfied
+    const blocked = canAcceptTaskWithGraph(review, 'B', tasks, accepted)
+    expect(blocked.ok).toBe(false)
+    expect(blocked.reason).toContain('A')
+    accepted.add('A')
+    expect(canAcceptTaskWithGraph(review, 'B', tasks, accepted).ok).toBe(true)
   })
 
   it('allows accept when declaredFiles is non-empty and dependencies are accepted', () => {

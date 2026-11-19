@@ -110,6 +110,50 @@ export interface CanAcceptResult {
   reason?: string
 }
 
+interface DependencyRow {
+  id: string
+  dependencies?: string | null
+}
+
+function parseDependencyIds(raw: string | null | undefined): string[] {
+  try {
+    const value = JSON.parse(raw || '[]')
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** All transitive prerequisites, excluding the task itself. */
+export function collectTransitiveDependencies(taskId: string, tasks: DependencyRow[]): string[] {
+  const byId = new Map(tasks.map(t => [t.id, t]))
+  const seen = new Set<string>()
+  const stack = [...parseDependencyIds(byId.get(taskId)?.dependencies)]
+  while (stack.length > 0) {
+    const id = stack.pop()!
+    if (id === taskId || seen.has(id)) continue
+    seen.add(id)
+    for (const next of parseDependencyIds(byId.get(id)?.dependencies)) {
+      if (!seen.has(next)) stack.push(next)
+    }
+  }
+  return [...seen].sort()
+}
+
+/**
+ * Accept must check the whole dependency graph, not just direct deps. A
+ * no-file task can be not_applicable while its own upstream code task is still
+ * pending review; checking only the no-file task would let B bypass A.
+ */
+export function canAcceptTaskWithGraph(
+  review: ReviewEvent | null,
+  taskId: string,
+  tasks: DependencyRow[],
+  accepted: Set<string>,
+): CanAcceptResult {
+  return canAcceptTask(review, collectTransitiveDependencies(taskId, tasks), accepted)
+}
+
 /**
  * Preconditions for Accept. When `accepted` is omitted we assume every declared
  * dependency has already been accepted (used by the UI summary); the API must
@@ -120,6 +164,10 @@ export function canAcceptTask(
   dependencies: string[] = [],
   accepted?: Set<string>
 ): CanAcceptResult {
+  // The graph-aware helper below is the path used by the API; this lower-level
+  // function stays dependency-parameterized for callers that already resolved
+  // the closure.
+
   if (!review) return { ok: false, reason: 'no review state' }
   if (review.status !== 'pending') return { ok: false, reason: `review status is ${review.status}` }
   if (review.acceptBlockedReason === 'no_declared_files') {

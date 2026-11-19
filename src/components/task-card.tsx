@@ -99,7 +99,9 @@ export function TaskCard({
   const title = system ? systemTaskTitle(task.description) : taskDisplayTitle(task.description)
   const files = parseDeclaredFiles(task.declaredFiles)
   const deps = parseTaskDependencies(task.dependencies)
-  const canRedo = !system && (task.status === 'failed' || task.status === 'blocked') && !!onRedo
+  // System verification can fail; it must remain retryable like any other
+  // failed task. Completed system checks still do not expose redo.
+  const canRedo = (task.status === 'failed' || task.status === 'blocked') && !!onRedo
 
   return (
     <div

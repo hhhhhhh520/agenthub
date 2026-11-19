@@ -6,7 +6,7 @@ import { prisma } from '@/lib/db'
 import { git, gitBuffer, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff, removeTaskWorktree } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { samePath } from '@/lib/u14/paths'
-import { parseReviewState, canAcceptTask, withReviewStatus, isDependencySatisfied, type ReviewEvent } from '@/lib/u14/review'
+import { parseReviewState, canAcceptTaskWithGraph, withReviewStatus, isDependencySatisfied, type ReviewEvent } from '@/lib/u14/review'
 import { appendTrace } from '@/lib/execution/trace'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
 
@@ -164,9 +164,11 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
   const projectDir = await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
-  const deps = parseList(task.dependencies)
-  const accepted = await acceptedTaskIds(sessionId)
-  const check = canAcceptTask(review, deps, accepted)
+  const [accepted, graph] = await Promise.all([
+    acceptedTaskIds(sessionId),
+    prisma.task.findMany({ where: { sessionId }, select: { id: true, dependencies: true } }),
+  ])
+  const check = canAcceptTaskWithGraph(review, taskId, graph, accepted)
   if (!check.ok) throw new ReviewActionError('ACCEPT_PRECONDITION', check.reason || 'Cannot accept')
 
   const diff = await getTaskDiff({ sessionId, taskId, baseSha: review.baseSha!, commitSha: review.commitSha!, workspaceRoot })

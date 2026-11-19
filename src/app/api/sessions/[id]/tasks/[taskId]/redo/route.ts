@@ -7,7 +7,7 @@ import { acquireSessionLock } from '@/lib/session-lock'
 import { stateFromSession, applyTransition, transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { isU14Enabled } from '@/lib/u14/config'
-import { readMeta } from '@/lib/u14/workspace'
+import { readMeta, removeTaskWorktree } from '@/lib/u14/workspace'
 import { samePath } from '@/lib/u14/paths'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 
@@ -100,6 +100,20 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     return NextResponse.json({ error: '会话处于需求确认阶段，无法直接重做，请先完成对齐' }, { status: 400 })
   }
 
+  // U14: a failed task may still own its old worktree. Reusing the same task id
+  // would make createTaskWorktree fail with "already exists"; clean it before
+  // resetting the task and starting the new attempt.
+  if (isU14Enabled()) {
+    try {
+      await removeTaskWorktree({ sessionId, taskId, workspaceRoot: getWorkspaceRoot() })
+    } catch (err) {
+      return NextResponse.json({
+        error: 'WORKSPACE_CLEANUP_FAILED',
+        message: `旧工作树清理失败，请稍后重试：${err instanceof Error ? err.message : String(err)}`,
+      }, { status: 409 })
+    }
+  }
+
   // P2 待办③: 闸门放行后先推进 phase 进 exec（在 reset 之前，fail-closed——transitionPhase 失败则
   // 500 拒绝，不留"reset 了但 phase 没进 exec"的中间态；no-agent 早退路径因此 phase 也一致）。
   // handleExecution 结束的 allDone→done 转移必须从 exec 出发（此前 phase 可能停在对齐态，allDone 时 fail-closed 拒写 done）
@@ -111,9 +125,10 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   // 2. ❌-2 修复:重置 task 状态(同时复用 description 修改);cliSessionId 失效走
   //    统一入口(roadmap §2.4)——重做 = 推翻重来,让 agent 起新 session,
   //    不带本次失败的角色感污染
-  const updateData: { description?: string; status: string; correctionCount: number } = {
+  const updateData: { description?: string; status: string; correctionCount: number; workspacePath: null } = {
     status: 'pending',
     correctionCount: 0,  // 重新计算纠偏次数
+    workspacePath: null,
   }
   if (newDescription && newDescription.trim()) {
     updateData.description = newDescription.trim()

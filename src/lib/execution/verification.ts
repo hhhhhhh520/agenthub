@@ -21,7 +21,19 @@ export interface VerificationGateResult {
 export function verificationPassed(result: string | null | undefined): boolean {
   if (!result) return false
   const compact = result.replace(/\s+/g, '')
-  const failure = /验证不通过|结论[：:]\s*不通过|存在[^。]{0,16}问题|有[^。]{0,8}问题|未满足|未修复|未通过/.test(compact)
+
+  // The final conclusion wins over per-item "语法通过" in the body. A result
+  // like "单项语法验证通过。最终结论：失败..." must not pass.
+  const conclusions = [...compact.matchAll(/(?:最终结论|结论)[：:]([^。；;\n]{1,100})/g)]
+  if (conclusions.length > 0) {
+    const conclusion = conclusions[conclusions.length - 1][1].replace(/[*`_]/g, '')
+    if (/^(失败|不通过|未通过|不可用|未满足|有问题)/.test(conclusion)) return false
+    if (/^(通过|成功|可用|满足)/.test(conclusion)) return true
+    // Ambiguous explicit conclusion: fail closed.
+    return false
+  }
+
+  const failure = /验证不通过|存在[^。]{0,16}问题|有[^。]{0,8}问题|未满足|未修复|未通过/.test(compact)
   if (failure) return false
   return compact.includes('验证通过') || compact.includes('全部通过')
 }

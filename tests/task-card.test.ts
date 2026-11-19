@@ -56,6 +56,18 @@ describe('TaskCard', () => {
     expect(html).not.toContain('[系统验证任务]')
   })
 
+  it('shows redo for a failed system verification task', () => {
+    const html = render({
+      task: task({
+        description: '[系统验证任务] 验证产出物是否真实可用',
+        status: 'failed',
+        declaredFiles: '[]',
+      }),
+      onRedo: () => {},
+    })
+    expect(html).toContain('重做')
+  })
+
   it('shows a compact duration for completed tasks', () => {
     const html = render({
       task: task({
@@ -72,7 +84,7 @@ describe('TaskCard', () => {
     expect(html).toContain('耗时 1:53')
   })
 
-  it('shows redo only for failed/blocked user tasks', () => {
+  it('shows redo for failed/blocked tasks and hides it for completed tasks', () => {
     const failed = render({ task: task({ status: 'failed' }), onRedo: () => {} })
     expect(failed).toContain('重做')
 
