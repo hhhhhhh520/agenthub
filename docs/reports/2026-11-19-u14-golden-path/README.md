@@ -3,6 +3,8 @@
 > 结论：**U14 隔离 → 任务级 Diff/审查 → Accept/Reject/Rollback 机制链路通过；但本次运行系统验证未通过（功能不可用），质量门 parity 未通过；后续 `4c5a14f` 已修无文件依赖与验证失败收尾，U14 仍默认关闭。**
 >
 > 代码基线：`6e16840`（本次运行使用 `1f95e77` + 后续修复） | 会话：`ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04` | 独立测试 DB：临时 `golden.db`（从 `dev.db` 快照清空 Session/Task/Message），未写生产库。
+>
+> **2026-11-19 收尾批次契约已冻结但未实现**：`VERIFY_RESULT` 行尾标记、U14/legacy 共用完成门禁、redo 清理事务、质量门 parity；实现清单见 [TODO-NEXT Phase 2.7](../../TODO-NEXT.md)。
 
 ## 1. 测试设置
 
@@ -153,6 +155,13 @@ U14 的额外边来自本次环境的失败/重试，不是状态漂移：
 - 最终结论接受「验证通过 / 全部通过」，同时保持最终失败优先。
 - `removeTaskWorktree` 在目录不存在时不再提前返回：先 `worktree prune`，再删残余 `task/<id>` 分支，redo 可重建。
 - 回归：**175 files / 1765 passed / 3 skipped**；build ✓；改动文件 ESLint 0 error（3 条既有 warning）。
+
+### 下一批（契约冻结，未实现）
+
+- 验证统一为最后非空行 `VERIFY_RESULT: PASS|FAIL`，U14/legacy 共用完成门禁。
+- redo 清理以目录 + Git 注册项 + task 分支全部不存在为准；失败 409 保留现场。
+- U14 质量门 parity：correction / LLM review / preflight / `start` trace；preflight 在 task worktree。
+- 先过确定性 parity harness，再跑三次全新 DB/项目的真实 CLI。详见 [TODO-NEXT Phase 2.7](../../TODO-NEXT.md)。
 
 ## 9. 附件
 

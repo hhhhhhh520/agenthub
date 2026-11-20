@@ -1,6 +1,6 @@
 # 功能真相对齐（Phase 0.2）
 
-> 日期：2026-11-17 | 基线：`98378d2` + 本轮文档 | 方法：代码阅读、测试文件、SQLite 实测、真实 CLI stop。
+> 日期：2026-11-19 | 基线：`6e16840` + 本轮文档 | 方法：代码阅读、测试文件、真实 CLI golden path、独立复核。
 >
 > 目的：README 不再包含“代码里没有、demo 里也没发生”的功能。以后新增功能声明，先在这里补证据。
 
@@ -59,7 +59,8 @@
 - 服务端从 task commit 生成 diff；新增 `GET /api/sessions/[id]/tasks/[taskId]/diff`、`POST .../accept|reject|rollback`。
 - Accept 经过基线 hash 冲突检查、备份、`meta.operation` 日志后写回 `projectDir`；Reject/Rollback 支持下游失效与级联。
 - 2026-11-19 真实 CLI 机制链路（1 次）：执行完成时项目目录只有 baseline；Accept index 只写 index、Reject styles 不改项目、Accept app 写 app、Rollback app/index 回到 baseline；UI review 标签一致。但系统验证任务明确“未通过”（index 未引用 CSS/JS、选择器不匹配）；功能 golden path 未通过。报告见 [reports/2026-11-19-u14-golden-path](reports/2026-11-19-u14-golden-path/README.md)。
-- 后续 `4c5a14f` 已修：无文件任务改 `not_applicable` 且不阻塞下游；依赖重放跳过 ancestor/empty commit；系统验证失败标 failed 并阻止 done。
+- 后续 `4c5a14f` / `e57006f` / `6e16840` 已修：无文件任务 `not_applicable` 且不阻塞下游；传递依赖 Accept 检查；系统验证失败阻止 done；验证任务按 `verify-` ID 识别；目录缺失但分支残留的 worktree 可清理。
+- **当前代码现状**：验证门仍从自然语言最终结论判定；U14/legacy 尚未共用 `VERIFY_RESULT` 行尾标记，redo 清理也尚未按“目录 + Git 注册项 + 分支全部不存在”统一验收。收尾批次契约见 [TODO-NEXT Phase 2.7](TODO-NEXT.md)，**不要把契约当已实现**。
 - 质量门 parity 仍未完成：U14 只有 schema + structured monitor 埋点，缺 structured correction、LLM review、preflight、纠偏重试；默认 off，验收完成前不要打开。
 - 设计/实现入口：[u14-isolated-workspace.md](design/u14-isolated-workspace.md) + `src/lib/u14/`。
 

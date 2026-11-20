@@ -80,7 +80,7 @@ prisma/
                                #    schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢 dev.db 数据）
 ```
 
-> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md)；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)；U14 已实现于 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)，真实 CLI 机制链路 1/3 已跑；无文件依赖/验证收尾已修，质量门 parity 未完成，默认 `AGENTHUB_U14_ISOLATION=off`，验收完成前不要翻 on。
+> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)；U14 已实现于 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)，真实 CLI 机制链路 1/3 已跑。收尾批次契约已冻结但未实现：统一 `VERIFY_RESULT` 标记/双路径门禁、redo 清理事务、质量门 parity；默认 `AGENTHUB_U14_ISOLATION=off`，全部通过前不要翻 on。
 
 ## 关键规则
 

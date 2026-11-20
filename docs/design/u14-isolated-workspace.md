@@ -1,6 +1,6 @@
 # U14：隔离工作区、任务级回滚与真实 Diff Accept
 
-> 状态：**已实现（flag 默认 off；真实 CLI 机制链路 1/3 已跑；无文件依赖/验证收尾已修，质量门 parity 未完成）** | 日期：2026-11-19 | 代码基线：`6e16840` / 175 files / 1765 passed
+> 状态：**已实现（flag 默认 off；真实 CLI 机制链路 1/3 已跑；收尾批次契约已冻结，未实现）** | 日期：2026-11-19 | 代码基线：`6e16840` / 175 files / 1765 passed
 >
 > 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。真实 CLI 报告：[`reports/2026-11-19-u14-golden-path/README.md`](../reports/2026-11-19-u14-golden-path/README.md)。验收完成前不要翻 on。
 >
@@ -793,6 +793,36 @@ Accept 了 `package.json`/锁文件时不自动安装依赖；UI 提示在 `proj
 
 ---
 
-## 18. 一句话总结
+## 18. 收尾批次契约（2026-11-19 冻结，未实现）
+
+> 本节是下一批次的交付契约，不是当前代码现状。当前 `6e16840` 仍是自然语言验证 + 局部清理；实现清单见 [TODO-NEXT Phase 2.7](../TODO-NEXT.md#phase-27--u14-收尾批次2026-11-19-契约冻结未实现)。
+
+### 18.1 验证结果
+
+- 最后非空行 `VERIFY_RESULT: PASS|FAIL`；同值重复取最后，冲突/缺失/格式错误 FAIL。
+- 正文和单项结论不参与判定；提示与 U14/legacy 共用解析器；`verification` trace 记录状态、原始标记、摘要。
+
+### 18.2 完成门禁
+
+- U14 与 legacy 共用；flag off 行为变化接受。
+- 新验证/恢复执行缺少合法 PASS 就阻止 `done`；历史会话按原记录。
+
+### 18.3 Preflight
+
+- U14 在 task worktree 内跑；`EXPERIMENT_PREFLIGHT_VERIFY=on`；纠偏尝试先重做，通过质量门那次才 preflight；legacy 用 projectDir。
+
+### 18.4 Redo 清理
+
+- 成功 = 目录不存在 + Git 注册项不存在 + task 分支不存在。
+- 任一项失败：`409 WORKSPACE_CLEANUP_FAILED`，保留任务状态和 `workspacePath`，不重置/不执行。
+- 成功后才 pending + 清指针 + 执行。
+
+### 18.5 质量门 parity / 三次验收
+
+- 顺序 schema → monitor → correction / LLM review → preflight；纠偏重置任务、invalidate CLI、删旧 worktree、从 accepted + 依赖闭包重建，最多 3 次。
+- 补 `start` trace；先过确定性 parity harness。
+- 三次真实 CLI：每次全新 DB + 项目；三份目录快照（执行前、执行后 Accept 前、最终回滚后）；Accept/Reject 差异分别记录；全部满足后才评估默认翻 on。
+
+## 19. 一句话总结
 
 **U14 不是“把项目复制一份”那么简单，而是把“执行边界、审查边界、回滚边界”同时落到任务级：Agent 在 task worktree 写，任务只看到 accepted + 自己的依赖，审计按自身 declared 过滤，Accept 才写 `projectDir`，Reject/Rollback 只动任务和下游。**
