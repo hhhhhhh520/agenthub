@@ -4,14 +4,15 @@ const rows = new Map<string, Record<string, unknown>>()
 const transitionCalls: string[] = []
 const events: Array<{ type?: string; content?: string }> = []
 let batchResult = 'VERIFY_RESULT: FAIL'
+let batchFailedIds: string[] = []
 
-function task(id: string, description: string, declaredFiles: string) {
+function task(id: string, description: string, declaredFiles: string, dependencies = '[]') {
   return {
     id,
     sessionId: 's1',
     description,
     status: 'pending',
-    dependencies: '[]',
+    dependencies,
     declaredFiles,
     assignedAgentId: 'a1',
     cliSessionId: null,
@@ -44,6 +45,8 @@ vi.mock('@/lib/db', () => ({
       update: async () => ({ id: 's1' }),
     },
     message: { create: async () => ({}) },
+    sessionMember: { updateMany: async () => ({ count: 0 }) },
+    $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
   },
 }))
 
@@ -71,7 +74,7 @@ vi.mock('@/lib/orchestrator', () => ({
   executeTaskBatch: async (tasks: Array<{ id: string }>) => ({
     results: new Map(tasks.map(t => [t.id, { result: t.id === 'verify-1' ? batchResult : 'done' }])),
     preloadedIds: [],
-    failedTaskIds: [],
+    failedTaskIds: batchFailedIds,
     failedTaskReasons: {},
   }),
 }))
@@ -101,10 +104,11 @@ import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
 beforeEach(() => {
   rows.clear()
   rows.set('code', task('code', '创建代码文件', '["a.ts"]'))
-  rows.set('verify-1', task('verify-1', '[系统验证任务] 验证产出物是否真实可用', '[]'))
+  rows.set('verify-1', task('verify-1', '[系统验证任务] 验证产出物是否真实可用', '[]', '["code"]'))
   transitionCalls.length = 0
   events.length = 0
   batchResult = 'VERIFY_RESULT: FAIL'
+  batchFailedIds = []
 })
 
 describe('U14 system verification completion gate', () => {
@@ -143,5 +147,20 @@ describe('U14 system verification completion gate', () => {
         marker: 'VERIFY_RESULT: PASS',
       },
     })
+  })
+
+  it('keeps a never-run verification task pending when upstream failed', async () => {
+    batchFailedIds = ['code']
+    await handleExecutionU14('', 's1', [], event => events.push(event))
+
+    expect(rows.get('code')?.status).toBe('failed')
+    expect(rows.get('verify-1')?.status).toBe('pending')
+    expect(transitionCalls).not.toContain('done')
+    expect(events.some(e => e.type === 'awaiting_user_input')).toBe(false)
+    expect(events.some(e => e.type === 'error' && String(e.content).includes('系统验证未通过'))).toBe(false)
+
+    const trace = JSON.parse(String(rows.get('verify-1')?.trace || '[]'))
+    expect(trace.some((entry: { event?: string }) => entry.event === 'verification')).toBe(false)
+    expect(trace.some((entry: { event?: string }) => entry.event === 'error')).toBe(false)
   })
 })

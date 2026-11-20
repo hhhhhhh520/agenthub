@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 核心已实现；收尾批次代码已实现、确定性 parity harness 已通过；三次真实 CLI 尝试 0/3 PASS（验证门正确阻止 done，跨 Agent 接口契约仍漂移）；U14 保持 off** | 代码基线：`feature/u14-isolated-workspace`（未推送） | 基线：**178 files / 1783 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；收尾批次代码已实现、确定性 parity harness 已通过；固定输入真实 CLI Run6/7/8 三次全部 `VERIFY_RESULT: PASS`，隔离/审查/回滚/analytics 一致；U14 仍默认 off，等待用户决定是否翻 on** | 代码基线：`feature/u14-isolated-workspace`（未推送） | 基线：**181 files / 1796 passed / 3 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -146,7 +146,7 @@
 
 ### 2.6 验收
 
-- [ ] 3 次 golden path 全过（**3 次真实 CLI 尝试均因跨 Agent id/class 漂移未通过系统验证；隔离/审查/回滚机制通过**；见 [验收报告](reports/2026-11-19-u14-closeout/README.md)）
+- [x] 3 次 golden path 全过（**固定输入 Run6/7/8 三次 `VERIFY_RESULT: PASS`；隔离/审查/回滚/analytics 一致**；见 [验收报告](reports/2026-11-20-u14-fixed-input-acceptance/README.md)）
 - [x] 共享 `projectDir` 在 Accept 前完全不变（真实 CLI：执行后仍只有 baseline README；快照 diff 为空）
 - [x] Reject 后项目目录无变化（真实 CLI：styles.css rejected，项目 diff 为空）
 - [x] 回滚后任务/下游状态正确（app/index 回滚；index 回滚后 app blocked；最终项目回 baseline）
@@ -169,16 +169,16 @@
 - 行为：flag on 时任务在私有 git worktree 执行，`projectDir` 只在 Accept 写入；任务级 Diff / Accept / Reject / Rollback，操作日志绑定 `projectDir`，启动恢复负责 prepared/applied 收尾。
 - 已完成的硬化：暂存/删除/重命名/大小写 Diff、二进制字节保真、依赖拓扑、级联回滚状态、operation 崩溃恢复、项目绑定、目录 PUT 锁、缩短目录识别、未完成 operation 阻止续跑/redo/删除。DELETE 在停止前与等锁后各检查一次未完成 operation，且该保护不依赖 U14 开关；删除期间持有会话锁并让 accept/reject/rollback 直接返回 `SESSION_DELETING`，排队请求拿锁后再复查一次，在附件清理前完成最后一次保护检查；启动恢复不依赖 U14 开关，关闭后仍能收尾已有日志；`removeSessionWorkspace` 自身拒绝删除带日志的工作区，关闭开关后仍会清理无日志旧工作区；启动扫描隔离单条 `lstat` 失败，且不可读 `meta.json` 的工作区一律保留、等待下次启动重试。
 - 真实 CLI 机制链路（2026-11-19）：3 个代码任务 + 系统验证任务真实完成；Accept 前项目仅 baseline；Accept index 写回、Reject styles 不变、Accept app 写回；Rollback app/index 全部恢复 baseline；UI 标签与 review 一致。**但系统验证任务结论为“未通过”**（index 未引用 CSS/JS、选择器不匹配），U14 仍把任务标 completed；功能 golden path 未通过。报告：[`reports/2026-11-19-u14-golden-path/README.md`](reports/2026-11-19-u14-golden-path/README.md)。
-- 当前验证：**178 files / 1783 passed / 3 skipped**；build ✓；docs:check 见下；UI 3100 上一轮已截图。
+- 当前验证：**181 files / 1796 passed / 3 skipped**；build ✓；docs:check 见下；UI 3100 Run8 已截图。
 - 后续修复：`4c5a14f` 无文件任务改 `not_applicable` 并跳过 ancestor/empty dependency commit；系统验证失败把验证任务标 failed、阻止 done。`e57006f` Accept 检查传递文件依赖；验证门读取最终结论；redo 清理旧 worktree 并开放失败系统任务重做。`6e16840` 改用稳定 `verify-` ID 识别验证任务、接受合法「验证通过」结论、清理只有分支残留的旧工作树。收尾批次已实现 `VERIFY_RESULT` 行尾标记、U14/legacy 共用完成门禁、redo 目录+注册项+分支三段清理、质量门 parity（structured correction / LLM review / preflight / 纠偏重试 / `start` trace）。
-- 未完成：三次**固定输入**真实 CLI 的 `VERIFY_RESULT: PASS`（当前 0/3）；跨 Agent 接口契约强制执行（或验证失败后自动纠偏上游代码任务）；并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送。
-- 已知结构风险：U14 是实验路径，默认 off；确定性 harness 已过，真实 CLI 验证门正确阻止 done，但功能集成未过，仍不要把它当作已交付能力。
+- 未完成：并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送；是否把 U14 默认翻 on 由用户决定。
+- 已知结构风险：U14 是实验路径，默认 off；固定输入真实 CLI 3/3 PASS，但不要在没有用户明确决定时翻 on。
 
-## Phase 2.7 — U14 收尾批次（代码已实现；真实 CLI 0/3，未通过）
+## Phase 2.7 — U14 收尾批次（固定输入真实 CLI 3/3 PASS；U14 仍默认 off）
 
-> 状态：**代码已实现，确定性 parity harness 已通过；三次真实 CLI 尝试 0/3 PASS**。U14 仍默认 `AGENTHUB_U14_ISOLATION=off`。验证门、隔离、Accept/Reject/Rollback 机制已用真实 CLI 证明；失败点是跨 Agent 文件 id/class 契约漂移。三次输入未固定（Run1 旧输入，Run2/3 逐步强化），不能算合格验收。
+> 状态：**代码已实现，确定性 parity harness 已通过；固定输入 Run6/7/8 三次真实 CLI 全部 `VERIFY_RESULT: PASS`**。隔离、Accept/Reject/Rollback、验证门、analytics 状态序列一致；跨 Agent 接口通过依赖链读取实际 id/class，以及验证失败上游纠偏兜底。U14 仍默认 `AGENTHUB_U14_ISOLATION=off`，三次 PASS 只满足“评估翻 on”的门，是否翻 on 等待用户明确决定。
 >
-> 基线：`178 files / 1783 passed / 3 skipped`；`npm run build` ✓；确定性 harness 见 `tests/quality-gate-parity.test.ts`、`tests/u14-correction-retry.test.ts`、`tests/legacy-verification-gate.test.ts`、`tests/u14-workspace.test.ts`。
+> 基线：`181 files / 1796 passed / 3 skipped`；`npm run build` ✓；确定性 harness 见 `tests/quality-gate-parity.test.ts`、`tests/u14-correction-retry.test.ts`、`tests/legacy-verification-gate.test.ts`、`tests/u14-workspace.test.ts`；真实验收见 [`reports/2026-11-20-u14-fixed-input-acceptance`](reports/2026-11-20-u14-fixed-input-acceptance/README.md)。
 
 ### 2.7.1 验证结果字段
 
@@ -215,17 +215,19 @@
 
 ### 2.7.6 三次真实 CLI 验收
 
-> 2026-11-20 三次尝试：Run1 旧输入；Run2 强化 id/class；Run3 依赖链 index→styles→app→verify。三次都真实执行了 3 个代码任务 + 验证任务，隔离/Accept/Reject/Rollback 机制通过，但验证结果均为 `VERIFY_RESULT: FAIL`（跨 Agent id/class 漂移）；输入未固定，因此 0/3 合格。证据见 [`reports/2026-11-19-u14-closeout`](reports/2026-11-19-u14-closeout/README.md)。
+> 2026-11-20 固定输入 Run6/7/8：三次全新 DB + 全新项目，3 个代码任务 + 验证任务，原生依赖链 `index → styles → app → verify`；三次均 `VERIFY_RESULT: PASS`，回合前 `phase=done`，Accept index / Reject app / Accept styles / Rollback styles / Rollback index 全部 200，执行后 Accept 前项目不变，最终回 baseline；analytics 规范化状态序列均为 `idle → align_pm → align_arch → exec → done`。证据见 [`reports/2026-11-20-u14-fixed-input-acceptance`](reports/2026-11-20-u14-fixed-input-acceptance/README.md)。
+>
+> 修复前的 Run1–3 为 0/3（跨 Agent id/class 漂移），保留在 [`reports/2026-11-19-u14-closeout`](reports/2026-11-19-u14-closeout/README.md) 作为失败记录。
 
-- [ ] 每次全新 DB + 全新项目，固定输入和运行配置。
-- [ ] 保留原生任务图，以及三份目录快照：执行前、执行后且 Accept 前、最终回滚后。
-- [ ] Accept 和 Reject 分别记录项目差异。
-- [ ] 每次都必须满足：3 个代码任务 + 验证任务完成、`VERIFY_RESULT: PASS`、Accept 前项目不变、Accept/Reject/Rollback 语义正确、UI/任务状态一致、质量门事件符合开关、analytics 规范化状态序列与 conformance 基线一致。
+- [x] 每次全新 DB + 全新项目，固定输入和运行配置。
+- [x] 保留原生任务图，以及三份目录快照：执行前、执行后且 Accept 前、最终回滚后。
+- [x] Accept 和 Reject 分别记录项目差异。
+- [x] 每次都必须满足：3 个代码任务 + 验证任务完成、`VERIFY_RESULT: PASS`、Accept 前项目不变、Accept/Reject/Rollback 语义正确、UI/任务状态一致、质量门事件符合开关、analytics 规范化状态序列与 conformance 基线一致。
 
 ### 2.7.7 交付门
 
-- [ ] 代码、定向/全量测试、build、docs:check 全过；parity harness 通过；三次真实 CLI 全部满足上述条件。
-- **只有全部满足后才评估把 `AGENTHUB_U14_ISOLATION` 默认改为 `on`。** 在此之前保持 `off`。
+- [x] 代码、定向/全量测试、build、docs:check 全过；parity harness 通过；三次真实 CLI 全部满足上述条件。
+- [ ] **是否把 `AGENTHUB_U14_ISOLATION` 默认改为 `on`：等待用户明确决定。** 当前仍保持 `off`。
 
 ## Phase 3 — LATER（触发式，不主动做）
 

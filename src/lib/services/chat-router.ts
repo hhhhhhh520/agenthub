@@ -10,6 +10,7 @@ import { TimeoutError } from '@/lib/orchestrator/timeout'
 import { stateFromSession, applyTransitionWithOverride, canonicalCorrect, transitionPhase, idleExecuteGate, isExperimentOff, isSeqgateOn, idlePrematureDoneGate, applyTransition } from '@/lib/orchestrator/state-machine'
 import { appendDecisionTrace, type DecisionTraceEntry } from '@/lib/orchestrator/decision-trace'
 import { isSessionCancelled } from '@/lib/cancellation'
+import { evaluateSystemVerification } from '@/lib/execution/verification'
 
 function sendStopped(sendEvent: SendEvent) {
   sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止' })
@@ -177,13 +178,19 @@ export async function handleOrchestratorDecision(
         corrections.push({ from: 'done', to: 'execute', reason: `还有 ${unfinished} 个未完成任务，继续执行` })
         decision = { ...decision, action: 'execute', reason: `还有 ${unfinished} 个未完成任务，继续执行` }
       } else {
-        // §5.3: 有 verify 任务但未 completed（blocked 计入 allDone，会漏）-> 不关闭会话。
-        // verify 由 alignment.ts 拆解代码任务时自动追加，blocked 意味着验证被依赖失败波及，
-        // 放行 done 会造成"完成但未验证"。
-        const verify = await prisma.task.findFirst({ where: { sessionId, id: { startsWith: 'verify-' } }, select: { status: true } })
-        if (verify && verify.status !== 'completed') {
-          corrections.push({ from: 'done', to: 'execute', reason: `验证任务未完成（${verify.status}），继续执行` })
-          decision = { ...decision, action: 'execute', reason: `验证任务未完成（${verify.status}），继续执行` }
+        // §5.3 + 收尾批次：聊天入口也必须应用 VERIFY_RESULT 完成门禁。
+        // 只看 status=completed 会让缺少合法标记的旧验证结果直接写 done。
+        const verifyTasks = await prisma.task.findMany({
+          where: { sessionId, id: { startsWith: 'verify-' } },
+          select: { id: true, description: true, status: true, result: true },
+        })
+        const verification = evaluateSystemVerification(verifyTasks)
+        if (verifyTasks.length > 0 && !verification.ok) {
+          const reason = verification.status === 'waiting'
+            ? '系统验证任务尚未执行（等待上游任务）'
+            : '系统验证未通过或缺少合法的 VERIFY_RESULT 标记'
+          corrections.push({ from: 'done', to: 'execute', reason })
+          decision = { ...decision, action: 'execute', reason }
         }
       }
     }

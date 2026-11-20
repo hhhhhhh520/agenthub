@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   events: [] as Array<{ type?: string; content?: string }>,
   invalidations: [] as Array<Record<string, unknown>>,
   startTraces: [] as Array<Record<string, unknown>>,
+  attemptDescriptions: [] as Array<{ id: string; description: string }>,
 }))
 
 function task(id: string, description: string, declaredFiles: string, dependencies = '[]') {
@@ -104,15 +105,18 @@ vi.mock('@/lib/u14/workspace', () => ({
 }))
 
 vi.mock('@/lib/orchestrator', () => ({
-  executeTaskBatch: async (tasks: Array<{ id: string }>) => ({
-    results: new Map(tasks.map(t => [
-      t.id,
-      { result: t.id === 'verify-1' ? '检查完成\nVERIFY_RESULT: PASS' : 'done', sessionId: 'new-cli' },
-    ])),
-    preloadedIds: [],
-    failedTaskIds: [],
-    failedTaskReasons: {},
-  }),
+  executeTaskBatch: async (tasks: Array<{ id: string; description: string }>) => {
+    for (const t of tasks) state.attemptDescriptions.push({ id: t.id, description: t.description })
+    return {
+      results: new Map(tasks.map(t => [
+        t.id,
+        { result: t.id === 'verify-1' ? '检查完成\nVERIFY_RESULT: PASS' : 'done', sessionId: 'new-cli' },
+      ])),
+      preloadedIds: [],
+      failedTaskIds: [],
+      failedTaskReasons: {},
+    }
+  },
 }))
 
 vi.mock('@/lib/orchestrator/scheduler', () => ({ enforceFileOverlap: () => {} }))
@@ -152,6 +156,7 @@ beforeEach(() => {
   state.events.length = 0
   state.invalidations.length = 0
   state.startTraces.length = 0
+  state.attemptDescriptions.length = 0
   state.rows.set('code', task('code', '创建代码文件', '["a.ts"]'))
   state.rows.set('verify-1', task('verify-1', '[系统验证任务] 验证产出物是否真实可用', '[]', '["code"]'))
 })
@@ -162,6 +167,12 @@ describe('U14 correction retry transaction', () => {
 
     expect(state.correctionCalls).toEqual(['code', 'code', 'code'])
     expect(state.cleanupCalls).toEqual(['code', 'code', 'code'])
+    const codeAttempts = state.attemptDescriptions.filter(a => a.id === 'code')
+    expect(codeAttempts).toHaveLength(4)
+    expect(codeAttempts[0].description).not.toContain('[上次问题]')
+    expect(codeAttempts[1].description).toContain('[上次问题] gate-1')
+    expect(codeAttempts[2].description).toContain('[上次问题] gate-2')
+    expect(codeAttempts[3].description).toContain('[上次问题] gate-3')
     expect(state.invalidations).toHaveLength(3)
     for (const data of state.invalidations) {
       expect(data).toMatchObject({

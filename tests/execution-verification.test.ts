@@ -106,17 +106,31 @@ describe('system verification gate', () => {
     expect(gate.failedTaskIds).toEqual(['verify-1'])
   })
 
-  it('blocks a verification task that did not complete even with PASS', () => {
+  it('waits for a verification task that did not run yet', () => {
     const gate = evaluateSystemVerification([verifyTask(VERIFY_RESULT_PASS, 'blocked')])
+    expect(gate.status).toBe('waiting')
     expect(gate.ok).toBe(false)
+    expect(gate.failedTaskIds).toEqual([])
+    expect(gate.waitingTaskIds).toEqual(['verify-1'])
+    expect(gate.decisions[0]).toMatchObject({ reason: 'not_completed', waiting: true })
+  })
+
+  it('fails a verification task that itself failed', () => {
+    const gate = evaluateSystemVerification([verifyTask(null, 'failed')])
+    expect(gate.status).toBe('fail')
     expect(gate.failedTaskIds).toEqual(['verify-1'])
-    expect(gate.decisions[0].reason).toBe('not_completed')
   })
 
   it('allows sessions without a system verification task', () => {
     expect(evaluateSystemVerification([
       { id: 't1', description: '普通代码任务', status: 'completed', result: 'ok' },
-    ])).toEqual({ ok: true, failedTaskIds: [], decisions: [] })
+    ])).toEqual({
+      status: 'pass',
+      ok: true,
+      failedTaskIds: [],
+      waitingTaskIds: [],
+      decisions: [],
+    })
   })
 
   it('allows a completed verification task that explicitly passed', () => {

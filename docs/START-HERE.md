@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-11-19）：**178 个测试文件 / 1783 passed / 3 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。收尾批次代码已实现、确定性 parity harness 已通过；三次真实 CLI 尝试 0/3 PASS：隔离/审查/回滚与验证门通过，失败点是跨 Agent id/class 漂移。
+> 当前基线（2026-11-20）：**181 个测试文件 / 1796 passed / 3 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。收尾批次代码与确定性 parity harness 已通过；固定输入真实 CLI Run6/7/8 **3/3 `VERIFY_RESULT: PASS`**，隔离/审查/回滚/analytics 一致。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -198,5 +198,5 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 ## 7. 下一步
 
 1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.7 收尾批次**与 Phase 2 结果。
-2. U14 核心与收尾批次代码已实现，但 **flag 默认 off**；确定性 parity harness 已过（验证标记、redo 三段清理、gate 顺序、U14 纠偏事务）。三次真实 CLI 尝试 0/3 PASS：机制通过、验证门正确阻止 done，但跨 Agent id/class 漂移导致 `VERIFY_RESULT: FAIL`。
-3. 下一步先解决跨 Agent 接口契约（或验证失败后自动纠偏上游代码任务），再用固定输入跑三次；三次都满足前不要翻 `AGENTHUB_U14_ISOLATION=on`，也不要做 P2–P6 独立重构。
+2. U14 核心与收尾批次代码已实现，但 **flag 默认 off**；确定性 parity harness 已过；固定输入真实 CLI Run6/7/8 **3/3 PASS**（隔离、Accept/Reject/Rollback、验证门、analytics 一致）。
+3. 是否把 `AGENTHUB_U14_ISOLATION` 默认改为 on 由用户明确决定；在决定前保持 off，也不做 P2–P6 独立重构。

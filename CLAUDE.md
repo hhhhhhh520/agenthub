@@ -80,7 +80,7 @@ prisma/
                                #    schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢 dev.db 数据）
 ```
 
-> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)；U14 已实现于 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)。收尾批次代码与确定性 parity harness 已完成：`VERIFY_RESULT` 标记/双路径门禁、redo 三段清理、质量门 parity；三次真实 CLI 尝试 0/3 PASS（机制通过、验证门正确阻止 done；失败点是跨 Agent id/class 漂移）。默认 `AGENTHUB_U14_ISOLATION=off`，全部通过前不要翻 on。
+> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)；U14 已实现于 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)。收尾批次代码与确定性 parity harness 已完成；固定输入真实 CLI Run6/7/8 **3/3 `VERIFY_RESULT: PASS`**（隔离、Accept/Reject/Rollback、验证门、analytics 一致）。默认 `AGENTHUB_U14_ISOLATION=off`，是否翻 on 等用户明确决定。
 
 ## 关键规则
 

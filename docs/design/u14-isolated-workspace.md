@@ -793,9 +793,9 @@ Accept 了 `package.json`/锁文件时不自动安装依赖；UI 提示在 `proj
 
 ---
 
-## 18. 收尾批次契约（2026-11-19 冻结；代码已实现；真实 CLI 0/3 未通过）
+## 18. 收尾批次契约（2026-11-19 冻结；代码已实现；固定输入真实 CLI 3/3 PASS）
 
-> 代码与确定性 harness 已完成。2026-11-20 三次真实 CLI 尝试：隔离/Accept/Reject/Rollback 与 `VERIFY_RESULT: FAIL` 阻止 `done` 已证明；三次验证均因跨 Agent id/class 漂移失败（0/3 PASS），且输入未固定。U14 仍默认 off，未交付。实现映射：`verification.ts` / `verification-gate.ts` / `quality-gates.ts` / `u14-pipeline.ts` / `workspace.ts`。
+> 代码与确定性 harness 已完成。2026-11-20 固定输入 Run6/7/8：三次全新 DB/项目，3 个代码任务 + 验证任务，依赖链 `index → styles → app → verify`，均 `VERIFY_RESULT: PASS`；隔离/Accept/Reject/Rollback/analytics 一致。U14 仍默认 off，是否翻 on 由用户明确决定。实现映射：`verification.ts` / `verification-gate.ts` / `quality-gates.ts` / `u14-pipeline.ts` / `workspace.ts` / `retry-input.ts`。
 
 ### 18.1 验证结果
 
@@ -821,7 +821,7 @@ Accept 了 `package.json`/锁文件时不自动安装依赖；UI 提示在 `proj
 
 - 顺序 schema → monitor → correction / LLM review → preflight；纠偏重置任务、invalidate CLI、删旧 worktree、从 accepted + 依赖闭包重建，最多 3 次。两者共用 `runCompletionQualityGates`，U14 补 `start` trace。
 - 确定性 parity harness 已通过（验证标记矩阵、redo 三段清理、gate 顺序、U14 纠偏事务）。
-- 三次真实 CLI 尝试 0/3 PASS：隔离/审查/回滚机制通过，验证门正确阻止 `done`；失败点是跨 Agent id/class 漂移。输入未固定，不能算合格验收；详见 [收尾批次报告](../reports/2026-11-19-u14-closeout/README.md)。
+- 固定输入真实 CLI Run6/7/8 全部 PASS：隔离/审查/回滚机制通过、`VERIFY_RESULT: PASS`、执行后 Accept 前项目不变、最终回 baseline、analytics 状态序列与基线一致；详见 [验收报告](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)。U14 仍默认 off。
 
 ## 19. 一句话总结
 

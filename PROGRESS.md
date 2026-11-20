@@ -352,13 +352,14 @@
 | U14 真实 CLI 机制链路（1/3；本次系统验证未通过） | 独立 DB + 临时项目 + 真实 OpenCode CLI（`mimo-v2.6-flash`，架构师临时切 `qwen3.8-flash`）：3 个代码任务 + 系统验证完成；Accept 前项目仅 baseline；Accept index 只写 index、Reject styles 无 diff、Accept app 写 app、Rollback app/index 回到 baseline；UI 已截图。修复 U14 未注入 session `permissionMode` 导致 OpenCode auto-reject edit（`1f95e77`）。analytics stateSeq/conformance 与 U13 基线一致；质量门 parity 未过（缺 correction/LLM review/preflight/重试）；报告 `docs/reports/2026-11-19-u14-golden-path/` | 2026-11-19 |
 | U14 收尾批次实现 + 确定性 parity harness | `verification.ts` 改为行尾 `VERIFY_RESULT` 解析（同值取末、冲突/缺失/格式错误 fail-closed）；`verification-gate.ts` 让 U14/legacy 共用完成门禁并写 `verification` trace（状态/原始标记/摘要）。`removeTaskWorktreeStrict` 以目录+Git 注册项+`task/<id>` 分支全部不存在为成功，redo 失败 409 `WORKSPACE_CLEANUP_FAILED` 并保留任务状态/workspacePath。`runCompletionQualityGates` 统一 schema→monitor→correction/LLM→preflight；U14 纠偏重置、invalidate CLI、严格清理旧 worktree、从 accepted+依赖闭包重建，最多 3 次，并补 `start` trace。新增 4 个 harness/回归文件；全量 178 files / 1783 passed / 3 skipped，build ✓，改动文件 ESLint 0 error（2 条既有 warning）。三次真实 CLI 尝试 0/3，U14 仍 off | 2026-11-19 |
 | U14 真实 CLI 三次尝试（0/3 PASS） | 独立 DB + 全新项目 + 真实 OpenCode（mimo；Run2 架构师两次 180s stall 后第 3 次成功）。Run1/Run2：执行后 projectDir 不变、Accept/Reject/Rollback 只写/不动/回滚对应文件、最终回 baseline；验证门在 `VERIFY_RESULT: FAIL` 时阻止 done。Run1/2/3 验证均 FAIL，根因是跨 Agent 文件 id/class 漂移（`todo-*` vs `task-*`、`new-item` vs `task-input`）；Run3 加了 index→styles→app→verify 依赖链仍未对齐；输入未固定，不能算合格验收。报告 `docs/reports/2026-11-19-u14-closeout/` | 2026-11-20 |
+| U14 三处 P1 修复 + 固定输入 3/3 PASS | 新增 `retry-input.ts` 让 U14/legacy 重试描述携带上一轮纠偏原因；验证门区分 `pass/fail/waiting`，未启动的验证任务不再被写成 failed；chat-router 的 exec→done 改为共用 `evaluateSystemVerification`；U14 验证失败时把报告写回上游代码任务并自动重跑（最多 3 回合）；补 U14 60s heartbeat，避免 GET stuck reset 与长任务竞态。固定输入 Run6/7/8：三次全新 DB/项目、依赖链 index→styles→app→verify、均 `VERIFY_RESULT: PASS`、Accept index / Reject app / Accept styles / Rollback styles/index 全部 200、最终 baseline、analytics `idle→align_pm→align_arch→exec→done`。全量 181 files / 1796 passed / 3 skipped，build ✓。U14 仍默认 off | 2026-11-20 |
 
 ### ⏳ 进行中
 
 | 任务 | 状态 |
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
-| U14 隔离工作区 / 任务级回滚 / Diff Accept | **核心与收尾批次实现完成（flag 默认 off）；确定性 parity harness 已过；三次真实 CLI 尝试 0/3 PASS（跨 Agent id/class 漂移）；验收前不翻 on** |
+| U14 隔离工作区 / 任务级回滚 / Diff Accept | **核心与收尾批次实现完成（flag 默认 off）；确定性 parity harness 已过；固定输入真实 CLI 3/3 PASS；是否翻 on 等用户决定** |
 
 ### 📋 待办（2026-09-20 更新）
 

@@ -1,6 +1,8 @@
 # U14 收尾批次：实现与确定性 harness（2026-11-19）
 
-> 状态：**代码已实现；确定性 parity harness 通过；三次真实 CLI 验收未跑**。
+> **后续（2026-11-20）**：本报告记录的三处 P1（纠偏原因未传入下一轮、等待上游被误判验证失败、聊天收尾跳过标记）已在后续提交修复；固定输入真实 CLI Run6/7/8 **3/3 `VERIFY_RESULT: PASS`**。见 [`reports/2026-11-20-u14-fixed-input-acceptance`](../2026-11-20-u14-fixed-input-acceptance/README.md)。本报告的 0/3 记录保留为失败历史。
+>
+> 状态：**代码已实现；确定性 parity harness 通过；三次真实 CLI 验收未跑（当时）**。
 >
 > 结论先说：`VERIFY_RESULT` 行尾标记、U14/legacy 共用完成门禁、redo 三段清理、质量门 parity 都已落到代码与测试；但 U14 仍是实验路径，`AGENTHUB_U14_ISOLATION=off` 默认关闭，不能宣告交付完成。
 
@@ -85,11 +87,12 @@ Redo 清理：
 
 另用同一 `buildVerifyDescription` 形 prompt 直接调用 `opencode v2.3.2` + `opencode-go/mimo-v2.6-flash`，临时项目含 `index.html`/`styles.css`/`app.js`；验证 Agent 实际检查文件、启动本地 HTTP 服务、用浏览器验证交互，最后一行输出 `VERIFY_RESULT: PASS`。这只证明提示模板与行尾标记在真实模型上可执行，**不是** pipeline 验收。
 
-## 5. 仍未完成
+## 5. 后续已完成（2026-11-20）
 
-- 三次**固定输入**真实 CLI 全部 `VERIFY_RESULT: PASS`：当前 0/3。
-- 跨 Agent 接口契约的强制执行（或验证失败后对上游代码任务的自动纠偏/重做）。
-- 三次全部满足前不翻 `AGENTHUB_U14_ISOLATION=on`，也不把 U14 写成已交付能力。
+- 三处 P1 修复：U14 重试描述携带上一轮纠偏原因；验证门区分等待上游与验证失败；chat-router 收尾应用共用 `VERIFY_RESULT` 门禁。
+- 跨文件接口：依赖链让下游读取上游实际 id/class；验证失败时把报告写回上游代码任务并自动重跑验证。
+- 固定输入真实 CLI Run6/7/8 **3/3 `VERIFY_RESULT: PASS`**；Accept/Reject/Rollback 全部 200，最终 baseline，analytics 序列一致。见 [固定输入验收报告](../2026-11-20-u14-fixed-input-acceptance/README.md)。
+- U14 仍默认 `AGENTHUB_U14_ISOLATION=off`；是否翻 on 由用户明确决定。
 
 ## 6. 复现
 

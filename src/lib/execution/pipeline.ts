@@ -12,6 +12,7 @@ import { normalizePath, auditBatchChanges } from './audit'
 import { appendTrace } from './trace'
 import { runCompletionQualityGates } from './quality-gates'
 import { enforceSystemVerification } from './verification-gate'
+import { buildTaskAttemptDescription } from './retry-input'
 
 /** §3.2 条件写失败后的状态同步：重读 DB 真值回填内存（best-effort，不击穿批次循环） */
 async function syncTaskStatusFromDb(task: { id: string; status: string }): Promise<void> {
@@ -300,23 +301,14 @@ export async function handleExecution(
         results = new Map()
       } else {
       const batchOutcome = await executeTaskBatch(
-        batchTasks.map(t => {
-          // P1: 纠偏重试时注入越界信息
-          let desc = t.description
-          if (t.correctionCount > 0) {
-            const trace = JSON.parse(t.trace || '[]') as Array<{ event?: string; message?: string }>
-            const last = trace.filter(tr => tr.event === 'correction').pop()
-            if (last?.message) desc = `[上次问题] ${last.message}\n请避免重复此错误。\n\n${desc}`
-          }
-          return {
-            id: t.id,
-            description: desc,
-            assignedAgent: agents.find(a => a.id === t.assignedAgentId)?.name || '',
-            dependencies: JSON.parse(t.dependencies || '[]'),
-            declaredFiles: JSON.parse(t.declaredFiles || '[]'),
-            batch: 0,
-          }
-        }),
+        batchTasks.map(t => ({
+          id: t.id,
+          description: buildTaskAttemptDescription(t),
+          assignedAgent: agents.find(a => a.id === t.assignedAgentId)?.name || '',
+          dependencies: JSON.parse(t.dependencies || '[]'),
+          declaredFiles: JSON.parse(t.declaredFiles || '[]'),
+          batch: 0,
+        })),
         agents.map(a => {
           const task = tasks.find(t => t.assignedAgentId === a.id)
           return {
@@ -613,6 +605,15 @@ export async function handleExecution(
   // TODO-NEXT Phase 2.7.2: U14 and legacy share this completion gate. A missing
   // or invalid VERIFY_RESULT marker keeps the session out of `done`.
   const verification = await enforceSystemVerification({ sessionId, tasks, sendEvent })
+  if (verification.status === 'waiting') {
+    sendEvent({
+      agentId: 'orchestrator',
+      type: 'text',
+      content: '执行结束，系统验证尚未执行（等待上游任务完成）。可继续执行或重做失败任务。',
+    })
+    sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束' })
+    return
+  }
   if (!verification.ok) return
 
   const allDone = tasks.every(t => t.status === 'completed' || t.status === 'blocked')

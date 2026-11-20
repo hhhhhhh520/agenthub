@@ -300,26 +300,39 @@ describe('handleOrchestratorDecision', () => {
   it('P2 回归守卫 T2: exec + done + verify 任务 blocked → 不关闭会话,redirect execute', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '', reason: 'r' }, sessionId: 'orch-ses' })
     mockTaskCount.mockResolvedValueOnce(0) // blocked 计入 allDone,unfinished=0
-    mockTaskFindFirst.mockResolvedValueOnce({ status: 'blocked' }) // verify 被 blocked
+    mockTaskFindMany.mockResolvedValueOnce([{ id: 'verify-1', description: '[系统验证任务] 验证', status: 'blocked', result: null }])
     await handleOrchestratorDecision('hello', 's1', agents, sendEvent, exec)
-    // 旧代码: blocked 不在 unfinished → 直接 done;新代码: verify 未 completed → redirect execute
+    // 旧代码: blocked 不在 unfinished → 直接 done;新代码: verify 未完成 → redirect execute
     expect(mockTransitionToExecution).toHaveBeenCalled()
     // P3 起 session.update 会被 decisionTrace 写入调用——只断言"没写 done phase"（trace 写是设计内行为）
     expect(mockSessionUpdateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: { phase: 'done', phaseStep: '' } })) // §3.2: 快照条件写
     // P3 声明vs实现审查 F5: verify-blocked 变体的 corrections 内容断言
     const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
     expect(JSON.parse(traceCall![0].data.decisionTrace)[0].corrections)
-      .toEqual([{ from: 'done', to: 'execute', reason: '验证任务未完成（blocked），继续执行' }])
+      .toEqual([{ from: 'done', to: 'execute', reason: '系统验证任务尚未执行（等待上游任务）' }])
   })
 
-  it('P2 done-verify 放行: verify 已 completed → 正常 done', async () => {
+  it('P2 done-verify 放行: verify 已 completed + 合法 PASS → 正常 done', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '', reason: 'r' }, sessionId: 'orch-ses' })
     mockTaskCount.mockResolvedValueOnce(0)
-    mockTaskFindFirst.mockResolvedValueOnce({ status: 'completed' })
+    mockTaskFindMany.mockResolvedValueOnce([{ id: 'verify-1', description: '[系统验证任务] 验证', status: 'completed', result: '检查完成\nVERIFY_RESULT: PASS' }])
     mockSessionFindUnique.mockResolvedValueOnce({ phase: 'execution', phaseStep: '' })
     await handleOrchestratorDecision('hello', 's1', agents, sendEvent, exec)
     expect(mockTransitionToExecution).not.toHaveBeenCalled()
     expect(mockSessionUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 's1' }), data: { phase: 'done', phaseStep: '' } })) // §3.2: 快照条件写
+  })
+
+  it('P2 done-verify 守卫: completed 但缺少 VERIFY_RESULT 标记 → 不写 done,redirect execute', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '', reason: 'r' }, sessionId: 'orch-ses' })
+    mockTaskCount.mockResolvedValueOnce(0)
+    mockTaskFindMany.mockResolvedValueOnce([{ id: 'verify-1', description: '[系统验证任务] 验证', status: 'completed', result: '最终结论：验证通过' }])
+    mockSessionFindUnique.mockResolvedValueOnce({ phase: 'execution', phaseStep: '' })
+    await handleOrchestratorDecision('hello', 's1', agents, sendEvent, exec)
+    expect(mockTransitionToExecution).toHaveBeenCalled()
+    expect(mockSessionUpdateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: { phase: 'done', phaseStep: '' } }))
+    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
+    expect(JSON.parse(traceCall![0].data.decisionTrace)[0].corrections)
+      .toEqual([{ from: 'done', to: 'execute', reason: '系统验证未通过或缺少合法的 VERIFY_RESULT 标记' }])
   })
 
   // ── P3 新增:决策输入 trace 回归守卫（§5.6 六字段,回退 trace 钩子必红）──

@@ -111,43 +111,98 @@ export interface VerificationDecision {
   marker: string | null
   summary: string
   reason?: VerifyResultReason | 'not_completed'
+  /** True when the verification task has not run yet (upstream still active/redoable). */
+  waiting?: boolean
 }
 
+export type VerificationGateStatus = 'pass' | 'fail' | 'waiting'
+
 export interface VerificationGateResult {
+  status: VerificationGateStatus
   ok: boolean
   failedTaskIds: string[]
+  waitingTaskIds: string[]
   reason?: string
   decisions: VerificationDecision[]
 }
 
+/**
+ * Evaluate verification tasks without writing anything.
+ *
+ * - `completed` + legal PASS -> pass
+ * - `completed` + FAIL/missing/conflict -> fail
+ * - `failed` (agent/execution failure) -> fail
+ * - `pending` / `in_progress` / `blocked` -> waiting (do not turn a task that
+ *   never ran into a verification failure)
+ */
 export function evaluateSystemVerification(tasks: VerificationTaskLike[]): VerificationGateResult {
   const verifyTasks = tasks.filter(t => isVerificationTaskId(t.id))
-  if (verifyTasks.length === 0) return { ok: true, failedTaskIds: [], decisions: [] }
+  if (verifyTasks.length === 0) {
+    return { status: 'pass', ok: true, failedTaskIds: [], waitingTaskIds: [], decisions: [] }
+  }
 
   const decisions: VerificationDecision[] = verifyTasks.map(task => {
-    const parsed = parseVerifyResult(task.result)
-    const completed = task.status === 'completed'
+    if (task.status === 'completed') {
+      const parsed = parseVerifyResult(task.result)
+      return {
+        taskId: task.id,
+        taskStatus: task.status,
+        status: parsed.status,
+        marker: parsed.marker,
+        summary: parsed.summary,
+        ...(parsed.reason ? { reason: parsed.reason } : {}),
+      }
+    }
+    if (task.status === 'failed') {
+      return {
+        taskId: task.id,
+        taskStatus: task.status,
+        status: 'fail',
+        marker: null,
+        summary: '',
+        reason: 'not_completed',
+      }
+    }
     return {
       taskId: task.id,
       taskStatus: task.status,
-      status: parsed.status,
-      marker: parsed.marker,
-      summary: parsed.summary,
-      ...(parsed.reason
-        ? { reason: parsed.reason }
-        : completed
-          ? {}
-          : { reason: 'not_completed' as const }),
+      status: 'fail',
+      marker: null,
+      summary: '',
+      reason: 'not_completed',
+      waiting: true,
     }
   })
 
-  const failed = decisions.filter(d => d.taskStatus !== 'completed' || d.status !== 'pass')
-  return failed.length > 0
-    ? {
-        ok: false,
-        failedTaskIds: failed.map(d => d.taskId),
-        reason: '系统验证未通过或未完成',
-        decisions,
-      }
-    : { ok: true, failedTaskIds: [], decisions }
+  const failed = decisions.filter(d => !d.waiting && (d.taskStatus === 'failed' || d.status !== 'pass'))
+  if (failed.length > 0) {
+    return {
+      status: 'fail',
+      ok: false,
+      failedTaskIds: failed.map(d => d.taskId),
+      waitingTaskIds: [],
+      reason: '系统验证未通过',
+      decisions,
+    }
+  }
+
+  const waiting = decisions.filter(d => d.waiting)
+  if (waiting.length > 0) {
+    return {
+      status: 'waiting',
+      ok: false,
+      failedTaskIds: [],
+      waitingTaskIds: waiting.map(d => d.taskId),
+      reason: '系统验证任务尚未执行（等待上游任务）',
+      decisions,
+    }
+  }
+
+  return {
+    status: 'pass',
+    ok: true,
+    failedTaskIds: [],
+    waitingTaskIds: [],
+    decisions,
+  }
 }

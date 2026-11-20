@@ -4,7 +4,7 @@
 >
 > 代码基线：`6e16840`（本次运行使用 `1f95e77` + 后续修复） | 会话：`ff38ccf7-ff0b-4deb-b6c0-c9ce06469c04` | 独立测试 DB：临时 `golden.db`（从 `dev.db` 快照清空 Session/Task/Message），未写生产库。
 >
-> **2026-11-19 收尾批次代码已实现、确定性 harness 已通过**：`VERIFY_RESULT` 行尾标记、U14/legacy 共用完成门禁、redo 三段清理、质量门 parity；2026-11-20 三次真实 CLI 尝试 0/3 PASS（机制通过，验证门正确阻止 done；跨 Agent id/class 漂移），见 [收尾批次报告](../2026-11-19-u14-closeout/README.md)。
+> **2026-11-19 收尾批次代码已实现、确定性 harness 已通过**；2026-11-20 固定输入 Run6/7/8 **3/3 `VERIFY_RESULT: PASS`**（隔离、Accept/Reject/Rollback、验证门、analytics 一致），见 [固定输入验收报告](../2026-11-20-u14-fixed-input-acceptance/README.md)。本报告的 0/3 是修复前历史。
 
 ## 1. 测试设置
 

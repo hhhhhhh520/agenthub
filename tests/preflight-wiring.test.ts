@@ -206,6 +206,19 @@ describe('preflight 命令红绿灯接线（EXPERIMENT_PREFLIGHT_VERIFY）', () 
     expect(preflightWrite()).toBeTruthy()
   })
 
+  it('legacy retries carry the previous correction note into executeTaskBatch', async () => {
+    process.env.EXPERIMENT_STRUCTURED_MONITOR = 'on'
+    mocks.mockGetChangedFiles.mockReturnValue(['src/lib/other.ts'])
+    await runHandleExecution()
+
+    const descriptions = mocks.mockExecuteTaskBatch.mock.calls.map(call => call[0][0].description)
+    expect(descriptions).toHaveLength(4)
+    expect(descriptions[0]).not.toContain('[上次问题]')
+    expect(descriptions[1]).toContain('[上次问题]')
+    expect(descriptions[1]).toContain('声明的产出文件')
+    expect(descriptions[3]).toContain('[上次问题]')
+  })
+
   it('outcome 全红也只记录不纠偏（3A：无 status pending 写）', async () => {
     process.env.EXPERIMENT_PREFLIGHT_VERIFY = 'on'
     mocks.mockDetectVerifyCommands.mockResolvedValue(['test', 'build'])

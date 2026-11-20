@@ -34,6 +34,8 @@ import { appendTrace } from '@/lib/execution/trace'
 import { buildReviewEvent, parseReviewState, type ReviewEvent } from '@/lib/u14/review'
 import { runCompletionQualityGates } from '@/lib/execution/quality-gates'
 import { enforceSystemVerification } from '@/lib/execution/verification-gate'
+import { evaluateSystemVerification, isVerificationTaskId } from '@/lib/execution/verification'
+import { buildTaskAttemptDescription } from '@/lib/execution/retry-input'
 import { join } from 'path'
 
 const MAX_ITERATIONS_FACTOR = MAX_CORRECTION_RETRIES + 1
@@ -229,7 +231,112 @@ export async function handleExecutionU14(
     writeMeta(sessionId, meta, workspaceRoot)
   }
 
-  while (iteration < maxIterations) {
+  /**
+   * Verification-failure correction: feed the failed verification report back
+   * to the code tasks in its dependency closure, then let the next round rerun
+   * them and the verification task. This is the "upstream correction" half of
+   * the cross-file contract.
+   */
+  const resetUpstreamForVerificationFailure = async (
+    verification: ReturnType<typeof evaluateSystemVerification>,
+  ): Promise<boolean> => {
+    const verifyTask = tasks.find(t => isVerificationTaskId(t.id))
+    if (!verifyTask) return false
+    const upstream = dependencyClosure(parseList(verifyTask.dependencies), tasks)
+      .map(id => tasks.find(t => t.id === id))
+      .filter((t): t is U14TaskRow => !!t && !isVerificationTaskId(t.id) && parseList(t.declaredFiles).length > 0)
+    if (upstream.length === 0) return false
+    if (upstream.some(t => t.status !== 'completed')) return false
+
+    const decision = verification.decisions.find(d => d.status === 'fail' && !d.waiting)
+    const raw = (verifyTask.result || '').replace(/^\s*VERIFY_RESULT: (PASS|FAIL)\s*$/gim, '').trim()
+    const noteBody = (decision?.summary || raw).slice(0, 1500) || '验证结果未通过'
+    const note = `系统验证未通过：${noteBody}`
+
+    for (const task of upstream) {
+      const retryCount = task.correctionCount ?? 0
+      const correctionTrace = appendTrace(task.trace || '[]', {
+        ts: new Date().toISOString(),
+        event: 'correction',
+        message: note,
+        attempt: retryCount + 1,
+      })
+      const inv = await invalidateCliSession({
+        taskId: task.id,
+        sessionId,
+        agentId: task.assignedAgentId,
+        expectedFrom: 'completed',
+        taskData: {
+          status: 'pending',
+          correctionCount: retryCount + 1,
+          trace: correctionTrace,
+          workspacePath: null,
+          result: null,
+        },
+      })
+      if (!inv.applied) return false
+      try {
+        await removeTaskWorktreeStrict({ sessionId, taskId: task.id, workspaceRoot })
+      } catch {
+        return false
+      }
+      allResults.delete(task.id)
+      reviews.set(task.id, null)
+      task.status = 'pending'
+      task.correctionCount = retryCount + 1
+      task.trace = correctionTrace
+      task.cliSessionId = null
+      task.result = null
+      sendEvent({
+        agentId: 'orchestrator',
+        type: 'task_status',
+        content: JSON.stringify({ taskId: task.id, status: 'pending', retryCount: retryCount + 1, reason: 'verification_failed' }),
+      })
+    }
+
+    const verifyTrace = appendTrace(verifyTask.trace || '[]', {
+      ts: new Date().toISOString(),
+      event: 'correction',
+      message: `系统验证将重跑：${note}`,
+      attempt: (verifyTask.correctionCount ?? 0) + 1,
+    })
+    const verifyInv = await invalidateCliSession({
+      taskId: verifyTask.id,
+      sessionId,
+      agentId: verifyTask.assignedAgentId,
+      expectedFrom: ['completed', 'failed'],
+      taskData: {
+        status: 'pending',
+        correctionCount: (verifyTask.correctionCount ?? 0) + 1,
+        trace: verifyTrace,
+        workspacePath: null,
+        result: null,
+      },
+    })
+    if (!verifyInv.applied) return false
+    try {
+      await removeTaskWorktreeStrict({ sessionId, taskId: verifyTask.id, workspaceRoot })
+    } catch {
+      return false
+    }
+    verifyTask.status = 'pending'
+    verifyTask.correctionCount = (verifyTask.correctionCount ?? 0) + 1
+    verifyTask.trace = verifyTrace
+    verifyTask.cliSessionId = null
+    verifyTask.result = null
+    reviews.set(verifyTask.id, null)
+    sendEvent({
+      agentId: 'orchestrator',
+      type: 'task_status',
+      content: JSON.stringify({ taskId: verifyTask.id, status: 'pending', reason: 'verification_retry' }),
+    })
+    return true
+  }
+
+  const MAX_VERIFICATION_ROUNDS = MAX_CORRECTION_RETRIES
+  for (let verificationRound = 0; verificationRound < MAX_VERIFICATION_ROUNDS; verificationRound++) {
+    iteration = 0
+    while (iteration < maxIterations) {
     if (isSessionCancelled(sessionId)) { cancelled = true; break }
     if (Date.now() > deadline) {
       sendEvent({ agentId: 'orchestrator', type: 'error', content: '执行阶段超时，部分任务未完成' })
@@ -262,10 +369,22 @@ export async function handleExecutionU14(
         worktreeInfo.set(task.id, info)
         await prisma.task.update({ where: { id: task.id }, data: { workspacePath: info.path } })
       }
-    } catch {
-      const msg = '隔离工作区创建失败'
-      sendEvent({ agentId: 'orchestrator', type: 'error', content: msg })
-      await resetBatch(ready.map(t => t.id))
+    } catch (err) {
+      const message = `隔离工作区创建失败：${err instanceof Error ? err.message : String(err)}`
+      sendEvent({ agentId: 'orchestrator', type: 'error', content: message })
+      for (const task of ready) {
+        const failedTrace = appendTrace(task.trace || '[]', {
+          ts: new Date().toISOString(),
+          event: 'error',
+          message,
+        })
+        await prisma.task.updateMany({
+          where: { id: task.id, status: 'pending' },
+          data: { status: 'failed', trace: failedTrace },
+        })
+        task.status = 'failed'
+        task.trace = failedTrace
+      }
       break
     }
 
@@ -290,9 +409,35 @@ export async function handleExecutionU14(
     }
 
     let results: Awaited<ReturnType<typeof executeTaskBatch>>
+    // Long-running Agents must not be mistaken for stuck tasks by the GET
+    // stuck-reset (5 minutes). Legacy has heartbeats; U14 needs the same.
+    const heartbeats = new Map<string, NodeJS.Timeout>()
+    for (const id of batchIds) {
+      const heartbeat = setInterval(async () => {
+        try {
+          await prisma.task.update({ where: { id }, data: { updatedAt: new Date() } })
+        } catch {
+          // best effort
+        }
+      }, 60_000)
+      heartbeats.set(id, heartbeat)
+    }
     try {
+      // Build the batch input from the current task rows so a corrected retry
+      // carries the previous correction note (same behavior as legacy).
+      const batchScheduled = batchIds.map(id => {
+        const t = tasks.find(x => x.id === id)!
+        return {
+          id: t.id,
+          description: buildTaskAttemptDescription(t),
+          assignedAgent: executionAgents.find(a => a.id === t.assignedAgentId)?.name || '',
+          dependencies: parseList(t.dependencies),
+          declaredFiles: parseList(t.declaredFiles),
+          batch: 0,
+        }
+      })
       results = await executeTaskBatch(
-        scheduled.filter(t => batchIds.includes(t.id)),
+        batchScheduled,
         executionAgents,
         (taskId, chunk) => sendEvent({ agentId: taskId, type: chunk.type, content: chunk.content, data: chunk.data }),
         sessionId,
@@ -301,12 +446,28 @@ export async function handleExecutionU14(
         allTaskMeta,
         workDirByTaskId,
       )
-    } catch {
+    } catch (err) {
+      const message = `任务批次执行失败：${err instanceof Error ? err.message : String(err)}`
+      sendEvent({ agentId: 'orchestrator', type: 'error', content: message })
       for (const id of batchIds) {
-        await prisma.task.updateMany({ where: { id, status: 'in_progress' }, data: { status: 'failed' } })
+        const t = tasks.find(x => x.id === id)
+        const failedTrace = appendTrace(t?.trace || '[]', {
+          ts: new Date().toISOString(),
+          event: 'error',
+          message,
+        })
+        await prisma.task.updateMany({
+          where: { id, status: 'in_progress' },
+          data: { status: 'failed', trace: failedTrace },
+        })
+        if (t) {
+          t.status = 'failed'
+          t.trace = failedTrace
+        }
       }
-      await resetBatch(batchIds)
       break
+    } finally {
+      for (const heartbeat of heartbeats.values()) clearInterval(heartbeat)
     }
 
     if (isSessionCancelled(sessionId)) {
@@ -506,6 +667,24 @@ export async function handleExecutionU14(
     return
   }
 
+  const evaluation = evaluateSystemVerification(tasks)
+  if (evaluation.status === 'waiting') {
+    sendEvent({
+      agentId: 'orchestrator',
+      type: 'text',
+      content: '执行结束，系统验证尚未执行（等待上游任务完成）。可继续执行或重做失败任务。',
+    })
+    sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束' })
+    return
+  }
+  if (evaluation.status === 'fail' && verificationRound < MAX_VERIFICATION_ROUNDS - 1) {
+    const reset = await resetUpstreamForVerificationFailure(evaluation)
+    if (reset) {
+      await refreshTasks()
+      continue
+    }
+  }
+
   // TODO-NEXT Phase 2.7.2: U14 and legacy share this completion gate. A missing
   // or invalid VERIFY_RESULT marker keeps the session out of `done` and marks
   // the verification task failed so it can be redone.
@@ -527,5 +706,7 @@ export async function handleExecutionU14(
     sendEvent({ agentId: 'orchestrator', type: 'done', content: '所有任务已完成，请在任务卡中审查并接受改动' })
   } else {
     sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束，部分任务未完成' })
+  }
+  return
   }
 }
