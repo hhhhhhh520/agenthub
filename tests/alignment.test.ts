@@ -1002,7 +1002,8 @@ describe('ISSUE-008 — isCodeTask / buildVerifyDescription', () => {
     expect(desc).toContain('实现登录接口')
     expect(desc).toContain('src/api/login.ts')
     expect(desc).toContain('写测试')
-    expect(desc).toContain('验证通过')
+    expect(desc).toContain('VERIFY_RESULT: PASS')
+    expect(desc).toContain('VERIFY_RESULT: FAIL')
   })
 })
 

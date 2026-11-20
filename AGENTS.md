@@ -10,8 +10,8 @@
 
 ## 下一阶段（2026-11-18）
 
-- U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）已在 `feature/u14-isolated-workspace` 实现，入口 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；真实 CLI 机制链路 1/3 已跑，收尾批次契约已冻结但**尚未实现**；**默认 `AGENTHUB_U14_ISOLATION=off`，不要按单条复现零散收尾，也不要提前翻 on**。
-- 接手先读 `docs/TODO-NEXT.md` Phase 2.7：统一 `VERIFY_RESULT` 行尾标记与 U14/legacy 完成门禁、redo 清理成功才重置、质量门 parity；先过确定性 parity harness，再跑三次全新真实 CLI。
+- U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）已在 `feature/u14-isolated-workspace` 实现，入口 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；真实 CLI 机制链路 1/3 已跑，收尾批次代码已实现、确定性 parity harness 已通过，三次真实 CLI 待跑；**默认 `AGENTHUB_U14_ISOLATION=off`，不要按单条复现零散收尾，也不要提前翻 on**。
+- 接手先读 `docs/TODO-NEXT.md` Phase 2.7：`VERIFY_RESULT` 行尾标记与 U14/legacy 完成门禁、redo 三段清理、质量门 parity 已实现；剩余只跑三次全新真实 CLI 并保留快照/差异。
 - 默认路径仍是直接写 `Session.projectDir`；只有 flag on 的任务型会话走隔离 worktree。
 
 ## UX 身份与权限红线

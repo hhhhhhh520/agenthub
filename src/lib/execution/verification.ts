@@ -1,39 +1,95 @@
-export interface VerificationTaskLike {
-  id: string
-  description: string
-  status: string
-  result: string | null
+/**
+ * System-verification contract (frozen 2026-11-19, docs/TODO-NEXT Phase 2.7).
+ *
+ * The verification agent must end its result with one machine marker on the
+ * last non-empty line:
+ *
+ *   VERIFY_RESULT: PASS
+ *   VERIFY_RESULT: FAIL
+ *
+ * Body prose and per-item conclusions never participate. Repeated markers with
+ * the same value are allowed (the last one wins); conflicting markers, missing
+ * markers and malformed markers all fail closed. U14 and legacy share this
+ * parser and the completion gate that uses it.
+ */
+
+export const VERIFY_RESULT_PASS = 'VERIFY_RESULT: PASS'
+export const VERIFY_RESULT_FAIL = 'VERIFY_RESULT: FAIL'
+
+const MARKER_RE = /^VERIFY_RESULT: (PASS|FAIL)$/
+const MALFORMED_FINAL_RE = /VERIFY_RESULT/i
+
+export type VerifyResultStatus = 'pass' | 'fail'
+export type VerifyResultReason = 'missing' | 'malformed' | 'conflict'
+
+export interface VerifyResultParse {
+  status: VerifyResultStatus
+  /** The raw final marker line, or null when no marker line exists. */
+  marker: string | null
+  /** Body text with marker lines removed, truncated for traces. */
+  summary: string
+  /** Present only when parsing failed closed. */
+  reason?: VerifyResultReason
 }
 
-export interface VerificationGateResult {
-  ok: boolean
-  failedTaskIds: string[]
-  reason?: string
+const SUMMARY_LIMIT = 200
+
+function markerValue(line: string): 'PASS' | 'FAIL' | null {
+  const match = MARKER_RE.exec(line)
+  return match ? (match[1] as 'PASS' | 'FAIL') : null
+}
+
+export function parseVerifyResult(result: string | null | undefined): VerifyResultParse {
+  const text = (result || '').replace(/\r\n?/g, '\n')
+  const lines = text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.length > 0)
+
+  const summary = lines
+    .filter(line => markerValue(line) === null)
+    .join('\n')
+    .slice(0, SUMMARY_LIMIT)
+
+  if (lines.length === 0) {
+    return { status: 'fail', marker: null, summary: '', reason: 'missing' }
+  }
+
+  const finalLine = lines[lines.length - 1]
+  const markers = lines
+    .map(line => ({ line, value: markerValue(line) }))
+    .filter((entry): entry is { line: string; value: 'PASS' | 'FAIL' } => entry.value !== null)
+
+  // Conflicting marker lines anywhere in the result fail closed. Same-value
+  // repeats are allowed and the final line still decides (it has the same value).
+  const distinct = new Set(markers.map(entry => entry.value))
+  if (distinct.size > 1) {
+    return { status: 'fail', marker: finalLine, summary, reason: 'conflict' }
+  }
+
+  const finalValue = markerValue(finalLine)
+  if (finalValue === null) {
+    return {
+      status: 'fail',
+      marker: finalLine,
+      summary,
+      reason: MALFORMED_FINAL_RE.test(finalLine) ? 'malformed' : 'missing',
+    }
+  }
+
+  return {
+    status: finalValue === 'PASS' ? 'pass' : 'fail',
+    marker: finalLine,
+    summary,
+  }
 }
 
 /**
- * System verification tasks are natural-language checks. Treat only an
- * explicit pass as success; a missing result, a non-completed task, or a
- * result that says it failed blocks the session from entering done.
+ * Backwards-compatible predicate. New code should use parseVerifyResult so the
+ * raw marker and reason can be recorded in the verification trace.
  */
 export function verificationPassed(result: string | null | undefined): boolean {
-  if (!result) return false
-  const compact = result.replace(/\s+/g, '')
-
-  // The final conclusion wins over per-item "语法通过" in the body. A result
-  // like "单项语法验证通过。最终结论：失败..." must not pass.
-  const conclusions = [...compact.matchAll(/(?:最终结论|结论)[：:]([^。；;\n]{1,100})/g)]
-  if (conclusions.length > 0) {
-    const conclusion = conclusions[conclusions.length - 1][1].replace(/[*`_]/g, '')
-    if (/^(失败|不通过|未通过|不可用|未满足|有问题|验证不通过)/.test(conclusion)) return false
-    if (/^(通过|成功|可用|满足|验证通过|全部通过)/.test(conclusion)) return true
-    // Ambiguous explicit conclusion: fail closed.
-    return false
-  }
-
-  const failure = /验证不通过|存在[^。]{0,16}问题|有[^。]{0,8}问题|未满足|未修复|未通过/.test(compact)
-  if (failure) return false
-  return compact.includes('验证通过') || compact.includes('全部通过')
+  return parseVerifyResult(result).status === 'pass'
 }
 
 /** Generated verification tasks have a stable `verify-` id; description is editable. */
@@ -41,11 +97,57 @@ export function isVerificationTaskId(id: string): boolean {
   return id.startsWith('verify-')
 }
 
+export interface VerificationTaskLike {
+  id: string
+  description: string
+  status: string
+  result: string | null
+}
+
+export interface VerificationDecision {
+  taskId: string
+  taskStatus: string
+  status: VerifyResultStatus
+  marker: string | null
+  summary: string
+  reason?: VerifyResultReason | 'not_completed'
+}
+
+export interface VerificationGateResult {
+  ok: boolean
+  failedTaskIds: string[]
+  reason?: string
+  decisions: VerificationDecision[]
+}
+
 export function evaluateSystemVerification(tasks: VerificationTaskLike[]): VerificationGateResult {
   const verifyTasks = tasks.filter(t => isVerificationTaskId(t.id))
-  if (verifyTasks.length === 0) return { ok: true, failedTaskIds: [] }
-  const failed = verifyTasks.filter(t => t.status !== 'completed' || !verificationPassed(t.result))
+  if (verifyTasks.length === 0) return { ok: true, failedTaskIds: [], decisions: [] }
+
+  const decisions: VerificationDecision[] = verifyTasks.map(task => {
+    const parsed = parseVerifyResult(task.result)
+    const completed = task.status === 'completed'
+    return {
+      taskId: task.id,
+      taskStatus: task.status,
+      status: parsed.status,
+      marker: parsed.marker,
+      summary: parsed.summary,
+      ...(parsed.reason
+        ? { reason: parsed.reason }
+        : completed
+          ? {}
+          : { reason: 'not_completed' as const }),
+    }
+  })
+
+  const failed = decisions.filter(d => d.taskStatus !== 'completed' || d.status !== 'pass')
   return failed.length > 0
-    ? { ok: false, failedTaskIds: failed.map(t => t.id), reason: '系统验证未通过或未完成' }
-    : { ok: true, failedTaskIds: [] }
+    ? {
+        ok: false,
+        failedTaskIds: failed.map(d => d.taskId),
+        reason: '系统验证未通过或未完成',
+        decisions,
+      }
+    : { ok: true, failedTaskIds: [], decisions }
 }

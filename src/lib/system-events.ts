@@ -127,6 +127,7 @@ const TRACE_RULES: Record<string, { kind: SystemEventKind; severity: SystemEvent
   correction: { kind: 'correction', severity: 'warn', title: '执行纠偏' },
   monitor: { kind: 'correction', severity: 'warn', title: '结构化监控' },
   preflight: { kind: 'info', severity: 'info', title: 'Preflight 检查' },
+  verification: { kind: 'info', severity: 'info', title: '系统验证' },
   blocked: { kind: 'error', severity: 'error', title: '任务阻塞' },
   audit_unavailable: { kind: 'audit', severity: 'error', title: '审计不可用' },
 }

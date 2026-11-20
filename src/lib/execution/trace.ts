@@ -1,10 +1,28 @@
 export interface TraceEntry {
   ts: string
-  event: 'start' | 'error' | 'retry' | 'success' | 'blocked' | 'correction' | 'monitor' | 'preflight' | 'audit_unavailable' | 'review'
+  event:
+    | 'start'
+    | 'error'
+    | 'retry'
+    | 'success'
+    | 'blocked'
+    | 'correction'
+    | 'monitor'
+    | 'preflight'
+    | 'audit_unavailable'
+    | 'review'
+    | 'verification'
   agent?: string
   message?: string
   attempt?: number
   duration_ms?: number
+  /** Structured system-verification decision (TODO-NEXT Phase 2.7.1). */
+  verification?: {
+    status: 'pass' | 'fail'
+    marker: string | null
+    summary: string
+    reason?: string
+  }
 }
 
 /**

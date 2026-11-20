@@ -569,6 +569,159 @@ export async function removeTaskWorktree({
   }
 }
 
+// ── Strict cleanup for redo (TODO-NEXT Phase 2.7.4) ──────────────────────────
+
+export interface TaskWorktreeCleanupState {
+  directoryExists: boolean
+  registrationExists: boolean
+  branchExists: boolean
+}
+
+export class WorkspaceCleanupError extends Error {
+  readonly code = 'WORKSPACE_CLEANUP_FAILED'
+
+  constructor(
+    message: string,
+    readonly state: TaskWorktreeCleanupState,
+    readonly cause?: unknown,
+  ) {
+    super(message)
+    this.name = 'WorkspaceCleanupError'
+  }
+}
+
+export function isTaskWorktreeCleanupComplete(state: TaskWorktreeCleanupState): boolean {
+  return !state.directoryExists && !state.registrationExists && !state.branchExists
+}
+
+function listWorktreePaths(integration: string): string[] {
+  const output = git(['-C', integration, 'worktree', 'list', '--porcelain'])
+  return output
+    .split(/\r?\n/)
+    .filter(line => line.startsWith('worktree '))
+    .map(line => line.slice('worktree '.length).trim())
+    .filter(Boolean)
+}
+
+/**
+ * Inspect all three residuals that make a redo unsafe:
+ * worktree directory, git worktree registration and task/<id> branch.
+ */
+export function inspectTaskWorktreeCleanup({
+  sessionId,
+  taskId,
+  workspaceRoot,
+}: RemoveTaskWorktreeOptions): TaskWorktreeCleanupState {
+  assertTaskIdSafe(taskId)
+  const paths = getWorkspacePaths(sessionId, workspaceRoot)
+  const worktree = join(paths.tasksDir, taskId)
+  const directoryExists = existsSync(worktree)
+
+  let registrationExists = false
+  let branchExists = false
+  if (existsSync(paths.integration)) {
+    try {
+      registrationExists = listWorktreePaths(paths.integration).some(path => samePath(path, worktree))
+    } catch (err) {
+      // Cannot confirm the registration is gone -> fail closed.
+      throw new WorkspaceCleanupError(
+        `无法读取任务 ${taskId} 的 Git worktree 注册项`,
+        { directoryExists, registrationExists: true, branchExists: false },
+        err,
+      )
+    }
+    try {
+      git(['-C', paths.integration, 'show-ref', '--verify', '--quiet', `refs/heads/task/${taskId}`])
+      branchExists = true
+    } catch {
+      branchExists = false
+    }
+  }
+
+  return { directoryExists, registrationExists, branchExists }
+}
+
+function describeCleanupState(state: TaskWorktreeCleanupState): string {
+  const parts: string[] = []
+  if (state.directoryExists) parts.push('工作树目录仍存在')
+  if (state.registrationExists) parts.push('Git worktree 注册项仍存在')
+  if (state.branchExists) parts.push('task 分支仍存在')
+  return parts.join('；')
+}
+
+/**
+ * Redo cleanup transaction precondition: the worktree directory, its Git
+ * registration and `task/<id>` branch must all be absent. Any residue throws
+ * `WorkspaceCleanupError`; callers must keep task.status and workspacePath.
+ */
+export async function removeTaskWorktreeStrict(
+  opts: RemoveTaskWorktreeOptions,
+): Promise<TaskWorktreeCleanupState> {
+  const { sessionId, taskId, workspaceRoot } = opts
+  assertTaskIdSafe(taskId)
+  const paths = getWorkspacePaths(sessionId, workspaceRoot)
+  const worktree = join(paths.tasksDir, taskId)
+
+  if (existsSync(worktree) && lstatSync(worktree).isSymbolicLink()) {
+    throw new WorkspaceCleanupError(
+      `拒绝清理符号链接工作树：${worktree}`,
+      { directoryExists: true, registrationExists: false, branchExists: false },
+    )
+  }
+
+  try {
+    await removeTaskWorktree(opts)
+  } catch {
+    // Fall through to the direct orphan-directory check below. A registered
+    // worktree that cannot be removed is reported by the final inspection.
+  }
+
+  // `git worktree remove` refuses to touch a directory it does not know about.
+  // If the registration is already gone, the directory is an orphan copy that
+  // is safe to delete directly (it lives under tasks/<taskId>).
+  if (existsSync(worktree)) {
+    let registered = true
+    try {
+      registered = inspectTaskWorktreeCleanup(opts).registrationExists
+    } catch {
+      registered = true
+    }
+    if (!registered) {
+      if (lstatSync(worktree).isSymbolicLink()) {
+        throw new WorkspaceCleanupError(
+          `拒绝清理符号链接工作树：${worktree}`,
+          { directoryExists: true, registrationExists: false, branchExists: false },
+        )
+      }
+      rmSync(worktree, { recursive: true, force: true, maxRetries: 4 })
+    }
+  }
+
+  // One retry for the two git-side residuals after a partial first pass.
+  if (existsSync(paths.integration)) {
+    try {
+      const before = inspectTaskWorktreeCleanup(opts)
+      if (before.registrationExists) {
+        try { git(['-C', paths.integration, 'worktree', 'prune']) } catch { /* inspection reports */ }
+      }
+      if (before.branchExists) {
+        try { git(['-C', paths.integration, 'branch', '-D', `task/${taskId}`]) } catch { /* inspection reports */ }
+      }
+    } catch {
+      // The final inspection below turns an unreadable repo into a cleanup error.
+    }
+  }
+
+  const state = inspectTaskWorktreeCleanup(opts)
+  if (!isTaskWorktreeCleanupComplete(state)) {
+    throw new WorkspaceCleanupError(
+      `任务 ${taskId} 的工作树清理未完成：${describeCleanupState(state)}`,
+      state,
+    )
+  }
+  return state
+}
+
 /** Delete the whole session workspace after refusing symlink/overlap roots. */
 export async function removeSessionWorkspace(sessionId: string, workspaceRoot?: string): Promise<void> {
   const paths = getWorkspacePaths(sessionId, workspaceRoot)

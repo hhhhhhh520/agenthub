@@ -4,22 +4,14 @@ import { enforceFileOverlap } from '@/lib/orchestrator/scheduler'
 import { getGitSnapshotDetailed } from '@/lib/services/shadow-git'
 import { invalidateCliSession } from '@/lib/services/cli-session'
 import type { AgentConfig } from '@/lib/adapter/types'
-import { isStructuredMonitorOn } from '@/lib/services/structured-monitor'
-import { isPreflightVerifyOn } from '@/lib/services/preflight-verify'
 import { transitionPhase, MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
 import type { SendEvent } from '@/lib/services/review'
 
 import { normalizePath, auditBatchChanges } from './audit'
 import { appendTrace } from './trace'
-import {
-  checkSchemaGate,
-  evaluateStructuredMonitor,
-  recordMonitorSignals,
-  applyStructuredCorrection,
-  runLlmReview,
-  recordPreflightOutcome,
-} from './quality-gates'
+import { runCompletionQualityGates } from './quality-gates'
+import { enforceSystemVerification } from './verification-gate'
 
 /** §3.2 条件写失败后的状态同步：重读 DB 真值回填内存（best-effort，不击穿批次循环） */
 async function syncTaskStatusFromDb(task: { id: string; status: string }): Promise<void> {
@@ -532,54 +524,18 @@ export async function handleExecution(
       const fileNote = attributed.length > 0 ? `,修改了 ${attributed.join(', ')}` : ''
       sendEvent({ agentId: 'orchestrator', type: 'text', content: `任务 ${taskId} 完成${fileNote}` })
 
-      // contract v1 §1.2 a (动作 5,降级版): outputSchema 软校验
-      // 不影响任务状态,只在缺字段/缺 JSON 块时发警告
-      const schemaCheck = await checkSchemaGate({
-        result,
-        outputSchema: taskForTrace?.outputSchema,
-        sessionId,
-        sendEvent,
-      })
-
-      // §3.4: 结构化监控信号判定（S1 git-truth 完成性 + S2 outputSchema）——纯函数。
-      // 信号命中 → Task.trace 记 event:'monitor'（低频埋点，on/off 都记：
-      // on 臂给纠偏触发样本、未设臂给反事实样本，对比数据由此聚合，三梯队第 1 项）。
-      // 基底用 successTrace（B2 落库现值）——内存 taskForTrace.trace 在 completed 写后
-      // 未同步过 success 事件，用内存值做基串会把 DB trace 覆盖成缺 success 的版本（审查抓出）。
-      // S1 用批次声明并集：逐任务拿 batch diff 比较会把“同批别的任务改了该文件”
-      // 误判成本任务 ghost（A 声明 package.json、B 只声明 foo.ts 的已知误报）。
-      // 本任务 declaredFiles 为空时 S1 不参与（纯讨论/文档任务没有文件产出声明）。
-      const structured = evaluateStructuredMonitor({
-        taskDeclaredFiles: declaredFiles,
-        changedFiles: batchChangedFiles,
-        batchDeclared,
-        schemaCheck,
-      })
-      await recordMonitorSignals({
-        taskId,
-        successTrace,
-        signals: structured.signals,
-        taskForTrace,
-      })
-
-      // §3.4: 纠偏统一助手——结构化触发与 LLM 触发共用同一纠偏路径
-      // （消息可见 + correctionTrace + invalidateCliSession 统一入口 + hasProgress）
+      // Legacy correction callback: structured and LLM triggers share it.
+      // U14 has its own callback that also removes the task worktree.
       const applyCorrection = async (correctionNote: string): Promise<void> => {
         const correctionMsg = `Orchestrator 纠偏：任务 "${task?.description}" ${correctionNote}`
         await prisma.message.create({ data: { role: 'orchestrator', rawContent: correctionMsg, sessionId } })
         sendEvent({ agentId: 'orchestrator', type: 'text', content: correctionMsg })
 
         const retryCount = task?.correctionCount ?? 0
-        // P2: max 2 → MAX_CORRECTION_RETRIES(3)，与 review.ts 委派路径合一（§5.4）
         if (retryCount < MAX_CORRECTION_RETRIES) {
           const correctionTrace = appendTrace(task?.trace || '[]', {
             ts: new Date().toISOString(), event: 'correction', message: correctionNote, attempt: retryCount + 1,
           })
-          // contract v1 §1.3 P0 (动作 7): 纠偏退回 pending 时清 cliSessionId
-          // task.result 即将被推翻重写,agent 历史里"我做对了"的认知是脏数据,起新 session 重来
-          // (两表事务语义由统一入口 invalidateCliSession 承载,roadmap §2.4)
-          // §3.2 B6: expectedFrom='completed' 前置——僵尸流的晚到纠偏写不得覆盖
-          // 新流已推进的状态（新流已把任务 redo 后推进时，条件写不匹配 → 弃权）
           const agentId = taskForTrace?.assignedAgentId
           const inv = await invalidateCliSession({
             taskId,
@@ -592,11 +548,14 @@ export async function handleExecution(
             console.warn(`[execution] 任务 ${taskId} 纠偏退回被条件写拦下（状态已被其他写者转移），弃权`)
             if (task) await syncTaskStatusFromDb(task)
           } else {
-            // 纠偏把任务退回 pending 后，原先的完成结果不再是权威交付物；
-            // 从 allResults 移除，避免重试失败/取消时摘要仍发布旧结果。
             allResults.delete(taskId)
             if (agentId) memberSessionMap.set(agentId, null)
-            if (task) { task.status = 'pending'; task.correctionCount = retryCount + 1; task.trace = correctionTrace; task.cliSessionId = null }
+            if (task) {
+              task.status = 'pending'
+              task.correctionCount = retryCount + 1
+              task.trace = correctionTrace
+              task.cliSessionId = null
+            }
             sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'pending', retryCount: retryCount + 1 }) })
             hasProgress = true
           }
@@ -612,35 +571,26 @@ export async function handleExecution(
         break
       }
 
-      // §3.4: 结构化监控已转正为生产默认（2026-09-27，未设=on）——结构化 correction 直接触发纠偏
-      // （LLM 降级第二道）；结构化 pass 或显式 'off'（逃生门）→ LLM 审查照跑
-      if (isStructuredMonitorOn() && structured.verdict === 'correction') {
-        // 遏制与 LLM 臂对称：纠偏途中 prisma 异常不穿透 handleExecution（否则 SSE 断流、
-        // 剩余任务处理全部放弃、任务滞留 in_progress 等 stuck reset）——由 applyStructuredCorrection 承载
-        await applyStructuredCorrection({ taskId, signals: structured.signals, applyCorrection })
-      } else {
-        await runLlmReview({
+      // TODO-NEXT Phase 2.7.5: one shared gate sequence for legacy and U14.
+      // Order: schema → structured monitor → correction / LLM review → preflight.
+      if (taskForTrace) {
+        await runCompletionQualityGates({
           taskId,
           taskDescription: task?.description || '',
           result,
+          outputSchema: taskForTrace.outputSchema,
           declaredFiles,
           attributed,
           batchUndeclared,
+          changedFiles: batchChangedFiles,
+          batchDeclared,
           projectRoot,
           sessionId,
           orchSessionId,
+          sendEvent,
           applyCorrection,
+          taskForTrace,
         })
-      }
-
-      // §3.4 S3: preflight 命令红绿灯（1A/2A/3A 拍板，2026-09-22）——约定探测 package.json
-      // scripts.{test,build,lint}，`npm run <key>` 执行：命令头与参数均由白名单常量构造，
-      // script 内容不进参数（npm 自身 shell 执行，信任边界=项目作者）；Windows npm 为 .cmd shim
-      // 必须 shell 执行，注入面由 来源钉死(1A)+键白名单+assertVerifyKey 三层收口。
-      // exit≠0 仅记 event:'preflight' 采数据（3A：不纠偏）。门控 EXPERIMENT_PREFLIGHT_VERIFY=on
-      // （生产默认未设，roadmap §6）。被纠偏置 pending 的任务跳过——重做后会有新 completion 再采。
-      if (isPreflightVerifyOn() && taskForTrace?.status === 'completed') {
-        await recordPreflightOutcome({ taskId, projectRoot, taskForTrace })
       }
     }
 
@@ -659,6 +609,11 @@ export async function handleExecution(
   if (iteration >= MAX_ITERATIONS) {
     sendEvent({ agentId: 'orchestrator', type: 'error', content: '执行循环超过安全上限，已终止' })
   }
+
+  // TODO-NEXT Phase 2.7.2: U14 and legacy share this completion gate. A missing
+  // or invalid VERIFY_RESULT marker keeps the session out of `done`.
+  const verification = await enforceSystemVerification({ sessionId, tasks, sendEvent })
+  if (!verification.ok) return
 
   const allDone = tasks.every(t => t.status === 'completed' || t.status === 'blocked')
   if (allDone) {

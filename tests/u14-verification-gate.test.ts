@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const rows = new Map<string, Record<string, unknown>>()
 const transitionCalls: string[] = []
 const events: Array<{ type?: string; content?: string }> = []
+let batchResult = 'VERIFY_RESULT: FAIL'
 
 function task(id: string, description: string, declaredFiles: string) {
   return {
@@ -62,12 +63,13 @@ vi.mock('@/lib/u14/workspace', () => ({
   readMeta: () => ({ operation: null, activeBatch: null, acceptedSha: 'base', acceptedOrder: [] }),
   writeMeta: () => {},
   removeTaskWorktree: async () => {},
+  removeTaskWorktreeStrict: async () => ({}),
   git: () => '',
 }))
 
 vi.mock('@/lib/orchestrator', () => ({
   executeTaskBatch: async (tasks: Array<{ id: string }>) => ({
-    results: new Map(tasks.map(t => [t.id, { result: t.id === 'verify-1' ? '结论：不通过' : 'done' }])),
+    results: new Map(tasks.map(t => [t.id, { result: t.id === 'verify-1' ? batchResult : 'done' }])),
     preloadedIds: [],
     failedTaskIds: [],
     failedTaskReasons: {},
@@ -88,9 +90,10 @@ vi.mock('@/lib/execution/audit', () => ({
   normalizePath: (x: string) => x,
 }))
 vi.mock('@/lib/execution/quality-gates', () => ({
-  checkSchemaGate: async () => ({ valid: true }),
-  evaluateStructuredMonitor: () => ({ verdict: 'pass', signals: [] }),
-  recordMonitorSignals: async () => {},
+  runCompletionQualityGates: async () => ({
+    schemaCheck: { valid: true },
+    structured: { verdict: 'pass', signals: [] },
+  }),
 }))
 
 import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
@@ -101,6 +104,7 @@ beforeEach(() => {
   rows.set('verify-1', task('verify-1', '[系统验证任务] 验证产出物是否真实可用', '[]'))
   transitionCalls.length = 0
   events.length = 0
+  batchResult = 'VERIFY_RESULT: FAIL'
 })
 
 describe('U14 system verification completion gate', () => {
@@ -112,5 +116,32 @@ describe('U14 system verification completion gate', () => {
     expect(events.some(e => e.type === 'error' && String(e.content).includes('系统验证未通过'))).toBe(true)
     expect(events.some(e => e.type === 'awaiting_user_input' && e.content === 'system_verification_failed')).toBe(true)
     expect(events.some(e => e.content === '所有任务已完成，请在任务卡中审查并接受改动')).toBe(false)
+
+    const trace = JSON.parse(String(rows.get('verify-1')?.trace || '[]'))
+    const verification = trace.find((entry: { event?: string }) => entry.event === 'verification')
+    expect(verification).toMatchObject({
+      verification: {
+        status: 'fail',
+        marker: 'VERIFY_RESULT: FAIL',
+      },
+    })
+  })
+
+  it('enters done when the verification result ends with PASS', async () => {
+    batchResult = '检查完成\nVERIFY_RESULT: PASS'
+    await handleExecutionU14('', 's1', [], event => events.push(event))
+
+    expect(rows.get('verify-1')?.status).toBe('completed')
+    expect(transitionCalls).toContain('done')
+    expect(events.some(e => e.type === 'awaiting_user_input')).toBe(false)
+
+    const trace = JSON.parse(String(rows.get('verify-1')?.trace || '[]'))
+    const verification = trace.find((entry: { event?: string }) => entry.event === 'verification')
+    expect(verification).toMatchObject({
+      verification: {
+        status: 'pass',
+        marker: 'VERIFY_RESULT: PASS',
+      },
+    })
   })
 })

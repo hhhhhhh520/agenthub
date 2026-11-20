@@ -7,7 +7,7 @@ import { acquireSessionLock } from '@/lib/session-lock'
 import { stateFromSession, applyTransition, transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { isU14Enabled } from '@/lib/u14/config'
-import { readMeta, removeTaskWorktree } from '@/lib/u14/workspace'
+import { readMeta, removeTaskWorktreeStrict } from '@/lib/u14/workspace'
 import { samePath } from '@/lib/u14/paths'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 
@@ -103,13 +103,19 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   // U14: a failed task may still own its old worktree. Reusing the same task id
   // would make createTaskWorktree fail with "already exists"; clean it before
   // resetting the task and starting the new attempt.
+  //
+  // TODO-NEXT Phase 2.7.4: cleanup succeeds only when the worktree directory,
+  // the Git worktree registration and task/<id> are all absent. On failure we
+  // return 409 without touching task.status or workspacePath.
   if (isU14Enabled()) {
     try {
-      await removeTaskWorktree({ sessionId, taskId, workspaceRoot: getWorkspaceRoot() })
+      await removeTaskWorktreeStrict({ sessionId, taskId, workspaceRoot: getWorkspaceRoot() })
     } catch (err) {
+      const state = (err as { state?: unknown }).state
       return NextResponse.json({
         error: 'WORKSPACE_CLEANUP_FAILED',
-        message: `旧工作树清理失败，请稍后重试：${err instanceof Error ? err.message : String(err)}`,
+        message: `旧工作树清理失败，任务状态和 workspacePath 已保留：${err instanceof Error ? err.message : String(err)}`,
+        ...(state ? { details: state } : {}),
       }, { status: 409 })
     }
   }

@@ -1,6 +1,6 @@
 # 功能真相对齐（Phase 0.2）
 
-> 日期：2026-11-19 | 基线：`6e16840` + 本轮文档 | 方法：代码阅读、测试文件、真实 CLI golden path、独立复核。
+> 日期：2026-11-19 | 基线：U14 收尾批次代码 + 本轮文档 | 方法：代码阅读、测试文件、真实 CLI golden path、独立复核。
 >
 > 目的：README 不再包含“代码里没有、demo 里也没发生”的功能。以后新增功能声明，先在这里补证据。
 
@@ -60,8 +60,8 @@
 - Accept 经过基线 hash 冲突检查、备份、`meta.operation` 日志后写回 `projectDir`；Reject/Rollback 支持下游失效与级联。
 - 2026-11-19 真实 CLI 机制链路（1 次）：执行完成时项目目录只有 baseline；Accept index 只写 index、Reject styles 不改项目、Accept app 写 app、Rollback app/index 回到 baseline；UI review 标签一致。但系统验证任务明确“未通过”（index 未引用 CSS/JS、选择器不匹配）；功能 golden path 未通过。报告见 [reports/2026-11-19-u14-golden-path](reports/2026-11-19-u14-golden-path/README.md)。
 - 后续 `4c5a14f` / `e57006f` / `6e16840` 已修：无文件任务 `not_applicable` 且不阻塞下游；传递依赖 Accept 检查；系统验证失败阻止 done；验证任务按 `verify-` ID 识别；目录缺失但分支残留的 worktree 可清理。
-- **当前代码现状**：验证门仍从自然语言最终结论判定；U14/legacy 尚未共用 `VERIFY_RESULT` 行尾标记，redo 清理也尚未按“目录 + Git 注册项 + 分支全部不存在”统一验收。收尾批次契约见 [TODO-NEXT Phase 2.7](TODO-NEXT.md)，**不要把契约当已实现**。
-- 质量门 parity 仍未完成：U14 只有 schema + structured monitor 埋点，缺 structured correction、LLM review、preflight、纠偏重试；默认 off，验收完成前不要打开。
+- **当前代码现状（2026-11-19 收尾批次）**：验证门已改为共享的行尾 `VERIFY_RESULT: PASS|FAIL` 标记（`src/lib/execution/verification.ts`）；U14 与 legacy 共用 `enforceSystemVerification` 完成门禁；`verification` trace 记录状态、原始标记、摘要。redo 清理改为目录 + Git worktree 注册项 + `task/<id>` 分支三段确认，失败 `409 WORKSPACE_CLEANUP_FAILED` 并保留任务状态/`workspacePath`。
+- 质量门 parity 已补：U14 与 legacy 共用 `runCompletionQualityGates`（schema → structured monitor → correction / LLM review → preflight）；U14 纠偏会重置任务、invalidate CLI、删除旧 worktree，并从 accepted + 依赖闭包重建，最多 3 次；U14 已补 `start` trace。确定性 parity harness 通过；三次真实 CLI 验收尚未跑，故 U14 仍默认 `off`，不能宣称已交付。
 - 设计/实现入口：[u14-isolated-workspace.md](design/u14-isolated-workspace.md) + `src/lib/u14/`。
 
 **结论**：README 不再说“Accept/Reject 完全没有”；准确说法是“任务级 Accept/Reject 已实现但默认关闭；artifact diff 仍未接线”。

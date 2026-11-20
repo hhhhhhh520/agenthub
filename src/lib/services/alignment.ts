@@ -9,6 +9,7 @@ import type { SendEvent } from './review'
 import type { AgentConfig } from '@/lib/adapter/types'
 import { stateFromSession, transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
+import { VERIFY_RESULT_FAIL, VERIFY_RESULT_PASS } from '@/lib/execution/verification'
 
 function sendStopped(sendEvent: SendEvent) {
   sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止' })
@@ -29,7 +30,7 @@ export function buildVerifyDescription(codeTasks: Array<{ description: string; d
   const lines = codeTasks.map(t =>
     `- ${t.description}${t.declaredFiles.length > 0 ? `（产出文件：${t.declaredFiles.join('、')}）` : ''}`
   )
-  return `[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正确、能否运行），不要修改任何文件，只检查并报告：\n${lines.join('\n')}\n逐项给出结论；全部通过回复"验证通过"，有问题的项列明具体问题。`
+  return `[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正确、能否运行），不要修改任何文件，只检查并报告：\n${lines.join('\n')}\n逐项说明检查结果。最后一行必须只输出 ${VERIFY_RESULT_PASS} 或 ${VERIFY_RESULT_FAIL} 之一，不要加标点、代码块或其它文字；全部通过用 PASS，有任何问题用 FAIL。`
 }
 
 /**

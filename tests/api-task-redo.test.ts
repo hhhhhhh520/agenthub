@@ -43,7 +43,7 @@ vi.mock('@/lib/session-lock', () => ({
 
 vi.mock('@/lib/u14/workspace', () => ({
   readMeta: vi.fn(() => { throw new Error('no workspace') }),
-  removeTaskWorktree: mockRemoveTaskWorktree,
+  removeTaskWorktreeStrict: mockRemoveTaskWorktree,
 }))
 
 import { POST } from '@/app/api/sessions/[id]/tasks/[taskId]/redo/route'
@@ -134,6 +134,29 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
       workspaceRoot: expect.any(String),
     })
     expect(mockHandleExecution).toHaveBeenCalled()
+  })
+
+  it('returns 409 WORKSPACE_CLEANUP_FAILED and preserves task state when cleanup leaves residue', async () => {
+    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+    mockTaskFindUnique.mockResolvedValueOnce({
+      id: 't1', sessionId: 's1', status: 'failed', description: '验证产出物',
+      assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+      workspacePath: '/stale/worktree',
+    })
+    mockRemoveTaskWorktree.mockRejectedValueOnce(Object.assign(new Error('task 分支仍存在'), {
+      code: 'WORKSPACE_CLEANUP_FAILED',
+      state: { directoryExists: false, registrationExists: false, branchExists: true },
+    }))
+
+    const res = await POST(makeReq(), params)
+
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body.error).toBe('WORKSPACE_CLEANUP_FAILED')
+    expect(body.details).toEqual({ directoryExists: false, registrationExists: false, branchExists: true })
+    expect(mockTaskUpdate).not.toHaveBeenCalled()
+    expect(mockTaskUpdateMany).not.toHaveBeenCalled()
+    expect(mockHandleExecution).not.toHaveBeenCalled()
   })
 
   it('[❌-2] resets failed task to pending and clears cliSessionId before calling handleExecution', async () => {

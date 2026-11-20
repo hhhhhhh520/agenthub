@@ -6,10 +6,15 @@ import { validateAgainstSchema, type SchemaValidationResult } from '@/lib/servic
 import {
   structuredMonitorVerdict,
   describeSignal,
+  isStructuredMonitorOn,
   type MonitorSignal,
   type StructuredMonitorVerdict,
 } from '@/lib/services/structured-monitor'
-import { detectVerifyCommands, runVerifyCommands } from '@/lib/services/preflight-verify'
+import {
+  detectVerifyCommands,
+  isPreflightVerifyOn,
+  runVerifyCommands,
+} from '@/lib/services/preflight-verify'
 import type { SendEvent } from '@/lib/services/review'
 
 import { appendTrace } from './trace'
@@ -207,4 +212,101 @@ export async function recordPreflightOutcome(input: PreflightInput): Promise<voi
   } catch (err) {
     console.warn(`[execution] 任务 ${input.taskId} preflight 采集失败（不穿透）: ${err instanceof Error ? err.message : String(err)}`)
   }
+}
+
+// ── 5. Completion gate sequence shared by U14 and legacy ─────────────────────
+
+export interface CompletionQualityGateInput {
+  taskId: string
+  taskDescription: string
+  result: string
+  outputSchema?: string | null
+  /** This task's declaredFiles. */
+  declaredFiles: string[]
+  /** Declared files that actually changed (legacy batch attribution). */
+  attributed: string[]
+  /** Batch-level undeclared files (legacy). U14 passes its own diff leftovers. */
+  batchUndeclared: string[]
+  /** Changed files used by S1 (legacy: batch diff; U14: task diff). */
+  changedFiles: string[]
+  /** Batch declared union used by S1 (legacy: batch union; U14: own declared). */
+  batchDeclared: string[]
+  /** Legacy: projectDir. U14: task worktree. */
+  projectRoot: string
+  sessionId: string
+  orchSessionId?: string
+  sendEvent: SendEvent
+  applyCorrection: ApplyCorrection
+  /** In-memory task row; trace/status are kept in sync by the gate helpers. */
+  taskForTrace: GateTask
+}
+
+export interface CompletionQualityGateResult {
+  schemaCheck: SchemaValidationResult
+  structured: StructuredMonitorVerdict
+}
+
+/**
+ * The exact gate order required by TODO-NEXT Phase 2.7.5:
+ *   schema → structured monitor → structured correction / LLM review → preflight
+ *
+ * Both pipelines call this one function. They only differ in inputs
+ * (projectRoot, changed-file scope) and in what `applyCorrection` does.
+ */
+export async function runCompletionQualityGates(
+  input: CompletionQualityGateInput,
+): Promise<CompletionQualityGateResult> {
+  const schemaCheck = await checkSchemaGate({
+    result: input.result,
+    outputSchema: input.outputSchema,
+    sessionId: input.sessionId,
+    sendEvent: input.sendEvent,
+  })
+
+  const structured = evaluateStructuredMonitor({
+    taskDeclaredFiles: input.declaredFiles,
+    changedFiles: input.changedFiles,
+    batchDeclared: input.batchDeclared,
+    schemaCheck,
+  })
+
+  await recordMonitorSignals({
+    taskId: input.taskId,
+    successTrace: input.taskForTrace.trace || '[]',
+    signals: structured.signals,
+    taskForTrace: input.taskForTrace,
+  })
+
+  if (isStructuredMonitorOn() && structured.verdict === 'correction') {
+    await applyStructuredCorrection({
+      taskId: input.taskId,
+      signals: structured.signals,
+      applyCorrection: input.applyCorrection,
+    })
+  } else {
+    await runLlmReview({
+      taskId: input.taskId,
+      taskDescription: input.taskDescription,
+      result: input.result,
+      declaredFiles: input.declaredFiles,
+      attributed: input.attributed,
+      batchUndeclared: input.batchUndeclared,
+      projectRoot: input.projectRoot,
+      sessionId: input.sessionId,
+      orchSessionId: input.orchSessionId,
+      applyCorrection: input.applyCorrection,
+    })
+  }
+
+  // A correction resets the task to pending; preflight only samples the final
+  // completed attempt, exactly like legacy.
+  if (isPreflightVerifyOn() && input.taskForTrace.status === 'completed') {
+    await recordPreflightOutcome({
+      taskId: input.taskId,
+      projectRoot: input.projectRoot,
+      taskForTrace: input.taskForTrace,
+    })
+  }
+
+  return { schemaCheck, structured }
 }

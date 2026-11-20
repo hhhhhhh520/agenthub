@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 核心已实现；真实 CLI 机制链路 1/3 已跑；无文件依赖/验证身份/redo 清理已修；收尾批次契约已冻结、未实现，质量门 parity 未完成** | 代码基线：`feature/u14-isolated-workspace` / `6e16840`（未推送） | 基线：**175 files / 1765 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；真实 CLI 机制链路 1/3 已跑；收尾批次代码已实现、确定性 parity harness 已通过；三次真实 CLI 验收待跑** | 代码基线：`feature/u14-isolated-workspace`（未推送） | 基线：**178 files / 1782 passed / 3 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -169,58 +169,60 @@
 - 行为：flag on 时任务在私有 git worktree 执行，`projectDir` 只在 Accept 写入；任务级 Diff / Accept / Reject / Rollback，操作日志绑定 `projectDir`，启动恢复负责 prepared/applied 收尾。
 - 已完成的硬化：暂存/删除/重命名/大小写 Diff、二进制字节保真、依赖拓扑、级联回滚状态、operation 崩溃恢复、项目绑定、目录 PUT 锁、缩短目录识别、未完成 operation 阻止续跑/redo/删除。DELETE 在停止前与等锁后各检查一次未完成 operation，且该保护不依赖 U14 开关；删除期间持有会话锁并让 accept/reject/rollback 直接返回 `SESSION_DELETING`，排队请求拿锁后再复查一次，在附件清理前完成最后一次保护检查；启动恢复不依赖 U14 开关，关闭后仍能收尾已有日志；`removeSessionWorkspace` 自身拒绝删除带日志的工作区，关闭开关后仍会清理无日志旧工作区；启动扫描隔离单条 `lstat` 失败，且不可读 `meta.json` 的工作区一律保留、等待下次启动重试。
 - 真实 CLI 机制链路（2026-11-19）：3 个代码任务 + 系统验证任务真实完成；Accept 前项目仅 baseline；Accept index 写回、Reject styles 不变、Accept app 写回；Rollback app/index 全部恢复 baseline；UI 标签与 review 一致。**但系统验证任务结论为“未通过”**（index 未引用 CSS/JS、选择器不匹配），U14 仍把任务标 completed；功能 golden path 未通过。报告：[`reports/2026-11-19-u14-golden-path/README.md`](reports/2026-11-19-u14-golden-path/README.md)。
-- 当前验证：**175 files / 1765 passed / 3 skipped**；build ✓；UI 3100 已截图；docs:check 133 md / 189 links 0 broken。
-- 后续修复：`4c5a14f` 无文件任务改 `not_applicable` 并跳过 ancestor/empty dependency commit；系统验证失败把验证任务标 failed、阻止 done。`e57006f` Accept 检查传递文件依赖；验证门读取最终结论；redo 清理旧 worktree 并开放失败系统任务重做。`6e16840` 改用稳定 `verify-` ID 识别验证任务、接受合法「验证通过」结论、清理只有分支残留的旧工作树。新增真实 worktree、pipeline 级、依赖图和 UI 回归。
-- 未完成：剩余 2 次**功能** golden path；质量门 parity（U14 仍缺 structured correction / LLM review / preflight / 纠偏重试，已由真实 trace 证实）；系统验证失败后的自动纠偏/重做；并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送。
-- 已知结构风险：U14 是实验路径，默认 off；机制链路已跑一次真实 CLI，但系统验证未通过、质量门 parity 未过，仍不要把它当作已交付能力。
+- 当前验证：**178 files / 1782 passed / 3 skipped**；build ✓；docs:check 见下；UI 3100 上一轮已截图。
+- 后续修复：`4c5a14f` 无文件任务改 `not_applicable` 并跳过 ancestor/empty dependency commit；系统验证失败把验证任务标 failed、阻止 done。`e57006f` Accept 检查传递文件依赖；验证门读取最终结论；redo 清理旧 worktree 并开放失败系统任务重做。`6e16840` 改用稳定 `verify-` ID 识别验证任务、接受合法「验证通过」结论、清理只有分支残留的旧工作树。收尾批次已实现 `VERIFY_RESULT` 行尾标记、U14/legacy 共用完成门禁、redo 目录+注册项+分支三段清理、质量门 parity（structured correction / LLM review / preflight / 纠偏重试 / `start` trace）。
+- 未完成：三次**功能**真实 CLI 验收；并行上限 semaphore、文件锁重试、敏感证据权限、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送。
+- 已知结构风险：U14 是实验路径，默认 off；确定性 harness 已过，但三次真实 CLI 未跑，仍不要把它当作已交付能力。
 
-## Phase 2.7 — U14 收尾批次（2026-11-19 契约冻结，未实现）
+## Phase 2.7 — U14 收尾批次（2026-11-19 实现完成，真实 CLI 待验收）
 
-> 状态：**契约已确认，代码尚未实现**。当前代码基线 `6e16840` 仍靠自然语言结论判定验证、没有共享 `VERIFY_RESULT` 标记、质量门 parity 未补。**不要把本节当现状，也不要再按单条复现零散收尾。**
+> 状态：**代码已实现，确定性 parity harness 已通过；三次真实 CLI 验收尚未跑**。U14 仍默认 `AGENTHUB_U14_ISOLATION=off`。实现映射见本节；真实 CLI 结果未产出前不要宣称交付完成。
+>
+> 基线：`178 files / 1782 passed / 3 skipped`；`npm run build` ✓；确定性 harness 见 `tests/quality-gate-parity.test.ts`、`tests/u14-correction-retry.test.ts`、`tests/legacy-verification-gate.test.ts`、`tests/u14-workspace.test.ts`。
 
 ### 2.7.1 验证结果字段
 
-- 验证任务结果的**最后一个非空行**必须是 `VERIFY_RESULT: PASS` 或 `VERIFY_RESULT: FAIL`。
-- 同值重复取最后一个；冲突、缺失、格式错误一律 `FAIL`。
-- 正文描述、单项结论不参与判定。
-- 提示模板与 U14 / legacy 两条门禁共用同一常量和解析函数。
-- 写入 `verification` trace：判定状态、原始标记、摘要。
-- 历史已结束会话按原记录展示，不重算。
+- [x] 验证任务结果的**最后一个非空行**必须是 `VERIFY_RESULT: PASS` 或 `VERIFY_RESULT: FAIL`。
+- [x] 同值重复取最后一个；冲突、缺失、格式错误一律 `FAIL`。
+- [x] 正文描述、单项结论不参与判定。
+- [x] 提示模板与 U14 / legacy 两条门禁共用同一常量和解析函数（`src/lib/execution/verification.ts`、`src/lib/services/alignment.ts`）。
+- [x] 写入 `verification` trace：判定状态、原始标记、摘要（`src/lib/execution/verification-gate.ts`）。
+- [x] 历史已结束会话按原记录展示，不重算。
 
 ### 2.7.2 完成门禁
 
-- U14 与 legacy 共用同一完成门禁；接受 flag off 的行为变化。
-- 新验证或恢复执行时，缺少合法 `PASS` 标记就阻止进入 `done`。
+- [x] U14 与 legacy 共用同一完成门禁；接受 flag off 的行为变化。
+- [x] 新验证或恢复执行时，缺少合法 `PASS` 标记就阻止进入 `done`。
 
 ### 2.7.3 Preflight
 
-- U14 在**任务 worktree** 内执行 preflight，继续由 `EXPERIMENT_PREFLIGHT_VERIFY=on` 控制。
-- 触发纠偏的尝试先重做；只有通过质量门的那次产出进入 preflight。
-- legacy 继续使用自己的项目目录。
+- [x] U14 在**任务 worktree** 内执行 preflight，继续由 `EXPERIMENT_PREFLIGHT_VERIFY=on` 控制。
+- [x] 触发纠偏的尝试先重做；只有通过质量门的那次产出进入 preflight。
+- [x] legacy 继续使用自己的项目目录。
 
 ### 2.7.4 Redo 清理
 
-- 清理成功 = 工作树目录不存在 + Git worktree 注册项不存在 + `task/<id>` 分支不存在。
-- 任一项未确认或清理失败：返回 `409 WORKSPACE_CLEANUP_FAILED`，保留任务状态和 `workspacePath`，不重置、不启动执行。
-- 清理成功后才置 pending、清 `workspacePath`、启动执行。
+- [x] 清理成功 = 工作树目录不存在 + Git worktree 注册项不存在 + `task/<id>` 分支不存在。
+- [x] 任一项未确认或清理失败：返回 `409 WORKSPACE_CLEANUP_FAILED`，保留任务状态和 `workspacePath`，不重置、不启动执行。
+- [x] 清理成功后才置 pending、清 `workspacePath`、启动执行。
 
 ### 2.7.5 质量门 parity
 
-- U14 与 legacy 统一顺序：schema → structured monitor → structured correction / LLM review → preflight。
-- 纠偏：重置任务、invalidate CLI session、删除旧 worktree、从 accepted + 依赖闭包重建，最多 3 次。
-- 补齐 U14 `start` trace，保证 gate 事件序列可对齐。
-- 先通过确定性的 parity harness，再跑真实 CLI。
+- [x] U14 与 legacy 统一顺序：schema → structured monitor → structured correction / LLM review → preflight（`runCompletionQualityGates`）。
+- [x] 纠偏：重置任务、invalidate CLI session、删除旧 worktree、从 accepted + 依赖闭包重建，最多 3 次。
+- [x] 补齐 U14 `start` trace，保证 gate 事件序列可对齐。
+- [x] 确定性 parity harness 通过，覆盖验证标记、redo 清理、gate 顺序和 U14 纠偏事务。
 
 ### 2.7.6 三次真实 CLI 验收
 
-- 每次全新 DB + 全新项目，固定输入和运行配置。
-- 保留原生任务图，以及三份目录快照：执行前、执行后且 Accept 前、最终回滚后。
-- Accept 和 Reject 分别记录项目差异。
-- 每次都必须满足：3 个代码任务 + 验证任务完成、`VERIFY_RESULT: PASS`、Accept 前项目不变、Accept/Reject/Rollback 语义正确、UI/任务状态一致、质量门事件符合开关、analytics 规范化状态序列与 conformance 基线一致。
+- [ ] 每次全新 DB + 全新项目，固定输入和运行配置。
+- [ ] 保留原生任务图，以及三份目录快照：执行前、执行后且 Accept 前、最终回滚后。
+- [ ] Accept 和 Reject 分别记录项目差异。
+- [ ] 每次都必须满足：3 个代码任务 + 验证任务完成、`VERIFY_RESULT: PASS`、Accept 前项目不变、Accept/Reject/Rollback 语义正确、UI/任务状态一致、质量门事件符合开关、analytics 规范化状态序列与 conformance 基线一致。
 
 ### 2.7.7 交付门
 
-- 代码、定向/全量测试、build、docs:check 全过；parity harness 通过；三次真实 CLI 全部满足上述条件。
+- [ ] 代码、定向/全量测试、build、docs:check 全过；parity harness 通过；三次真实 CLI 全部满足上述条件。
 - **只有全部满足后才评估把 `AGENTHUB_U14_ISOLATION` 默认改为 `on`。** 在此之前保持 `off`。
 
 ## Phase 3 — LATER（触发式，不主动做）

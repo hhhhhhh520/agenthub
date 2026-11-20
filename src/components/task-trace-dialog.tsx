@@ -18,6 +18,12 @@ export interface TraceEntry {
   agent?: string
   attempt?: number
   duration_ms?: number
+  verification?: {
+    status: 'pass' | 'fail'
+    marker: string | null
+    summary: string
+    reason?: string
+  }
 }
 
 export const MAX_TRACE_ENTRIES = 120
@@ -49,6 +55,12 @@ export function formatTraceEntry(entry: TraceEntry): string {
     case 'blocked': return `${prefix}⏸ ${who}阻塞: ${message}`
     case 'monitor': return `${prefix}🔍 ${who}监控: ${message}`
     case 'preflight': return `${prefix}🚦 ${who}预检: ${message}`
+    case 'verification': {
+      const v = entry.verification
+      const label = v?.status === 'pass' ? '通过' : '失败'
+      const marker = v?.marker ? ` ${v.marker}` : ' 无标记'
+      return `${prefix}🧪 ${who}系统验证${label}${marker}${v?.summary ? `: ${v.summary}` : ''}`
+    }
     case 'audit_unavailable': return `${prefix}⚠ ${who}审计不可用: ${message}`
     default: return `${prefix}${who}${entry.event || 'event'}: ${message}`
   }

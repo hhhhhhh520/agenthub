@@ -14,6 +14,9 @@ import {
   writeOperation,
   clearOperation,
   removeTaskWorktree,
+  removeTaskWorktreeStrict,
+  inspectTaskWorktreeCleanup,
+  isTaskWorktreeCleanupComplete,
   removeSessionWorkspace,
   isAcceptPathSafe,
 } from '../src/lib/u14/workspace'
@@ -305,6 +308,49 @@ describe('U14 workspace core', () => {
 
     const recreated = await createTaskWorktree({ sessionId, taskId: 'a', dependencies: [], projectDir, workspaceRoot })
     expect(recreated.path).toBe(first.path)
+  })
+
+  it('strict cleanup verifies directory + Git registration + branch are all absent', async () => {
+    fs.writeFileSync(path.join(projectDir, 'base.txt'), 'base\n')
+    const sessionId = sid()
+    await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+    const w = await createTaskWorktree({ sessionId, taskId: 'a', dependencies: [], projectDir, workspaceRoot })
+    expect(fs.existsSync(w.path)).toBe(true)
+
+    const state = await removeTaskWorktreeStrict({ sessionId, taskId: 'a', workspaceRoot })
+
+    expect(state).toEqual({ directoryExists: false, registrationExists: false, branchExists: false })
+    expect(isTaskWorktreeCleanupComplete(state)).toBe(true)
+    expect(inspectTaskWorktreeCleanup({ sessionId, taskId: 'a', workspaceRoot })).toEqual(state)
+
+    // The task id can be reused by the next attempt.
+    const recreated = await createTaskWorktree({ sessionId, taskId: 'a', dependencies: [], projectDir, workspaceRoot })
+    expect(recreated.path).toBe(w.path)
+  })
+
+  it('strict cleanup clears an orphan directory whose Git registration is already gone', async () => {
+    fs.writeFileSync(path.join(projectDir, 'base.txt'), 'base\n')
+    const sessionId = sid()
+    const paths = await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+    const w = await createTaskWorktree({ sessionId, taskId: 'a', dependencies: [], projectDir, workspaceRoot })
+
+    // Remove registration and directory, then recreate only the directory:
+    // directory exists, registration/branch are the only remaining details.
+    git(['-C', paths.integration, 'worktree', 'remove', '--force', w.path])
+    fs.mkdirSync(w.path, { recursive: true })
+    fs.writeFileSync(path.join(w.path, 'orphan.txt'), 'orphan\n')
+
+    const state = await removeTaskWorktreeStrict({ sessionId, taskId: 'a', workspaceRoot })
+
+    expect(state).toEqual({ directoryExists: false, registrationExists: false, branchExists: false })
+    expect(fs.existsSync(w.path)).toBe(false)
+  })
+
+  it('cleanup completeness rejects any single residual', () => {
+    expect(isTaskWorktreeCleanupComplete({ directoryExists: false, registrationExists: false, branchExists: false })).toBe(true)
+    expect(isTaskWorktreeCleanupComplete({ directoryExists: true, registrationExists: false, branchExists: false })).toBe(false)
+    expect(isTaskWorktreeCleanupComplete({ directoryExists: false, registrationExists: true, branchExists: false })).toBe(false)
+    expect(isTaskWorktreeCleanupComplete({ directoryExists: false, registrationExists: false, branchExists: true })).toBe(false)
   })
 
   it('refuses to remove a workspace with an unfinished operation', async () => {

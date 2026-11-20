@@ -793,9 +793,9 @@ Accept 了 `package.json`/锁文件时不自动安装依赖；UI 提示在 `proj
 
 ---
 
-## 18. 收尾批次契约（2026-11-19 冻结，未实现）
+## 18. 收尾批次契约（2026-11-19 冻结；代码已实现，真实 CLI 待验收）
 
-> 本节是下一批次的交付契约，不是当前代码现状。当前 `6e16840` 仍是自然语言验证 + 局部清理；实现清单见 [TODO-NEXT Phase 2.7](../TODO-NEXT.md#phase-27--u14-收尾批次2026-11-19-契约冻结未实现)。
+> 本节最初是交付契约；截至 2026-11-19 代码与确定性 harness 已完成，三次真实 CLI 尚未跑。实现映射：`verification.ts` / `verification-gate.ts` / `quality-gates.ts` / `u14-pipeline.ts` / `workspace.ts`。U14 仍默认 off，真实验收完成前不要宣告交付。
 
 ### 18.1 验证结果
 
@@ -819,9 +819,9 @@ Accept 了 `package.json`/锁文件时不自动安装依赖；UI 提示在 `proj
 
 ### 18.5 质量门 parity / 三次验收
 
-- 顺序 schema → monitor → correction / LLM review → preflight；纠偏重置任务、invalidate CLI、删旧 worktree、从 accepted + 依赖闭包重建，最多 3 次。
-- 补 `start` trace；先过确定性 parity harness。
-- 三次真实 CLI：每次全新 DB + 项目；三份目录快照（执行前、执行后 Accept 前、最终回滚后）；Accept/Reject 差异分别记录；全部满足后才评估默认翻 on。
+- 顺序 schema → monitor → correction / LLM review → preflight；纠偏重置任务、invalidate CLI、删旧 worktree、从 accepted + 依赖闭包重建，最多 3 次。两者共用 `runCompletionQualityGates`，U14 补 `start` trace。
+- 确定性 parity harness 已通过（验证标记矩阵、redo 三段清理、gate 顺序、U14 纠偏事务）。
+- 三次真实 CLI 待跑：每次全新 DB + 项目；三份目录快照（执行前、执行后 Accept 前、最终回滚后）；Accept/Reject 差异分别记录；全部满足后才评估默认翻 on。
 
 ## 19. 一句话总结
 
