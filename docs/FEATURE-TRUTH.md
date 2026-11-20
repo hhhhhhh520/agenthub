@@ -61,7 +61,8 @@
 - 2026-11-19 真实 CLI 机制链路（1 次）：执行完成时项目目录只有 baseline；Accept index 只写 index、Reject styles 不改项目、Accept app 写 app、Rollback app/index 回到 baseline；UI review 标签一致。但系统验证任务明确“未通过”（index 未引用 CSS/JS、选择器不匹配）；功能 golden path 未通过。报告见 [reports/2026-11-19-u14-golden-path](reports/2026-11-19-u14-golden-path/README.md)。
 - 后续 `4c5a14f` / `e57006f` / `6e16840` 已修：无文件任务 `not_applicable` 且不阻塞下游；传递依赖 Accept 检查；系统验证失败阻止 done；验证任务按 `verify-` ID 识别；目录缺失但分支残留的 worktree 可清理。
 - **当前代码现状（2026-11-19 收尾批次）**：验证门已改为共享的行尾 `VERIFY_RESULT: PASS|FAIL` 标记（`src/lib/execution/verification.ts`）；U14 与 legacy 共用 `enforceSystemVerification` 完成门禁；`verification` trace 记录状态、原始标记、摘要。redo 清理改为目录 + Git worktree 注册项 + `task/<id>` 分支三段确认，失败 `409 WORKSPACE_CLEANUP_FAILED` 并保留任务状态/`workspacePath`。
-- 质量门 parity 已补：U14 与 legacy 共用 `runCompletionQualityGates`（schema → structured monitor → correction / LLM review → preflight）；U14 纠偏会重置任务、invalidate CLI、删除旧 worktree，并从 accepted + 依赖闭包重建，最多 3 次；U14 已补 `start` trace。确定性 parity harness 通过；三次真实 CLI 验收尚未跑，故 U14 仍默认 `off`，不能宣称已交付。
+- 质量门 parity 已补：U14 与 legacy 共用 `runCompletionQualityGates`（schema → structured monitor → correction / LLM review → preflight）；U14 纠偏会重置任务、invalidate CLI、删除旧 worktree，并从 accepted + 依赖闭包重建，最多 3 次；U14 已补 `start` trace；系统验证任务只读，跳过 correction / LLM review。确定性 parity harness 通过。
+- 2026-11-20 三次真实 CLI 尝试 **0/3 PASS**：隔离、Accept/Reject/Rollback、`VERIFY_RESULT: FAIL` 阻止 `done` 均已真实证明；三次验证失败均因跨 Agent 文件 id/class 漂移（`todo-*` vs `task-*`、`new-item` vs `task-input` 等）。输入未固定，不能算合格验收；U14 仍默认 `off`，不能宣称已交付。证据见 [收尾批次报告](reports/2026-11-19-u14-closeout/README.md)。
 - 设计/实现入口：[u14-isolated-workspace.md](design/u14-isolated-workspace.md) + `src/lib/u14/`。
 
 **结论**：README 不再说“Accept/Reject 完全没有”；准确说法是“任务级 Accept/Reject 已实现但默认关闭；artifact diff 仍未接线”。

@@ -350,14 +350,15 @@
 | U14 验证身份 + 结论 + 分支清理（`6e16840`） | 验证门改用稳定 `verify-` ID，描述被 redo 改成普通文本仍能拦截失败；最终结论接受「验证通过」并保持最终失败优先；`removeTaskWorktree` 在目录已删但分支残留时先 prune 再删分支，redo 可重建；TaskCard/task-board 用 ID 识别改名后的系统任务。新增对应回归。全量 175 files / 1765 passed / 3 skipped，build ✓，改动文件 ESLint 0 error（3 条既有 warning） | 2026-11-19 |
 | U14 收尾批次契约冻结（文档） | 确认：验证结果用最后非空行 `VERIFY_RESULT: PASS|FAIL`（冲突/缺失 fail-closed）；U14/legacy 共用完成门禁；U14 preflight 在 task worktree；三次真实 CLI 各用全新 DB/项目并保留三份快照；redo 以目录+Git 注册项+分支全部不存在为清理成功，失败 409 保留任务状态/workspacePath。契约写入 TODO-NEXT Phase 2.7 与 U14 设计 §18；未改代码，U14 仍 off | 2026-11-19 |
 | U14 真实 CLI 机制链路（1/3；本次系统验证未通过） | 独立 DB + 临时项目 + 真实 OpenCode CLI（`mimo-v2.6-flash`，架构师临时切 `qwen3.8-flash`）：3 个代码任务 + 系统验证完成；Accept 前项目仅 baseline；Accept index 只写 index、Reject styles 无 diff、Accept app 写 app、Rollback app/index 回到 baseline；UI 已截图。修复 U14 未注入 session `permissionMode` 导致 OpenCode auto-reject edit（`1f95e77`）。analytics stateSeq/conformance 与 U13 基线一致；质量门 parity 未过（缺 correction/LLM review/preflight/重试）；报告 `docs/reports/2026-11-19-u14-golden-path/` | 2026-11-19 |
-| U14 收尾批次实现 + 确定性 parity harness | `verification.ts` 改为行尾 `VERIFY_RESULT` 解析（同值取末、冲突/缺失/格式错误 fail-closed）；`verification-gate.ts` 让 U14/legacy 共用完成门禁并写 `verification` trace（状态/原始标记/摘要）。`removeTaskWorktreeStrict` 以目录+Git 注册项+`task/<id>` 分支全部不存在为成功，redo 失败 409 `WORKSPACE_CLEANUP_FAILED` 并保留任务状态/workspacePath。`runCompletionQualityGates` 统一 schema→monitor→correction/LLM→preflight；U14 纠偏重置、invalidate CLI、严格清理旧 worktree、从 accepted+依赖闭包重建，最多 3 次，并补 `start` trace。新增 4 个 harness/回归文件；全量 178 files / 1782 passed / 3 skipped，build ✓，改动文件 ESLint 0 error（2 条既有 warning）。三次真实 CLI 未跑，U14 仍 off | 2026-11-19 |
+| U14 收尾批次实现 + 确定性 parity harness | `verification.ts` 改为行尾 `VERIFY_RESULT` 解析（同值取末、冲突/缺失/格式错误 fail-closed）；`verification-gate.ts` 让 U14/legacy 共用完成门禁并写 `verification` trace（状态/原始标记/摘要）。`removeTaskWorktreeStrict` 以目录+Git 注册项+`task/<id>` 分支全部不存在为成功，redo 失败 409 `WORKSPACE_CLEANUP_FAILED` 并保留任务状态/workspacePath。`runCompletionQualityGates` 统一 schema→monitor→correction/LLM→preflight；U14 纠偏重置、invalidate CLI、严格清理旧 worktree、从 accepted+依赖闭包重建，最多 3 次，并补 `start` trace。新增 4 个 harness/回归文件；全量 178 files / 1783 passed / 3 skipped，build ✓，改动文件 ESLint 0 error（2 条既有 warning）。三次真实 CLI 尝试 0/3，U14 仍 off | 2026-11-19 |
+| U14 真实 CLI 三次尝试（0/3 PASS） | 独立 DB + 全新项目 + 真实 OpenCode（mimo；Run2 架构师两次 180s stall 后第 3 次成功）。Run1/Run2：执行后 projectDir 不变、Accept/Reject/Rollback 只写/不动/回滚对应文件、最终回 baseline；验证门在 `VERIFY_RESULT: FAIL` 时阻止 done。Run1/2/3 验证均 FAIL，根因是跨 Agent 文件 id/class 漂移（`todo-*` vs `task-*`、`new-item` vs `task-input`）；Run3 加了 index→styles→app→verify 依赖链仍未对齐；输入未固定，不能算合格验收。报告 `docs/reports/2026-11-19-u14-closeout/` | 2026-11-20 |
 
 ### ⏳ 进行中
 
 | 任务 | 状态 |
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
-| U14 隔离工作区 / 任务级回滚 / Diff Accept | **核心与收尾批次实现完成（flag 默认 off）；确定性 parity harness 已过；三次真实 CLI 待跑**；验收前不翻 on |
+| U14 隔离工作区 / 任务级回滚 / Diff Accept | **核心与收尾批次实现完成（flag 默认 off）；确定性 parity harness 已过；三次真实 CLI 尝试 0/3 PASS（跨 Agent id/class 漂移）；验收前不翻 on** |
 
 ### 📋 待办（2026-09-20 更新）
 

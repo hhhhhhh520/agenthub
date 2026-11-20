@@ -149,6 +149,17 @@ describe('completion quality-gate parity harness', () => {
     expect(u14.task.status).toBe('completed')
   })
 
+  it('does not run correction or LLM review for a read-only verification task', async () => {
+    process.env.EXPERIMENT_STRUCTURED_MONITOR = 'on'
+    for (const mode of ['legacy', 'u14'] as const) {
+      calls.length = 0
+      const { input } = gateInput(mode, { correction: true })
+      input.taskId = 'verify-123'
+      await runCompletionQualityGates(input)
+      expect(calls).toEqual(['schema', 'monitor'])
+    }
+  })
+
   it('runs preflight only on a still-completed task', async () => {
     process.env.EXPERIMENT_PREFLIGHT_VERIFY = 'on'
     const legacy = gateInput('legacy', { correction: true })

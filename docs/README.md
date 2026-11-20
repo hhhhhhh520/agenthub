@@ -4,8 +4,8 @@
 
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
-- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 收尾批次代码已实现、确定性 harness 已通过；三次真实 CLI 待跑；`AGENTHUB_U14_ISOLATION=off`
-- [U14 收尾批次实现与 harness（2026-11-19）](reports/2026-11-19-u14-closeout/README.md) — `VERIFY_RESULT`、双路径门禁、redo 三段清理、质量门 parity；全量 178 files / 1782 passed
+- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 收尾批次代码已实现、确定性 harness 已通过；三次真实 CLI 0/3 PASS（跨 Agent 契约漂移）；`AGENTHUB_U14_ISOLATION=off`
+- [U14 收尾批次实现与 harness（2026-11-19）](reports/2026-11-19-u14-closeout/README.md) — `VERIFY_RESULT`、双路径门禁、redo 三段清理、质量门 parity；全量 178 files / 1783 passed；真实 CLI 三次尝试记录
 - [U14 真实 CLI golden path 报告（2026-11-19）](reports/2026-11-19-u14-golden-path/README.md) — 隔离/审查/回滚机制通过；本次系统验证未通过；analytics 基线已存；后续修复记录见报告 §8
 - [功能真相](FEATURE-TRUTH.md) — README 声明的证据与已知缺口（artifact Diff、真实 stop、schema 噪音）
 - [Legacy Inventory](design/legacy-inventory.md) — 已退役/未接线代码清单；删除或复用前先读

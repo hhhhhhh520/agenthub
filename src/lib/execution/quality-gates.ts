@@ -18,6 +18,7 @@ import {
 import type { SendEvent } from '@/lib/services/review'
 
 import { appendTrace } from './trace'
+import { isVerificationTaskId } from './verification'
 
 /**
  * Post-completion quality gates, extracted from handleExecution without behavior change.
@@ -277,7 +278,12 @@ export async function runCompletionQualityGates(
     taskForTrace: input.taskForTrace,
   })
 
-  if (isStructuredMonitorOn() && structured.verdict === 'correction') {
+  if (isVerificationTaskId(input.taskId)) {
+    // System verification is a read-only gate: its own result is evaluated by
+    // enforceSystemVerification after the execution loop. Running correction /
+    // LLM review on the verification report would only redo the read-only
+    // check without fixing the code tasks it reported.
+  } else if (isStructuredMonitorOn() && structured.verdict === 'correction') {
     await applyStructuredCorrection({
       taskId: input.taskId,
       signals: structured.signals,
