@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-19）：**175 个测试文件 / 1765 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-20）：**181 个测试文件 / 1796 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -115,7 +115,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 
 U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CLI。
 
-- `u14-workspace.test.ts` — workspace 复制、私有 git、task worktree、依赖 cherry-pick、node_modules 模式
+- `u14-workspace.test.ts` — workspace 复制、私有 git、task worktree、依赖 cherry-pick、node_modules 模式、redo 三段严格清理
 - `u14-review.test.ts` — review 状态解析与 Accept 前置条件
 - `u14-execute-task-batch.test.ts` — `workDirByTaskId` 路由
 - `u14-diff-files.test.ts` — 暂存/删除/重命名/大小写 Diff 文件集合
@@ -125,8 +125,14 @@ U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `u14-rollback-targets.test.ts` — 同文件级联回滚目标版本
 - `u14-reconcile.test.ts` — 启动清理保留不可读目录、隔离单条 lstat 失败、关闭开关后仍恢复已有日志
 - `u14-review-delete-guard.test.ts` — 删除期间及排队拿锁后 accept/reject/rollback 都拒绝
-- `execution-verification.test.ts` — 系统验证通过/失败判定
-- `u14-verification-gate.test.ts` — 验证失败标 failed 且不推进 done
+- `execution-verification.test.ts` — `VERIFY_RESULT` 行尾标记解析、冲突/缺失/格式错误、pass/fail/waiting
+- `verification-gate-waiting.test.ts` — 等待上游时不写 failed、不发失败事件
+- `u14-verification-gate.test.ts` — 验证 PASS 才 done；验证 FAIL 阻止 done；未启动的验证任务保持 pending
+- `legacy-verification-gate.test.ts` — legacy 共用标记门禁
+- `quality-gate-parity.test.ts` — schema→monitor→correction/LLM→preflight 顺序；验证任务只读
+- `u14-correction-retry.test.ts` — U14 纠偏重置/CLI invalidate/严格清理/重试描述带纠偏原因
+- `u14-verification-correction.test.ts` — 验证失败 → 上游代码任务纠偏 → 验证重跑 → PASS 才 done
+- `retry-input.test.ts` — 双流水线重试描述携带上一轮纠偏原因
 
 ### experiments（独立实验，不在 npm test）
 

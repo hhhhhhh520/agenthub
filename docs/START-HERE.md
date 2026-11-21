@@ -12,7 +12,7 @@
 
 AgentHub 是一个**本地优先的 IM 风格多 Agent 工作区**：用户在聊天里描述任务，Orchestrator 决定“自己回答 / 委派 / 讨论 / 对齐 / 执行 / 验证 / 结束”，架构师把需求拆成带依赖的任务，执行层按 DAG 分批调用 Claude Code 或 OpenCode CLI，在**用户指定的 `Session.projectDir`** 里真实读写文件，最后用影子 git 做批次级文件边界审计。
 
-当前默认仍没有隔离工作区：所有 Agent 直接写共享 `projectDir`。设置 `AGENTHUB_U14_ISOLATION=on` 后，任务型会话才走 `src/lib/u14/` 的隔离 worktree + 任务级 Accept/Reject/Rollback；默认关闭，验收完成前不要翻 on。
+当前默认仍没有隔离工作区：所有 Agent 直接写共享 `projectDir`。设置 `AGENTHUB_U14_ISOLATION=on` 后，任务型会话才走 `src/lib/u14/` 的隔离 worktree + 任务级 Accept/Reject/Rollback；固定输入真实 CLI 3/3 PASS，默认仍关闭，是否翻 on 等用户明确决定。
 
 ### 一条消息的完整路径
 
@@ -143,8 +143,8 @@ handleExecution
 | 多 Agent 编排、对齐、DAG 执行、批次审计 | ✅ 可用 | 3 次 golden path + 测试；见 [FEATURE-TRUTH.md](FEATURE-TRUTH.md) |
 | 双 CLI（Claude Code / OpenCode） | ✅ 可用 | 单元测试覆盖两条适配器；run3 golden path 同一会话混合 Claude Code（前端）+ OpenCode（后端/测试） |
 | 停止 / 删除时杀真实 CLI 进程 | ✅ 已验证 | 真实 stop 测试：`total=1, exited=1, unconfirmed=[]`；私聊停止会先显示一条“执行失败: ... cancelled”再结束（UX 小缺口，未修） |
-| Diff Accept / Reject | ⚠️ 任务级可用（flag on） | 任务级 diff/accept/reject/rollback 已实现；artifact diff 仍未接线；默认 off。见 [FEATURE-TRUTH](FEATURE-TRUTH.md) |
-| 隔离工作区 / 任务级回滚 | ⚠️ 实验可用（flag on） | 代码见 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；默认 off；验收状态见 TODO-NEXT Phase 2 |
+| Diff Accept / Reject | ✅ 任务级可用（flag on；默认 off） | 任务级 diff/accept/reject/rollback 已实现；固定输入真实 CLI 3/3 PASS；artifact diff 仍未接线。见 [FEATURE-TRUTH](FEATURE-TRUTH.md) |
+| 隔离工作区 / 任务级回滚 | ✅ 已验收（flag 默认 off） | 代码见 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；固定输入真实 CLI 3/3 PASS；默认 off，是否翻 on 等用户决定 |
 | outputSchema | ⚠️ 软校验 | 缺字段/缺 JSON 只告警；结构化监控会把它当纠偏信号，产生“警告 + 纠偏”两条消息 |
 | preflight 命令 | ⚠️ 默认关闭 | `EXPERIMENT_PREFLIGHT_VERIFY=on` 才执行；只记 trace，不纠偏 |
 | 认证 / 多用户 | ❌ 无 | 只在本机运行；不要公网暴露 |

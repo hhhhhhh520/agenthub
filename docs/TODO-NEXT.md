@@ -4,7 +4,7 @@
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
-> 红线：**U14 默认 `AGENTHUB_U14_ISOLATION=off`，验收完成前不要翻 on**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
+> 红线：**U14 默认 `AGENTHUB_U14_ISOLATION=off`，是否翻 on 等用户明确决定**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
 
 ## 原则
 

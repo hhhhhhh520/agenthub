@@ -14,7 +14,7 @@
 
 ## 设计文档
 
-- [U14 隔离工作区与任务级回滚](design/u14-isolated-workspace.md) — **已实现（flag 默认 off；真实 CLI 机制链路 1/3；收尾批次契约冻结未实现，质量门 parity 未完成）**：session 私有 git + task worktree、任务级 Diff/Accept/Reject/Rollback、恢复日志
+- [U14 隔离工作区与任务级回滚](design/u14-isolated-workspace.md) — **已实现并验收 3/3（flag 默认 off；固定输入真实 CLI Run6/7/8 PASS；收尾批次/质量门 parity 已完成）**：session 私有 git + task worktree、任务级 Diff/Accept/Reject/Rollback、恢复日志
 - [v2 设计决策](design/agenthub-v2-design-decisions.md) — 22 项历史架构决策；#12「Orchestrator 固定 LLM API」已被 CLI-first 取代（见 CLAUDE.md）
 - [卓越路线图](design/roadmap-to-excellence.md) — 对标 Codeg 的工程质量路线图（v59：CI 门禁/coverage、架构守卫、SSE 重放/取消安全、锁队列/取消、批次审计、双维度权限、MCP 最新消息分页、v2 migration 回填、P5 路径隔离、parser CRLF/行号/metadata；Round 7 三项补修待复核）
 - [修复待办总表](design/repair-backlog-2026-10-20.md) — **review**：P3 27 项均已修复；Round 7 重开 #14/#21/#24 已补修，待独立复核；仅 #3 为已接受风险

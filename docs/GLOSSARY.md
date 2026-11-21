@@ -200,6 +200,8 @@ done + ""                     → done
 | **workspace meta** | `<workspace>/<session>/meta.json`：`projectDir`、`baselineSha`、`acceptedSha`、`acceptedOrder`、`activeBatch`、`operation` |
 | **task worktree** | 每个任务的独立 git worktree；从 `accepted` + 依赖闭包创建；`Task.workspacePath` 指向它 |
 | **review** | `Task.trace` 里的 `review` 事件：`pending` / `accepted` / `rejected` / `rolled_back` / `not_applicable` |
+| **VERIFY_RESULT** | 系统验证任务最后非空行的机器标记：`VERIFY_RESULT: PASS` 或 `VERIFY_RESULT: FAIL`；缺失/冲突/格式错误均 FAIL |
+| **verification trace** | `Task.trace` 里的 `verification` 事件：判定状态（pass/fail/waiting）、原始标记、摘要；等待上游时不写 failed |
 | **operation journal** | `meta.operation`：Accept/Reject/Rollback 的 stage、备份、prevAccepted、projectDir；恢复/删除前必须先处理 |
 | **quarantine** | 把普通未声明文件移出 task worktree 到 `backups/undeclared`，不进入 commit/Accept |
 

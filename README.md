@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1765%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1796%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -39,7 +39,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **先对齐再执行** — PM 确认需求 → 架构师拆解 → Agent 提问澄清；拆解失败 3 次硬停转人工。
 - **Contract v1** — `<authoritative_input>`、`declaredFiles`、`outputSchema` 把 Agent 间的数据流和产物写成契约，而不是靠 prompt 自觉。
 - **文件边界审计** — 每批任务后做影子 git diff；未声明的敏感路径让整批失败，普通越界只告警，共享目录文件不自动删除。
-- **任务级隔离与审查（实验，默认关闭）** — `AGENTHUB_U14_ISOLATION=on` 时任务在私有 git worktree 执行，Accept 才写回 `projectDir`；支持任务级 Diff / Reject / Rollback。默认 off，验收完成前不要打开。
+- **任务级隔离与审查（实验，默认关闭）** — `AGENTHUB_U14_ISOLATION=on` 时任务在私有 git worktree 执行，Accept 才写回 `projectDir`；支持任务级 Diff / Reject / Rollback。固定输入真实 CLI Run6/7/8 3/3 PASS；默认仍 off，是否打开由用户决定。
 - **双 CLI 适配** — Claude Code + OpenCode 统一抽象；工具白名单、default/auto 权限模式、进程池与配置指纹隔离。
 - **角色身份与权限护栏** — Agent 以角色名发言，不复述 CLI 身份；含 OpenCode 的会话强制自动模式，身份/平台变更会清旧 CLI 会话。
 - **会话管理** — 搜索、按项目/时间分组、重命名、首条消息自动标题、批量归档/删除。
@@ -112,8 +112,8 @@ npm run test:e2e  # Playwright UI E2E
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3 分钟演示视频](docs/demo/agenthub-demo-3min.mp4)（2:03，中文旁白）
 - [3 分钟 Demo 脚本](docs/demo-3min.md)
-- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2 核心已实现（flag 默认关闭），验收清单与剩余项
-- [U14 隔离工作区设计](docs/design/u14-isolated-workspace.md) — 已实现，默认 `AGENTHUB_U14_ISOLATION=off`
+- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 固定输入真实 CLI 3/3 PASS（flag 默认关闭），剩余非阻塞项
+- [U14 隔离工作区设计](docs/design/u14-isolated-workspace.md) — 已实现并验收 3/3，默认 `AGENTHUB_U14_ISOLATION=off`
 - [v2 设计决策](docs/design/agenthub-v2-design-decisions.md)
 - [工作区与权限](docs/design/workspace-and-permissions.md)
 - [开发问题记录](issues/)

@@ -1,10 +1,10 @@
 # U14：隔离工作区、任务级回滚与真实 Diff Accept
 
-> 状态：**已实现（flag 默认 off；真实 CLI 机制链路 1/3 已跑；收尾批次契约已冻结，未实现）** | 日期：2026-11-19 | 代码基线：`6e16840` / 175 files / 1765 passed
+> 状态：**已实现（flag 默认 off；固定输入真实 CLI Run6/7/8 3/3 `VERIFY_RESULT: PASS`；收尾批次与三处 P1 已实现）** | 日期：2026-11-20 | 代码基线：`42f37ee` / 181 files / 1796 passed
 >
-> 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。真实 CLI 报告：[`reports/2026-11-19-u14-golden-path/README.md`](../reports/2026-11-19-u14-golden-path/README.md)。验收完成前不要翻 on。
+> 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。固定输入验收：[`reports/2026-11-20-u14-fixed-input-acceptance/README.md`](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)。三次验收已过；默认仍 off，是否翻 on 等用户决定。
 >
-> 实现入口：`src/lib/u14/`（workspace/review/actions/reconcile）、`src/lib/execution/u14-pipeline.ts`、任务审查 API、`TaskDiffDialog`。剩余项见 [TODO-NEXT](../TODO-NEXT.md) Phase 2。
+> 实现入口：`src/lib/u14/`（workspace/review/actions/reconcile）、`src/lib/execution/u14-pipeline.ts`、任务审查 API、`TaskDiffDialog`。剩余非阻塞项见 [TODO-NEXT](../TODO-NEXT.md) Phase 2。
 >
 > 关联：[TODO-NEXT](../TODO-NEXT.md) Phase 1–2、[legacy-inventory](legacy-inventory.md)、[workspace-and-permissions](workspace-and-permissions.md)、[FEATURE-TRUTH](../FEATURE-TRUTH.md)。
 
@@ -695,13 +695,13 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 
 ### 2.6 验收
 
-- 3 次 golden path（isolation on）— **1/3 机制链路已跑；系统验证未通过，功能 golden path 未过**（2026-11-19，见 [报告](../reports/2026-11-19-u14-golden-path/README.md)）。
-- Accept 前 projectDir 源码 hash 不变；Accept 后正确写入 — 真实 CLI 机制通过。
-- Reject 后 projectDir 不变；Rollback 恢复；下游状态正确 — 真实 CLI 机制通过。
-- system verification 任务 — 本次未通过：index.html 未引用 CSS/JS、选择器不匹配；`4c5a14f` 已改为验证失败标 failed、阻止 done；仍缺自动纠偏/重做。
-- analytics DFG/conformance 与基线一致 — state sequence/conformance 一致；边权受本次重试影响。
-- `npm test` / `npm run build` / 改动文件 ESLint / UI 3100 — 已通过，UI 截图已存档。
-- README / demo / legacy-inventory 更新 — 已同步；质量门 parity 仍待补。
+- 3 次 golden path（isolation on）— **固定输入 Run6/7/8 3/3 `VERIFY_RESULT: PASS`**（2026-11-20，见 [固定输入验收报告](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)）；修复前 Run1–3 的 0/3 见 [历史报告](../reports/2026-11-19-u14-closeout/README.md)。
+- Accept 前 projectDir 源码 hash 不变；Accept 后正确写入 — 三次真实 CLI 均通过。
+- Reject 后 projectDir 不变；Rollback 恢复；下游状态正确 — 三次真实 CLI 均通过。
+- system verification 任务 — 三次均 PASS；验证失败时标 failed、阻止 done；上游纠偏/自动重跑与 waiting 区分已实现。
+- analytics DFG/conformance 与基线一致 — 三次 state sequence 均为 `idle→align_pm→align_arch→exec→done`。
+- `npm test` / `npm run build` / 改动文件 ESLint / UI 3100 — 已通过，Run8 UI 截图已存档。
+- README / demo / legacy-inventory 更新 — 已同步。
 
 ---
 
@@ -719,12 +719,12 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 - [x] 无文件任务（`files=[] && declaredFiles=[]`）为 `not_applicable`，不要求 Accept，且满足下游依赖；依赖重放跳过 ancestor/empty commit（`4c5a14f`）。
 - [x] 系统验证失败任务标 failed，阻止 `transitionPhase(done)`（`4c5a14f`）。
 - [x] Accept 检查传递依赖图，不能绕过待合入的上游代码（`e57006f`）。
-- [x] 验证门以明确最终结论为准；验证失败 redo 清理旧 worktree，系统任务卡可重做（`e57006f`）。
-- [x] 验证任务按稳定 `verify-` ID 识别；合法「验证通过」结论放行；目录缺失但分支残留的旧工作树可清理（`6e16840`）。
+- [x] 验证门以行尾 `VERIFY_RESULT: PASS|FAIL` 标记为准；验证失败 redo 清理旧 worktree，系统任务卡可重做（`e57006f` + 收尾批次）。
+- [x] 验证任务按稳定 `verify-` ID 识别；合法 `VERIFY_RESULT: PASS` 放行；未启动的验证任务保持 pending/blocked（不误标 failed）；目录缺失但分支残留的旧工作树可清理（`6e16840` + 收尾批次）。
 
 ### 回归
 
-- [x] 162+ 测试文件全绿；新增 U14 测试。当前 175 files / 1765 passed / 3 skipped。
+- [x] 162+ 测试文件全绿；新增 U14 测试。当前 181 files / 1796 passed / 3 skipped。
 - [x] `npm run build` 通过；改动文件 ESLint 0 error（仅既有 warning）。
 - [x] UI 3100 已打开并截图；页面无可见错误，发现系统验证任务 no-file pending 的显示缺口。
 - [x] U1–U13 的 UX/TODO 行为不回归（flag off 旧路径 + flag on 任务路径）。
