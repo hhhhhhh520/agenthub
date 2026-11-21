@@ -17,6 +17,42 @@ export class ReviewActionError extends Error {
   }
 }
 
+/**
+ * Windows can briefly hold a handle on a project file (editor, AV, indexer)
+ * while Accept writes it back. Retry only transient lock errors with the
+ * schedule frozen in the U14 design (§11), then fail closed.
+ */
+export const FILE_LOCK_RETRY_DELAYS = [100, 300, 900] as const
+const RETRYABLE_FILE_LOCK_CODES = new Set(['EBUSY', 'EPERM', 'EACCES'])
+
+function retryableFileLockCode(err: unknown): string | null {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code
+  return typeof code === 'string' && RETRYABLE_FILE_LOCK_CODES.has(code) ? code : null
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+export async function retryFileOperation<T>(
+  rel: string,
+  operation: () => T,
+  delaysMs: readonly number[] = FILE_LOCK_RETRY_DELAYS,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return operation()
+    } catch (err) {
+      const code = retryableFileLockCode(err)
+      if (!code) throw err
+      if (attempt >= delaysMs.length) {
+        throw new ReviewActionError('ACCEPT_FILE_LOCKED', `file_locked: ${rel} (${code})`)
+      }
+      await sleep(delaysMs[attempt])
+    }
+  }
+}
+
 interface TaskRow {
   id: string
   sessionId: string
@@ -206,13 +242,13 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   for (const rel of diff.files) {
     const target = join(projectDir, rel)
     if (!commitHas(paths.integration, review.commitSha!, rel)) {
-      if (existsSync(target)) rmSync(target, { force: true })
+      if (existsSync(target)) await retryFileOperation(rel, () => rmSync(target, { force: true }))
       continue
     }
     const content = gitShow(paths.integration, review.commitSha!, rel)
     if (content === null) continue
     mkdirSync(dirname(target), { recursive: true })
-    writeFileSync(target, content)
+    await retryFileOperation(rel, () => writeFileSync(target, content))
   }
 
   // Re-read meta so the operation journal is not overwritten with a stale null.

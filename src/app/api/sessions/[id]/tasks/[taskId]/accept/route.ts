@@ -33,6 +33,7 @@ export async function POST(
   } catch (err) {
     if (err instanceof ReviewActionError) {
       const status = err.code === 'ACCEPT_CONFLICT' ? 409
+        : err.code === 'ACCEPT_FILE_LOCKED' ? 409
         : err.code === 'MERGE_CONFLICT' ? 409
         : err.code === 'PROJECT_MISMATCH' || err.code === 'OPERATION_PENDING' ? 409
         : err.code === 'TASK_NOT_FOUND' ? 404

@@ -11,7 +11,12 @@ vi.mock('@/lib/u14/actions', () => ({
   acceptTask: mocks.acceptTask,
   rejectTask: mocks.rejectTask,
   rollbackTask: mocks.rollbackTask,
-  ReviewActionError: class ReviewActionError extends Error {},
+  ReviewActionError: class ReviewActionError extends Error {
+    constructor(public readonly code: string, message: string) {
+      super(message)
+      this.name = 'ReviewActionError'
+    }
+  },
 }))
 
 vi.mock('@/lib/session-lock', () => ({
@@ -21,6 +26,7 @@ vi.mock('@/lib/session-lock', () => ({
 import { POST as accept } from '@/app/api/sessions/[id]/tasks/[taskId]/accept/route'
 import { POST as reject } from '@/app/api/sessions/[id]/tasks/[taskId]/reject/route'
 import { POST as rollback } from '@/app/api/sessions/[id]/tasks/[taskId]/rollback/route'
+import { ReviewActionError } from '@/lib/u14/actions'
 import { clearSessionDeleting, markSessionDeleting } from '@/lib/session-lifecycle'
 
 const params = { params: Promise.resolve({ id: 's1', taskId: 't1' }) }
@@ -118,5 +124,19 @@ describe('U14 review routes refuse to start while the session is deleting', () =
     expect(await res.json()).toMatchObject({ error: 'SESSION_DELETING' })
     expect(mocks.rollbackTask).not.toHaveBeenCalled()
     expect(release).toHaveBeenCalled()
+  })
+})
+
+describe('U14 accept route error mapping', () => {
+  it('maps ACCEPT_FILE_LOCKED to 409 so the client can retry', async () => {
+    clearSessionDeleting('s1')
+    mocks.acceptTask.mockRejectedValueOnce(
+      new ReviewActionError('ACCEPT_FILE_LOCKED', 'file_locked: src/a.ts (EBUSY)'),
+    )
+
+    const res = await accept(request('/api/sessions/s1/tasks/t1/accept', {}), params)
+
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ error: 'ACCEPT_FILE_LOCKED' })
   })
 })

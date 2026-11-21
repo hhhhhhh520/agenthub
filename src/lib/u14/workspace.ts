@@ -239,8 +239,9 @@ export async function ensureSessionWorkspace({
   mkdirSync(paths.root, { recursive: true, mode: 0o700 })
   mkdirSync(paths.integration, { recursive: true })
   mkdirSync(paths.tasksDir, { recursive: true })
-  mkdirSync(join(paths.backupsDir, 'undeclared'), { recursive: true })
-  mkdirSync(join(paths.backupsDir, 'evidence'), { recursive: true })
+  mkdirSync(paths.backupsDir, { recursive: true, mode: 0o700 })
+  mkdirSync(join(paths.backupsDir, 'undeclared'), { recursive: true, mode: 0o700 })
+  mkdirSync(join(paths.backupsDir, 'evidence'), { recursive: true, mode: 0o700 })
   mkdirSync(paths.emptyHooksDir, { recursive: true })
 
   copyProjectTree(absProject, paths.integration)
@@ -521,6 +522,12 @@ export function copySensitiveEvidence({
   assertTaskIdSafe(taskId)
   const paths = getWorkspacePaths(sessionId, workspaceRoot)
   const evidenceRoot = join(paths.backupsDir, 'evidence', taskId)
+  mkdirSync(evidenceRoot, { recursive: true, mode: 0o700 })
+  try {
+    chmodSync(evidenceRoot, 0o700)
+  } catch {
+    // best effort on platforms without POSIX mode bits
+  }
   const written: string[] = []
 
   for (const raw of files) {
@@ -530,7 +537,13 @@ export function copySensitiveEvidence({
     const src = resolve(worktree, ...rel.split('/').filter(Boolean))
     if (!existsSync(src) || lstatSync(src).isSymbolicLink()) continue
     const dest = resolve(evidenceRoot, ...rel.split('/').filter(Boolean))
-    mkdirSync(dirname(dest), { recursive: true })
+    const destDir = dirname(dest)
+    mkdirSync(destDir, { recursive: true, mode: 0o700 })
+    try {
+      chmodSync(destDir, 0o700)
+    } catch {
+      // best effort on platforms without POSIX mode bits
+    }
     copyFileSync(src, dest)
     try {
       chmodSync(dest, 0o600)
