@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-20）：**181 个测试文件 / 1796 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-20）：**184 个测试文件 / 1805 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -124,7 +124,10 @@ U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `u14-dependency-order.test.ts` — 依赖边拓扑顺序
 - `u14-rollback-targets.test.ts` — 同文件级联回滚目标版本
 - `u14-reconcile.test.ts` — 启动清理保留不可读目录、隔离单条 lstat 失败、关闭开关后仍恢复已有日志
-- `u14-review-delete-guard.test.ts` — 删除期间及排队拿锁后 accept/reject/rollback 都拒绝
+- `u14-review-delete-guard.test.ts` — 删除期间及排队拿锁后 accept/reject/rollback 都拒绝；ACCEPT_FILE_LOCKED 映射 409
+- `u14-accept-file-lock.test.ts` — Accept 写回遇 EBUSY 重试成功；重试耗尽返回 ACCEPT_FILE_LOCKED 且项目文件不变
+- `u14-file-retry.test.ts` — 100/300/900ms 重试计划、锁错误重试、非锁错误不重试
+- `u14-evidence-permissions.test.ts` — evidence 目录/子目录 0o700、证据文件 0o600
 - `execution-verification.test.ts` — `VERIFY_RESULT` 行尾标记解析、冲突/缺失/格式错误、pass/fail/waiting
 - `verification-gate-waiting.test.ts` — 等待上游时不写 failed、不发失败事件
 - `u14-verification-gate.test.ts` — 验证 PASS 才 done；验证 FAIL 阻止 done；未启动的验证任务保持 pending

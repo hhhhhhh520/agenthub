@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-11-20）：**181 个测试文件 / 1796 passed / 3 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。收尾批次代码与确定性 parity harness 已通过；固定输入真实 CLI Run6/7/8 **3/3 `VERIFY_RESULT: PASS`**，隔离/审查/回滚/analytics 一致。
+> 当前基线（2026-11-20）：**184 个测试文件 / 1805 passed / 3 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。收尾批次代码与确定性 parity harness 已通过；固定输入真实 CLI Run6/7/8 **3/3 `VERIFY_RESULT: PASS`**，隔离/审查/回滚/analytics 一致。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -199,4 +199,4 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 
 1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.7 收尾批次**与 Phase 2 结果。
 2. U14 核心与收尾批次代码已实现，但 **flag 默认 off**；确定性 parity harness 已过；固定输入真实 CLI Run6/7/8 **3/3 PASS**（隔离、Accept/Reject/Rollback、验证门、analytics 一致）。
-3. 是否把 `AGENTHUB_U14_ISOLATION` 默认改为 on 由用户明确决定；在决定前保持 off，也不做 P2–P6 独立重构。
+3. 是否把 `AGENTHUB_U14_ISOLATION` 默认改为 on 由用户明确决定；在决定前保持 off。默认 on 前的 Accept 文件锁重试与证据目录权限已补齐，剩余并行上限 semaphore 等非阻塞项，仍不做 P2–P6 独立重构。
