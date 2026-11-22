@@ -1,0 +1,27 @@
+
+> agenthub@0.1.0 start
+> next start -p 3100 -H 127.0.0.1
+
+▲ Next.js 16.2.6
+- Local:         http://127.0.0.1:3100
+- Network:       http://127.0.0.1:3100
+✓ Ready in 278ms
+[app-config] Using CC-Switch provider: jyld
+[app-config] Using CC-Switch provider: jyld
+[acp] model "mimo-v2.6-pro" 不在 claude-code 的可用模型列表中，使用默认模型
+[app-config] Using CC-Switch provider: jyld
+[acp] model "mimo-v2.6-pro" 不在 claude-code 的可用模型列表中，使用默认模型
+[event-log] 过程事件触顶(500条),丢弃最旧 sessionId=431bb4be-b1e8-48e6-b5ed-7a61d3eef2b9
+[app-config] Using CC-Switch provider: jyld
+[acp] model "mimo-v2.6-pro" 不在 claude-code 的可用模型列表中，使用默认模型
+[app-config] Using CC-Switch provider: jyld
+[acp] model "mimo-v2.6-pro" 不在 claude-code 的可用模型列表中，使用默认模型
+[app-config] Using CC-Switch provider: jyld
+[acp] model "mimo-v2.6-pro" 不在 claude-code 的可用模型列表中，使用默认模型
+[app-config] Using CC-Switch provider: jyld
+[acp] model "mimo-v2.6-pro" 不在 claude-code 的可用模型列表中，使用默认模型
+[app-config] Using CC-Switch provider: jyld
+[acp] model "mimo-v2.6-pro" 不在 claude-code 的可用模型列表中，使用默认模型
+[app-config] Using CC-Switch provider: jyld
+[acp] model "mimo-v2.6-pro" 不在 claude-code 的可用模型列表中，使用默认模型
+[executeTaskBatch] 依赖块已截断: 3246 -> 3022 字符

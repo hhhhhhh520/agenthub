@@ -1,4 +1,74 @@
-import { isAbsolute, join, resolve } from 'path'
+import { execFileSync } from 'child_process'
+import { existsSync } from 'fs'
+import { dirname, isAbsolute, join, resolve } from 'path'
+import type { McpServer } from '@agentclientprotocol/sdk'
+
+/**
+ * Convert the legacy Claude-style `{ mcpServers: { name: {...} } }` JSON string
+ * into ACP's documented `mcpServers` array. ACP requires absolute stdio
+ * commands; Windows `.cmd` shims are wrapped with cmd.exe because ACP agents
+ * spawn with `shell: false`.
+ */
+export function toAcpMcpServers(mcpConfig?: string): McpServer[] {
+  if (!mcpConfig) return []
+  let parsed: unknown
+  try { parsed = JSON.parse(mcpConfig) } catch { return [] }
+  const root = parsed as { mcpServers?: unknown }
+  const raw = Array.isArray(root.mcpServers)
+    ? root.mcpServers
+    : root.mcpServers && typeof root.mcpServers === 'object'
+      ? Object.entries(root.mcpServers).map(([name, value]) => ({ name, ...(value as object) }))
+      : []
+
+  const servers: McpServer[] = []
+  for (const item of raw as Array<Record<string, unknown>>) {
+    const name = typeof item.name === 'string' ? item.name : ''
+    if (!name) continue
+    const url = typeof item.url === 'string' ? item.url : ''
+    if (url) {
+      const headers = Object.entries((item.headers as Record<string, string> | undefined) || {})
+        .map(([key, value]) => ({ name: key, value: String(value) }))
+      servers.push({ type: 'http', name, url, headers })
+      continue
+    }
+    const command = typeof item.command === 'string' ? item.command : ''
+    if (!command) continue
+    const args = Array.isArray(item.args) ? item.args.map(String) : []
+    const envObject = (item.env as Record<string, string> | undefined) || {}
+    const env = Object.entries(envObject).map(([key, value]) => ({ name: key, value: String(value) }))
+    const absolute = absoluteCommand(command, args)
+    servers.push({ name, command: absolute.command, args: absolute.args, env })
+  }
+  return servers
+}
+
+function absoluteCommand(command: string, args: string[]): { command: string; args: string[] } {
+  if (isAbsolute(command)) return { command, args }
+  if (command === 'node' || command === 'node.exe') return { command: process.execPath, args }
+  let resolved = command
+  try {
+    const which = process.platform === 'win32' ? 'where.exe' : 'which'
+    const found = execFileSync(which, [command], { timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString().split(/\r?\n/).map(s => s.trim()).find(Boolean)
+    if (found) resolved = found
+  } catch { /* fall through */ }
+  if (!isAbsolute(resolved)) {
+    const shim = join(dirname(process.execPath), process.platform === 'win32' ? 'npx.cmd' : 'npx')
+    if (command === 'npx' || command === 'npx.cmd') resolved = shim
+  }
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(resolved)) {
+    const comspec = process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe'
+    const line = [resolved, ...args].map(quoteWindowsArg).join(' ')
+    return { command: comspec, args: ['/d', '/s', '/c', line] }
+  }
+  return { command: resolved, args }
+}
+
+function quoteWindowsArg(value: string): string {
+  if (!/[\s"]/g.test(value)) return value
+  return `"${value.replace(/"/g, '\\"')}"`
+}
+
 
 /**
  * MCP 子进程的 cwd 是工作区，不是 AgentHub 进程 cwd。主进程的
@@ -25,9 +95,13 @@ function resolveDatabaseUrl(): string {
  */
 export function buildMCPConfig(sessionId: string, agentName: string, workDir: string): string {
   const isProd = process.env.NODE_ENV === 'production'
-  const command = isProd ? 'node' : 'npx'
-  const args = isProd
-    ? [join(process.cwd(), 'src/mcp-server/index.js')]
+  const builtEntry = join(process.cwd(), 'src/mcp-server/index.js')
+  // `next start` does not compile src/mcp-server. Use the built JS only when it
+  // actually exists; otherwise fall back to tsx, matching `npm run dev`.
+  const useBuilt = isProd && existsSync(builtEntry)
+  const command = useBuilt ? 'node' : 'npx'
+  const args = useBuilt
+    ? [builtEntry]
     : ['tsx', join(process.cwd(), 'src/mcp-server/index.ts')]
 
   const dbUrl = resolveDatabaseUrl()

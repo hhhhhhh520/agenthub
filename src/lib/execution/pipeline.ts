@@ -308,6 +308,7 @@ export async function handleExecution(
           dependencies: JSON.parse(t.dependencies || '[]'),
           declaredFiles: JSON.parse(t.declaredFiles || '[]'),
           batch: 0,
+          sessionId: t.cliSessionId || memberSessionMap.get(t.assignedAgentId || '') || undefined,
         })),
         agents.map(a => {
           const task = tasks.find(t => t.assignedAgentId === a.id)

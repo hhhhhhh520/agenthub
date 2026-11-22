@@ -304,10 +304,9 @@ describe('createAdapter factory — all platforms', () => {
     expect(adapter.constructor.name).toBe('OpenCodeAdapter')
   })
 
-  it('should default to ClaudeCodeAdapter for unknown platform', async () => {
+  it('should throw for an unknown platform instead of defaulting to Claude', async () => {
     const { createAdapter } = await import('../src/lib/adapter')
-    const adapter = createAdapter({ platform: 'unknown' as any })
-    expect(adapter.constructor.name).toBe('ClaudeCodeAdapter')
+    expect(() => createAdapter({ platform: 'unknown' as any })).toThrow(/未知的 Agent 平台/)
   })
 
   it('should create independent instances on every call', async () => {

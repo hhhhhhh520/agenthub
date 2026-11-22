@@ -3,6 +3,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import type { AgentAdapter, AdapterConfig, AgentTask, StreamChunk } from './types'
 import { processRegistry, type SpawnConfig } from './process-registry'
+import { normalizeLegacySessionId } from './resume-id'
 import { ensureClaudeConfigDir, claudeEnvScrub } from './claude-code-env'
 
 // 默认工作目录：项目的 workspaces 目录（在 Claude Code 允许范围内）
@@ -27,7 +28,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
 
   async connect(config: AdapterConfig): Promise<void> {
     this.workDir = config.workDir || DEFAULT_WORK_DIR
-    this.sessionId = config.sessionId || null
+    this.sessionId = normalizeLegacySessionId(config.sessionId) || null
     this.permissionMode = config.permissionMode || 'default'
     this.mcpConfig = config.mcpConfig
     this.agentId = config.agentId

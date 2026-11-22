@@ -434,6 +434,7 @@ export async function handleExecutionU14(
           dependencies: parseList(t.dependencies),
           declaredFiles: parseList(t.declaredFiles),
           batch: 0,
+          sessionId: t.cliSessionId || undefined,
         }
       })
       results = await executeTaskBatch(

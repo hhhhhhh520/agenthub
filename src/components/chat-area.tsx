@@ -736,7 +736,7 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
           </span>
           <div className="flex gap-2">
             <Button size="xs" variant="destructive" onClick={() => respondPermission(p.requestId, 'deny')}>拒绝</Button>
-            <Button size="xs" onClick={() => respondPermission(p.requestId, 'allow')}>允许</Button>
+            <Button size="xs" onClick={() => respondPermission(p.requestId, 'allow')}>允许一次</Button>
           </div>
         </div>
       ))}

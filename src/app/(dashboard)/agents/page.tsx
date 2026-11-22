@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { CreateAgentDialog } from "@/components/create-agent-dialog"
 import { ProviderImportDialog } from "@/components/provider-import-dialog"
 import { assertOkResponse } from "@/lib/http-error"
+import { platformLabel } from "@/lib/adapter/transport"
 import type { AgentPresenceSummary } from "@/lib/agent-presence"
 
 interface Agent extends AgentPresenceSummary {
@@ -144,7 +145,7 @@ export default function AgentsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="text-xs text-muted-foreground">{agent.platform === 'opencode' ? 'OpenCode' : 'Claude Code'}</span>
+                    <span className="text-xs text-muted-foreground">{platformLabel(agent.platform)}</span>
                   </td>
                 </tr>
               )

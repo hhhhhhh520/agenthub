@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { existsSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
-import { buildMCPConfig } from '../src/lib/mcp-config'
+import { buildMCPConfig, toAcpMcpServers } from '../src/lib/mcp-config'
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -29,10 +30,11 @@ describe('buildMCPConfig', () => {
     vi.unstubAllEnvs()
   })
 
-  it('should use node in production', () => {
+  it('should use node in production when the MCP JS entry exists', () => {
     vi.stubEnv('NODE_ENV', 'production')
     const config = JSON.parse(buildMCPConfig('s', 'a', '.'))
-    expect(config.mcpServers.agenthub.command).toBe('node')
+    const built = resolve(process.cwd(), 'src/mcp-server/index.js')
+    expect([existsSync(built) ? 'node' : 'npx']).toContain(config.mcpServers.agenthub.command)
     vi.unstubAllEnvs()
   })
 
@@ -61,5 +63,40 @@ describe('buildMCPConfig', () => {
     vi.stubEnv('DATABASE_URL', 'libsql://example.turso.io')
     config = JSON.parse(buildMCPConfig('s', 'a', '.'))
     expect(config.mcpServers.agenthub.env.DATABASE_URL).toBe('libsql://example.turso.io')
+  })
+})
+
+describe('toAcpMcpServers', () => {
+  it('converts the legacy object config into ACP stdio entries with an absolute command', () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    const servers = toAcpMcpServers(buildMCPConfig('sess-acp', '前端工程师', '/tmp/work'))
+    expect(servers).toHaveLength(1)
+    const server = servers[0] as { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
+    expect(server.name).toBe('agenthub')
+    expect(isAbsolute(server.command)).toBe(true)
+    expect(server.env).toEqual(expect.arrayContaining([
+      { name: 'AGENTHUB_SESSION_ID', value: 'sess-acp' },
+      { name: 'AGENTHUB_AGENT_NAME', value: '前端工程师' },
+      { name: 'AGENTHUB_WORK_DIR', value: '/tmp/work' },
+    ]))
+  })
+
+  it('accepts an array form and HTTP servers', () => {
+    const servers = toAcpMcpServers(JSON.stringify({
+      mcpServers: [
+        { name: 'docs', type: 'http', url: 'https://mcp.example.com', headers: { Authorization: 'Bearer x' } },
+      ],
+    }))
+    expect(servers).toEqual([{
+      type: 'http',
+      name: 'docs',
+      url: 'https://mcp.example.com',
+      headers: [{ name: 'Authorization', value: 'Bearer x' }],
+    }])
+  })
+
+  it('returns no servers for missing or malformed config', () => {
+    expect(toAcpMcpServers(undefined)).toEqual([])
+    expect(toAcpMcpServers('not-json')).toEqual([])
   })
 })

@@ -14,6 +14,9 @@ vi.mock('@/lib/db', () => ({
       update: mockUpdate,
       delete: mockDelete,
     },
+    task: { updateMany: vi.fn() },
+    sessionMember: { updateMany: vi.fn() },
+    $transaction: (ops: Array<Promise<unknown>>) => Promise.all(ops),
   },
 }))
 
@@ -93,6 +96,22 @@ describe('PUT /api/agents/[id]', () => {
     await PUT(makeReq('PUT', { tools: ['tool1', 'tool2'] }), params)
     const data = mockUpdate.mock.calls[0][0].data
     expect(data).toHaveProperty('tools', '["tool1","tool2"]')
+  })
+
+  it('accepts Codex as a platform', async () => {
+    mockFindUnique.mockResolvedValueOnce({ id: 'a1', platform: 'claude-code' })
+    mockUpdate.mockResolvedValueOnce({ id: 'a1', platform: 'codex' })
+    const res = await PUT(makeReq('PUT', { platform: 'codex' }), params)
+    expect(res.status).toBe(200)
+    expect(mockUpdate.mock.calls[0][0].data).toHaveProperty('platform', 'codex')
+  })
+
+  it('rejects an unknown platform', async () => {
+    mockFindUnique.mockResolvedValueOnce({ id: 'a1', platform: 'claude-code' })
+    const res = await PUT(makeReq('PUT', { platform: 'antigravity' }), params)
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: expect.stringContaining('platform must be') })
+    expect(mockUpdate).not.toHaveBeenCalled()
   })
 })
 

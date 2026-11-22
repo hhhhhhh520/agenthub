@@ -414,7 +414,7 @@ function parseAgentTools(tools?: string): string[] {
  */
 export async function executeTaskBatch(
   tasks: ScheduledTask[],
-  agents: Array<{ id?: string; name: string; systemPrompt: string; platform: string; model?: string; baseUrl?: string; apiKey?: string; permissionMode?: string; tools?: string }>,
+  agents: Array<{ id?: string; name: string; systemPrompt: string; platform: string; model?: string; baseUrl?: string; apiKey?: string; permissionMode?: string; tools?: string; sessionId?: string }>,
   onChunk: (agentId: string, chunk: StreamChunk) => void,
   chatSessionId?: string,
   projectDir?: string,
@@ -502,6 +502,7 @@ export async function executeTaskBatch(
           model: agent.model || undefined,
           baseUrl: agent.baseUrl,
           apiKey: agent.apiKey,
+          sessionId: task.sessionId || agent.sessionId,
           permissionMode: agent.permissionMode as AdapterConfig['permissionMode'],
           mcpConfig,
           agentId: agentId,

@@ -1,5 +1,5 @@
 # AgentHub 项目进度
-> 创建时间: 2026-05-22 | 最后更新: 2026-11-20
+> 创建时间: 2026-05-22 | 最后更新: 2026-11-22
 
 ## 项目概述
 **项目地址**: <repo> | **技术选型**: Next.js 16 + Prisma 7 + SQLite + Claude Code CLI + OpenCode CLI | **目标**: IM 风格多 Agent 协作平台
@@ -354,6 +354,7 @@
 | U14 真实 CLI 三次尝试（0/3 PASS） | 独立 DB + 全新项目 + 真实 OpenCode（mimo；Run2 架构师两次 180s stall 后第 3 次成功）。Run1/Run2：执行后 projectDir 不变、Accept/Reject/Rollback 只写/不动/回滚对应文件、最终回 baseline；验证门在 `VERIFY_RESULT: FAIL` 时阻止 done。Run1/2/3 验证均 FAIL，根因是跨 Agent 文件 id/class 漂移（`todo-*` vs `task-*`、`new-item` vs `task-input`）；Run3 加了 index→styles→app→verify 依赖链仍未对齐；输入未固定，不能算合格验收。报告 `docs/reports/2026-11-19-u14-closeout/` | 2026-11-20 |
 | U14 三处 P1 修复 + 固定输入 3/3 PASS | 新增 `retry-input.ts` 让 U14/legacy 重试描述携带上一轮纠偏原因；验证门区分 `pass/fail/waiting`，未启动的验证任务不再被写成 failed；chat-router 的 exec→done 改为共用 `evaluateSystemVerification`；U14 验证失败时把报告写回上游代码任务并自动重跑（最多 3 回合）；补 U14 60s heartbeat，避免 GET stuck reset 与长任务竞态。固定输入 Run6/7/8：三次全新 DB/项目、依赖链 index→styles→app→verify、均 `VERIFY_RESULT: PASS`、Accept index / Reject app / Accept styles / Rollback styles/index 全部 200、最终 baseline、analytics `idle→align_pm→align_arch→exec→done`。全量 181 files / 1796 passed / 3 skipped，build ✓。U14 仍默认 off | 2026-11-20 |
 | U14 默认 on 前置阻塞项（文件锁 + 证据权限） | Accept 写回/删除遇 `EBUSY`/`EPERM`/`EACCES` 按 100/300/900ms 重试 3 次，耗尽返回 409 `ACCEPT_FILE_LOCKED`（操作日志保留，启动恢复兜底）；`backups/evidence` 与子目录收紧为 `0o700`，证据文件 `0o600`，无 POSIX mode 平台 best effort。新增 `tests/u14-accept-file-lock.test.ts`、`tests/u14-file-retry.test.ts`、`tests/u14-evidence-permissions.test.ts` 及路由 409 映射回归。全量 184 files / 1805 passed / 3 skipped，build ✓。U14 仍默认 off | 2026-11-20 |
+| ACP 三助手统一接入（实验，默认关闭） | 新增 `@agentclientprotocol/sdk@2.9.1`（项目依赖）；`claude-agent-acp@0.109.1` / `codex-acp@2.9.0` 安装到 `D:\agenthub-acp`，cache 到 `D:\opencode-cache\npm`。新增 `acp-adapter.ts` / `acp-agents.ts` / `resume-id.ts`；ProcessRegistry 外部 entry（stop/delete/权限 requestId）；`AGENTHUB_AGENT_TRANSPORT=acp` 统一开关，旧接法保留。修复批次 `executeTaskBatch` 丢任务级 `sessionId`；`buildMCPConfig` 在 `next start` 未编译 MCP 时回退 `npx tsx`；Claude 插件 `Notice:` 不再污染结果；U14 Reject 复用严格 worktree 清理。真实 Run9 普通混合 + Run11 U14 混合均 `VERIFY_RESULT: PASS`，三家工具均参与；Run11 Accept/Reject/Accept/Rollback/Rollback 全 200，最终 baseline。Claude 允许/拒绝/停止实测；OpenCode/Codex 默认工作区内写入不逐次确认。全量 190 files / 1833 passed / 5 skipped，build ✓。U14 与 ACP 均默认 off | 2026-11-22 |
 
 ### ⏳ 进行中
 

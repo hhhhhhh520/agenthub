@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { sweepWithCurrentConfigs } from '@/lib/services/claude-cfg-maintenance'
 import { summarizeAgentPresence } from '@/lib/agent-presence'
+import { isAgentPlatform } from '@/lib/adapter/transport'
 
 // 导出供测试验证：如果有人修改这些值，测试会同步感知
 export const XSS_TAG_RE = /<[a-zA-Z][^>]*>/
@@ -64,6 +65,9 @@ export async function POST(request: Request) {
 
   if (platform !== undefined && typeof platform !== 'string') {
     return NextResponse.json({ error: 'platform must be a string' }, { status: 400 })
+  }
+  if (platform !== undefined && !isAgentPlatform(platform)) {
+    return NextResponse.json({ error: 'platform must be claude-code, opencode or codex' }, { status: 400 })
   }
   if (accentColor !== undefined && typeof accentColor !== 'string') {
     return NextResponse.json({ error: 'accentColor must be a string' }, { status: 400 })

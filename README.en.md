@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1805%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1833%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -42,7 +42,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Contract v1** — `<authoritative_input>`, `declaredFiles`, and `outputSchema` make agent-to-agent handoffs explicit instead of prompt-only.
 - **File-boundary audits** — a shadow-git diff after each batch. Undeclared sensitive paths fail the whole batch; ordinary out-of-scope changes are warnings, and shared files are never auto-deleted.
 - **Task-level isolation & review (experimental, off by default)** — with `AGENTHUB_U14_ISOLATION=on`, tasks run in private git worktrees; Accept writes back to `projectDir`, with task-level Diff / Reject / Rollback. Fixed-input real-CLI acceptance is 3/3 PASS; the flag remains off pending an explicit decision.
-- **Two CLI adapters** — Claude Code and OpenCode behind one interface, with tool allowlists, `default`/`auto` permission modes, process pooling, and config fingerprinting.
+- **Three assistant adapters (experimental, off by default)** — Claude Code, OpenCode and Codex behind one interface. `AGENTHUB_AGENT_TRANSPORT=acp` enables the shared ACP v1 transport; unset keeps the legacy Claude/OpenCode path. Codex has ACP only. Adapters live outside the project and are never downloaded at startup.
 - **Role identity & permission guardrails** — agents speak as their role instead of the CLI; OpenCode sessions use auto mode, and identity/platform changes reset stale CLI sessions.
 - **Session management** — search, project/time grouping, rename, auto-title from the first request, and bulk archive/delete.
 - **Readable tasks & system events** — batched task progress with system checks separated, warnings consolidated into a system-event drawer, and downloadable traces. Legacy system copy is marked as historical while the raw record stays intact.
@@ -114,7 +114,9 @@ Baseline (2026-11-16): **162 test files, 1,687 passed / 3 skipped**. CI runs on 
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)
-- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 fixed-input real-CLI acceptance 3/3 PASS; flag off by default; remaining non-blocking items
+- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP three-assistant transport connected (experimental, off by default)
+- [ACP three-assistant transport](docs/design/acp-agent-transport.md) (Chinese) — shared ACP v1, resume ids, permissions/stop/MCP, capability differences
+- [ACP three-assistant acceptance (2026-11-22)](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) (Chinese) — mixed normal/U14 runs, confirm/deny/stop, untested items
 - [U14 isolated workspace](docs/design/u14-isolated-workspace.md) (Chinese) — implemented and accepted 3/3, default `AGENTHUB_U14_ISOLATION=off`
 - [v2 design decisions](docs/design/agenthub-v2-design-decisions.md)
 - [Workspace and permissions](docs/design/workspace-and-permissions.md)

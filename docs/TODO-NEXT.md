@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 核心已实现；收尾批次代码已实现、确定性 parity harness 已通过；固定输入真实 CLI Run6/7/8 三次全部 `VERIFY_RESULT: PASS`，隔离/审查/回滚/analytics 一致；Accept 文件锁重试与证据目录权限已补齐；U14 仍默认 off，等待用户决定是否翻 on** | 代码基线：`feature/u14-isolated-workspace`（未推送） | 基线：**184 files / 1805 passed / 3 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS；Phase 2.8 ACP 三助手实验接法已接通（默认关闭）；U14 仍默认 off，等待用户决定是否翻 on** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**190 files / 1833 passed / 5 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -228,6 +228,23 @@
 
 - [x] 代码、定向/全量测试、build、docs:check 全过；parity harness 通过；三次真实 CLI 全部满足上述条件。
 - [ ] **是否把 `AGENTHUB_U14_ISOLATION` 默认改为 `on`：等待用户明确决定。** 当前仍保持 `off`。
+
+## Phase 2.8 — ACP 三助手统一接入（实验，默认关闭）
+
+> 状态：**OpenCode / Claude Code / Codex 已用同一 ACP v1 接法接入主流程**；`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，未设置时旧接法不变。普通混合任务与 U14 混合任务均通过；Claude 的确认/拒绝/停止走通；OpenCode/Codex 默认模式对工作区内写入不逐次确认。证据见 [`reports/2026-11-22-acp-three-agent-acceptance`](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
+
+- [x] SDK 作为项目依赖；两个转接包与缓存放 D 盘，AgentHub 启动不联网下载。
+- [x] 公共 ACP 客户端 + 三家启动/能力差异；只调用已声明能力。
+- [x] 外部进程注册到 ProcessRegistry：会话归属、`session/cancel`、权限 requestId、stop/delete 复用现有入口。
+- [x] 任务级恢复标识 `acp:v1:<platform>:<cwdScope>:<sessionId>`；旧标识双向兼容。
+- [x] 三助手混合任务（普通 + U14）与 Claude 允许/拒绝/停止实测。
+- [ ] OpenCode/Codex 逐次写入确认（需自定义 agent / permission profile）。
+- [ ] 真实失败（进程提前退出）与重做逐助手实测；适配器级 fake agent 已覆盖。
+- [ ] 中文 + 空格路径、角色改名后下一轮、关页面恢复查看。
+- [ ] 三家工具白名单等价（ACP v1 无统一字段，按各自配置记录差异）。
+- [ ] U14 混合任务重复三次（本轮 1 次通过）。
+
+**门**：以上未测项补齐前，只报告“实验接法已接通”，不报告“三助手完全等价”；是否默认开启由用户决定。
 
 ## Phase 3 — LATER（触发式，不主动做）
 

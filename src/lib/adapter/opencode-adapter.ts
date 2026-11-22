@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { createHash } from 'node:crypto'
 import type { AgentAdapter, AdapterConfig, AgentTask, StreamChunk } from './types'
 import { processRegistry, type SpawnConfig } from './process-registry'
+import { normalizeLegacySessionId } from './resume-id'
 import { claudeEnvScrub } from './claude-code-env'
 import { buildOpenCodePermissionYaml, buildOpenCodeToolsYaml } from './opencode-permissions'
 
@@ -167,7 +168,7 @@ export class OpenCodeAdapter implements AgentAdapter {
   async connect(config: AdapterConfig): Promise<void> {
     this.config = config
     this.workDir = config.workDir || join(process.cwd(), 'workspaces', `opencode-${Date.now()}`)
-    if (config.sessionId) this.sessionId = config.sessionId
+    if (normalizeLegacySessionId(config.sessionId)) this.sessionId = normalizeLegacySessionId(config.sessionId)!
     this.agentId = config.agentId
     this.chatSessionId = config.chatSessionId
     this.allowedTools = config.allowedTools

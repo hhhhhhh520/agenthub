@@ -1,0 +1,126 @@
+# ACP 三助手真实验收（2026-11-22）
+
+> 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程。**
+> 普通混合任务与 U14 混合任务均 `VERIFY_RESULT: PASS`；U14 的 Accept / Reject / Rollback 全部 200，
+> 三份目录快照符合预期。
+>
+> 未完成：真实失败/重做、中文+空格路径、角色改名、UI 刷新恢复、OpenCode/Codex 的逐次写入确认。
+> **接法仍默认关闭**；U14 仍默认关闭。
+
+## 1. 环境
+
+| 项 | 值 |
+|---|---|
+| 分支 | `feature/acp-agent-transport` |
+| ACP SDK | `@agentclientprotocol/sdk@2.9.1`（项目依赖） |
+| Claude 转接 | `@agentclientprotocol/claude-agent-acp@0.109.1`，`D:\agenthub-acp` |
+| Codex 转接 | `@agentclientprotocol/codex-acp@2.9.0`，`D:\agenthub-acp` |
+| OpenCode | `2.3.2`（ACP v1） |
+| Claude Code | `2.1.316`（`CLAUDE_CODE_EXECUTABLE` 复用已有 OAuth 登录） |
+| Codex | `0.167.0-alpha.3.2`（`CODEX_PATH` 复用桌面版；bundled 0.171 未使用） |
+| npm cache | `D:\opencode-cache\npm`（约 417 MB） |
+
+原始能力探测与平台检测见 `environment.json`、`platform-detect.json`。
+
+## 2. 普通三助手混合任务（Run 9）
+
+- 会话：`a4fb2e8a-2e12-4b06-abe6-10729056fdc9`
+- 配置：`AGENTHUB_AGENT_TRANSPORT=acp`，`AGENTHUB_U14_ISOLATION=off`，`AGENTHUB_DECISION_MODEL` 临时清空，
+  `permissionMode=auto`。
+- 任务与助手：
+
+| 任务 | 助手 | 平台 | 结果 |
+|---|---|---|---|
+| index.html | 前端工程师 | OpenCode | completed |
+| styles.css | 测试工程师 | Claude Code | completed |
+| app.js | 后端工程师 | Codex | completed |
+| 系统验证 | 测试工程师 | Claude Code | completed，`VERIFY_RESULT: PASS` |
+
+- 最终 `phase=done`；`Task.cliSessionId` 分别为 `acp:v1:opencode:` / `acp:v1:claude-code:` / `acp:v1:codex:`。
+- 证据：`run9-report.json`、`run9-driver.log`、`run9-server.log`。
+
+## 3. U14 三助手混合任务（Run 11）
+
+- 会话：`431bb4be-b1e8-48e6-b5ed-7a61d3eef2b9`
+- 配置：`AGENTHUB_AGENT_TRANSPORT=acp`，`AGENTHUB_U14_ISOLATION=on`（仅测试进程），独立 workspace root，
+  `permissionMode=auto`，决策快模型临时清空。
+- 结果：4 个任务全部 completed；验证 `VERIFY_RESULT: PASS`；回合前 `phase=done`。
+- 审查动作：
+
+| 动作 | 结果 |
+|---|---|
+| Accept index.html | 200，`recoveryPending:false` |
+| Reject app.js | 200，`recoveryPending:false` |
+| Accept styles.css | 200，`recoveryPending:false` |
+| Rollback styles.css | 200 |
+| Rollback index.html | 200 |
+
+- 目录 diff：
+
+| 阶段 | added | removed | modified |
+|---|---|---|---|
+| 执行前 → 执行后 | — | — | — |
+| 执行后 → Accept index | `index.html` | — | — |
+| Accept index → Reject app | — | — | — |
+| Reject app → Accept styles | `styles.css` | — | — |
+| Accept styles → 最终回滚 | — | `index.html`、`styles.css` | — |
+| 最终 vs 执行前 | — | — | — |
+
+- 这次还修复了一个真实 U14 清理缺口：拒绝 app 时，验证任务留下“已注销但目录仍存在”的孤儿 worktree，
+  旧 `removeWorktreeAndBranch` 只调 `removeTaskWorktree`，会报 `recoveryPending` 并阻塞后续 Accept。
+  现在复用 `removeTaskWorktreeStrict`（目录 + Git 注册项 + branch 三段检查，孤儿目录可删）。
+- 证据：`run11-report.json`、`run11-driver.log`、`run11-server.log`、
+  `run11-snapshot-before.json`、`run11-snapshot-after-execution.json`、`run11-snapshot-after-accept-index.json`、
+  `run11-snapshot-after-reject-app.json`、`run11-snapshot-after-accept-styles.json`、`run11-snapshot-after-rollback.json`。
+
+## 4. 私聊确认 / 拒绝 / 停止（Run 12）
+
+统一用 `permissionMode=default` + 私聊 + “创建 `permission-ok.txt`”：
+
+| 助手 | 行为 | permission_request | 文件 | 结论 |
+|---|---|---|---|---|
+| Claude Code | 允许一次 | 1 次 | 存在，内容 `hello` | ✅ API 审批链路通过 |
+| Claude Code | 拒绝 | 1 次 | 不存在 | ✅ 拒绝后不写文件 |
+| Claude Code | 等待确认时 stop | 1 次 | 不存在 | ⚠️ stop 返回 202 `unconfirmed`（进程随后退出），沿用现有“未确认不报成功”语义 |
+| OpenCode | 允许 | **0 次** | 存在 | ⚠️ 默认 build 模式直接写，未提供逐次确认 |
+| Codex | 允许 | **0 次** | 存在 | ⚠️ `workspace-write` 内写入直接执行，未提供逐次确认 |
+
+- Claude 的 `permission_request` 通过现有 `POST /api/sessions/[id]/permission` 返回 200；
+  `permission_cancel` 在 stop 时清理卡片。
+- 证据：`result-*.json`、`driver-*.log`、`run12-server.log`。
+
+## 5. 决策与恢复
+
+- 决策快模型（`.env.local` 的 `AGENTHUB_DECISION_MODEL`）**临时移走**后，Orchestrator 决策改走
+  `executeSingleAgent` → ACP；Run 9/11 的 PM 确认、架构拆解、执行均正常，证明不是旧 CLI 旁路。
+- 批次恢复标识：`executeTaskBatch` 现在按任务传 `Task.cliSessionId`；新增
+  `tests/acp-batch-wiring.test.ts` 守卫，避免同一 agent 多任务时拿到别的任务 session。
+- 角色/平台变更仍走 `invalidateAgentCliSessions`；redo/纠偏仍走 `invalidateCliSession`。
+
+## 6. 未完成 / 阻塞项
+
+| 项 | 状态 |
+|---|---|
+| 真实失败（进程提前退出）与重做 | 适配器级 fake agent 已覆盖；真实三助手未逐一跑 |
+| 中文 + 空格路径 | 未跑 |
+| 角色改名后下一轮 | 未跑 |
+| 关闭页面后恢复查看 | 未跑（沿用现有 SSE/events 语义） |
+| OpenCode / Codex 逐次写入确认 | 未实现等价；需自定义 agent/permission profile |
+| 工具白名单三家等价 | ACP v1 无统一字段；OpenCode/Claude/Codex 各自配置，未宣称等价 |
+| U14 连续三次 | 本轮 1 次混合 U14 通过；未重复三次 |
+
+## 7. 复现
+
+```powershell
+# 环境
+$env:AGENTHUB_AGENT_TRANSPORT='acp'
+$env:AGENTHUB_ACP_HOME='D:\agenthub-acp'
+$env:AGENTHUB_DECISION_MODEL=''   # 并临时移走 .env.local 的同名配置
+$env:AGENTHUB_U14_ISOLATION='off' # U14 验收时临时 on
+
+# 项目
+npm run build
+npm start -- -p 3100 -H 127.0.0.1
+```
+
+测试库与项目目录均为临时目录；证据见本目录文件。

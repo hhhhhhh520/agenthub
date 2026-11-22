@@ -13,14 +13,22 @@ describe('createAdapter', () => {
     expect(adapter.constructor.name).toBe('OpenCodeAdapter')
   })
 
-  it('should default to ClaudeCodeAdapter for unknown platform', () => {
-    const adapter = createAdapter({ platform: 'unknown' as any })
-    expect(adapter.constructor.name).toBe('ClaudeCodeAdapter')
+  it('throws for an unknown platform instead of silently falling back to Claude', () => {
+    expect(() => createAdapter({ platform: 'unknown' as any })).toThrow(/未知的 Agent 平台/)
   })
 
-  it('should default to ClaudeCodeAdapter when platform is not specified', () => {
-    const adapter = createAdapter({ platform: undefined as any })
-    expect(adapter.constructor.name).toBe('ClaudeCodeAdapter')
+  it('throws when platform is not specified', () => {
+    expect(() => createAdapter({ platform: undefined as any })).toThrow(/未知的 Agent 平台/)
+  })
+
+  it('throws a clear error for Codex when the ACP transport is off', () => {
+    expect(() => createAdapter({ platform: 'codex' })).toThrow(/Codex.*ACP/)
+  })
+
+  it('creates AcpAdapter for all three platforms when ACP is selected', () => {
+    for (const platform of ['claude-code', 'opencode', 'codex'] as const) {
+      expect(createAdapter({ platform, transport: 'acp' }).constructor.name).toBe('AcpAdapter')
+    }
   })
 })
 

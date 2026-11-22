@@ -1,0 +1,118 @@
+{
+  "platform": "claude-code",
+  "behavior": "allow",
+  "sessionId": "6a6c8252-3879-47cf-b950-4dc062bce110",
+  "permissionCount": 1,
+  "fileExists": true,
+  "content": "hello\n",
+  "stopSent": false,
+  "eventTypes": [
+    "status",
+    "session",
+    "status",
+    "tool_use",
+    "tool_result",
+    "tool_result",
+    "permission_request",
+    "tool_result",
+    "tool_result",
+    "text",
+    "status",
+    "done"
+  ],
+  "events": [
+    {
+      "agentId": "测试工程师",
+      "type": "status",
+      "content": "执行中..."
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "session",
+      "content": "acp:v1:claude-code:547947ad7753d5b9:3347f0f7-5a68-49f1-9d22-ac0ee8bcd439"
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "status",
+      "content": "title:permission-ok.txt 文件写入"
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_use",
+      "content": "Preparing file…",
+      "data": {
+        "toolName": "Preparing file…",
+        "toolInput": {}
+      },
+      "seq": 1
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_result",
+      "content": "tool update",
+      "data": {
+        "toolName": "Write permission-ok.txt"
+      },
+      "seq": 2
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_result",
+      "content": "tool update",
+      "data": {
+        "toolName": "tool"
+      },
+      "seq": 3
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "permission_request",
+      "content": "",
+      "data": {
+        "requestId": "acp-c133609b-d5be-4802-b123-fce7f01bb38d",
+        "toolName": "Write permission-ok.txt",
+        "toolInput": {
+          "file_path": "C:\\Users\\18387\\AppData\\Local\\Temp\\opencode\\agenthub-acp-20261122\\run12\\project\\permission-ok.txt",
+          "content": "hello\n"
+        }
+      },
+      "seq": 4
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_result",
+      "content": "tool update",
+      "data": {
+        "toolName": "tool"
+      },
+      "seq": 5
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_result",
+      "content": "completed",
+      "data": {
+        "toolName": "tool"
+      },
+      "seq": 6
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "text",
+      "content": "DONE"
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "status",
+      "content": "completed:end_turn"
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "done",
+      "content": "DONE",
+      "data": {
+        "quality": "good"
+      }
+    }
+  ]
+}

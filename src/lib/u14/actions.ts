@@ -3,7 +3,7 @@ import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs'
 import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
-import { git, gitBuffer, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff, removeTaskWorktree } from '@/lib/u14/workspace'
+import { git, gitBuffer, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff, removeTaskWorktreeStrict } from '@/lib/u14/workspace'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { samePath } from '@/lib/u14/paths'
 import { parseReviewState, canAcceptTaskWithGraph, withReviewStatus, isDependencySatisfied, type ReviewEvent } from '@/lib/u14/review'
@@ -156,7 +156,7 @@ async function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePath
     git(['-C', paths.integration, 'branch', '-D', `task/${taskId}`])
   } catch { /* best effort */ }
   try {
-    await removeTaskWorktree({ sessionId: paths.sessionId, taskId, workspaceRoot })
+    await removeTaskWorktreeStrict({ sessionId: paths.sessionId, taskId, workspaceRoot })
   } catch {
     if (existsSync(join(paths.tasksDir, taskId))) removed = false
   }

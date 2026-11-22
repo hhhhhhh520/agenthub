@@ -1,0 +1,101 @@
+# ACP 三助手统一接入（OpenCode / Claude Code / Codex）
+
+> 状态：**实验接法，默认关闭**；`AGENTHUB_AGENT_TRANSPORT=acp` 才启用。旧 Claude Code / OpenCode 接法保留。U14 继续默认关闭。
+>
+> 验收证据：[`docs/reports/2026-11-22-acp-three-agent-acceptance`](../reports/2026-11-22-acp-three-agent-acceptance/README.md)
+
+## 1. 目标与开关
+
+- 一个服务端开关：`AGENTHUB_AGENT_TRANSPORT=acp`。不设置/其他值 = 旧 CLI 接法。
+- 平台值继续使用 `claude-code` / `opencode`，新增 `codex`；`Agent.platform` 仍为字符串，无 schema 变更。
+- AgentHub **启动时不会下载任何东西**：
+  - `@agentclientprotocol/sdk@2.9.1` 是项目依赖；
+  - 两个转接包安装在 `AGENTHUB_ACP_HOME`（默认 `D:\agenthub-acp`）；
+  - 复用本机 `claude.exe`（`CLAUDE_CODE_EXECUTABLE`）与 `codex.exe`（`CODEX_PATH`）。
+- 关闭开关时，`codex` 明确报“目前只有 ACP 接法”，不会回落 Claude。
+
+## 2. 进程与协议生命周期
+
+一套 `AcpAdapter`（`src/lib/adapter/acp-adapter.ts`）覆盖三家，差异集中在
+`src/lib/adapter/acp-agents.ts`：
+
+1. `connect()`：解析启动命令/环境 → spawn → **先注册**到 `ProcessRegistry` → 建立 ACP v1 连接 → `initialize`。
+2. `send()`：首次发送时创建/恢复会话（需要 `task.systemPrompt`）→ `session/prompt` → 把 `session/update` 转成 `StreamChunk` → 结束后 `session/close`。
+3. 每个连接只有一处读取 stdout（SDK 的 NDJSON 流）；stderr 只进诊断缓冲，不混入结果。
+4. 进程归属从 spawn 起就是 `chatSessionId`，因此握手/等待确认阶段也能被 stop/delete 终止。
+
+### 恢复标识
+
+`Task.cliSessionId` / `SessionMember.cliSessionId` 继续复用，不新增字段。ACP 值格式：
+
+```
+acp:v1:<platform>:<sha256(platform + cwd)[0:16]>:<acp sessionId>
+```
+
+- 平台或工作目录变化 → 新会话；
+- 旧 Claude/OpenCode 标识原样保留，ACP 不消费；
+- 旧接法通过 `normalizeLegacySessionId()` 忽略 `acp:` 前缀，避免把 ACP id 传给 CLI；
+- redo/纠偏/角色或平台变更继续走 `invalidateCliSession` 统一入口。
+
+批量任务由 `ScheduledTask.sessionId` 按任务传入 `connect()`；修复了旧批次只传 agent 级
+sessionId、任务级恢复标识丢失的问题。
+
+## 3. 能力矩阵（实测）
+
+| 能力 | OpenCode 2.3.2 | Claude Agent ACP 0.109.1 + Claude 2.1.316 | Codex ACP 2.9.0 + codex 0.167 |
+|---|---|---|---|
+| ACP v1 | ✅ | ✅ | ✅ |
+| `session/load` | ✅ | ✅ | ✅ |
+| `session/resume` | ✅ | ✅ | ✅ |
+| `systemPrompt` | ❌ 未声明；发送会被静默忽略 | ✅ append + override | ✅ append |
+| 模型选择 | `model` config option | `model` config option | `model` config option |
+| 模式 | `mode`（build/plan） | `default` / `acceptEdits` / … | `read-only` / `workspace-write` / `agent` / full |
+| 逐次文件确认 | 默认 build 直接写（未见 permission request） | ✅ Write 会发 permission request | workspace-write 内写入直接执行（未见 permission request） |
+| MCP stdio | ✅ | ✅ | ✅ |
+| 插件尾注 | — | 会追加 `Notice:`，适配器已过滤出结果 | — |
+
+系统提示策略：Claude/Codex 用 ACP 标准 `systemPrompt.append`；OpenCode 只能把角色提示作为
+用户消息前缀，**优先级不等价**，验收表单独标注。
+
+## 4. 权限与停止
+
+- ACP 权限请求 → 生成稳定 `requestId` → 复用现有 `permission_request` / `permission_cancel` 事件和
+  `POST /api/sessions/[id]/permission`。
+- 用户“允许一次”映射 `allow_once`；“拒绝”映射 `reject_once`。没有 once 选项时取消并显式报错，
+  绝不自动选择 `allow_always`。
+- 自动模式（`permissionMode=auto`）只自动选择 `allow_once`，不会升级为 always。
+- `ProcessRegistry` 新增外部 entry：`cancelByOwnerSession` / `gracefulKillEntry` 先调用
+  `session/cancel`，再按现有 5s+5s 终止与 `unconfirmed` 语义处理；等待确认时的请求会被取消并清卡片。
+- 浏览器断开仍只停止推流，后台执行继续（沿用现有 chat SSE 语义）。
+
+## 5. 失败语义
+
+- 启动/握手失败、进程提前退出、无输出超时均抛错 → 现有执行流程把任务标 failed；
+- prompt 已发出后连接断开 → 错误进入 `failedTaskReasons`，不自动重放文件操作；
+- 空响应仍由 `EMPTY_RESPONSE` 兜底；
+- Claude 插件尾注 `Notice:` 被映射为 status，不写入任务结果，避免污染 `VERIFY_RESULT` 最后一行。
+
+## 6. MCP / 工作目录
+
+- `buildMCPConfig()` 保留；`toAcpMcpServers()` 转成 ACP 数组，env 从对象转 `{name,value}[]`。
+- ACP 要求 stdio command 为绝对路径；Windows `.cmd` shim 用绝对 `cmd.exe` 包装。
+- `next start` 没有编译 `src/mcp-server` 时，`buildMCPConfig()` 回退 `npx tsx`（与 dev 一致），
+  避免 ACP 会话等待不存在的 JS MCP server。
+- 普通执行使用 `projectDir`；U14 使用 `workDirByTaskId` 的 task worktree；结构化决策继续使用
+  `tmpdir()/agenthub-analysis`（适配器会按需创建）。
+
+## 7. 回滚
+
+- 不设置 `AGENTHUB_AGENT_TRANSPORT=acp`：现有 Claude/OpenCode 接法完全不变；Codex 明确不可用。
+- 已写入的 `acp:` 恢复标识会被旧接法忽略，不会传给 CLI。
+- 不需要 Prisma migration；没有新增 `Agent.platform` 枚举约束。
+- 两个转接包在项目外，删除 `D:\agenthub-acp` 即可撤回外部程序，不影响项目构建。
+
+## 8. 已知差异 / 未完成
+
+- OpenCode ACP：没有 `systemPrompt` 能力；默认 build 模式对工作区内写入不逐次确认。
+- Codex ACP：默认 `workspace-write` 对工作区内写入不逐次确认；逐工具白名单需自定义 permission profile。
+- 工具白名单：ACP v1 没有统一字段；OpenCode 仍靠受管 agent/XDG 配置，Claude 靠 settings/权限，
+  Codex 靠 mode/sandbox。三家不宣称完全等价。
+- 真实失败/重做、中文+空格路径、角色改名、UI 刷新恢复仍待补测（见验收表）。
+- 不要把本接法当作安全沙箱；ACP 适配器仍是本机进程，系统提示与权限遵循各助手自身策略。

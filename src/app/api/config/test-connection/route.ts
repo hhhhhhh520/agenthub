@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server'
-import { detectCLIPlatform } from '@/lib/cli-detect'
+import { detectCLIPlatform, detectCLIPlatforms } from '@/lib/cli-detect'
+import { platformLabel } from '@/lib/adapter/transport'
 import { testLLMConnection } from '@/lib/llm-connection'
 
 type DraftBody = {
   apiKey?: unknown
   model?: unknown
   baseUrl?: unknown
+  platform?: unknown
 }
 
 function sanitizeError(error: unknown): string {
@@ -47,16 +49,28 @@ export async function POST(request: Request) {
   }
 
   try {
-    const cliPlatform = detectCLIPlatform()
-    if (cliPlatform) {
+    const requested = typeof raw?.platform === 'string' ? raw.platform : ''
+    const cli = requested
+      ? detectCLIPlatforms().find(p => p.platform === requested)
+      : (() => {
+          const legacy = detectCLIPlatform()
+          const detected = legacy ? detectCLIPlatforms().find(p => p.platform === legacy) : undefined
+          return detected || (legacy ? { platform: legacy, version: '' } : undefined)
+        })()
+    if (cli) {
       return NextResponse.json({
         success: true,
-        platform: cliPlatform,
-        message: `检测到 ${cliPlatform === 'claude-code' ? 'Claude CLI' : 'OpenCode CLI'}`,
+        platform: cli.platform,
+        message: `检测到 ${platformLabel(cli.platform)}${cli.version ? `（${cli.version}）` : ''}`,
       })
     }
 
-    return NextResponse.json({ success: false, error: '未检测到 CLI，请安装 Claude CLI 或 OpenCode CLI' })
+    return NextResponse.json({
+      success: false,
+      error: requested
+        ? `未检测到 ${platformLabel(requested)}`
+        : '未检测到 CLI，请安装 Claude CLI / OpenCode CLI / Codex CLI',
+    })
   } catch (e) {
     return NextResponse.json({
       success: false,

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { assertOkResponse } from '@/lib/http-error'
 import { ONBOARDING_CHECKLIST } from '@/lib/onboarding'
+import { platformLabel } from '@/lib/adapter/transport'
 
 interface Props {
   open: boolean
@@ -29,6 +30,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
   const [importedInfo, setImportedInfo] = useState<{ model: string; baseUrlMasked: string } | null>(null)
 
   const [detectedPlatform, setDetectedPlatform] = useState<string | null>(null)
+  const [detectedPlatforms, setDetectedPlatforms] = useState<Array<{ platform: string; version?: string; acpAvailable?: boolean }>>([])
   const [detecting, setDetecting] = useState(false)
 
   useEffect(() => {
@@ -46,6 +48,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
       setImported(false)
       setImportedInfo(null)
       setDetectedPlatform(null)
+      setDetectedPlatforms([])
       setDetecting(false)
     }
   }, [open])
@@ -57,9 +60,12 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
       const res = await fetch('/api/config/detect-platform', { method: 'POST' })
       await assertOkResponse(res, '检测平台失败')
       const data = await res.json()
-      setDetectedPlatform(data.cliAvailable ? data.platform : null)
+      const list = Array.isArray(data.platforms) ? data.platforms : []
+      setDetectedPlatforms(list)
+      setDetectedPlatform(data.cliAvailable ? (list[0]?.platform || data.platform) : null)
     } catch {
       setDetectedPlatform(null)
+      setDetectedPlatforms([])
     } finally {
       setDetecting(false)
     }
@@ -106,7 +112,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
       const res = await fetch('/api/config/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey, model, baseUrl }),
+        body: JSON.stringify({ apiKey, model, baseUrl, platform: detectedPlatform }),
       })
       await assertOkResponse(res, '连接测试失败')
       const data = await res.json()
@@ -233,15 +239,31 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
               {!detecting && detectedPlatform && (
                 <div className="bg-green-50 text-green-700 p-3 rounded text-sm space-y-1">
                   <p className="font-medium">
-                    检测到 {detectedPlatform === 'claude-code' ? 'Claude CLI' : 'OpenCode CLI'}
+                    检测到 {platformLabel(detectedPlatform)}
                   </p>
                   <p>Orchestrator 将使用 CLI 平台执行任务，无需配置 API Key。</p>
+                  {detectedPlatforms.length > 1 && (
+                    <div className="pt-1">
+                      <label className="text-xs font-medium">选择默认平台</label>
+                      <select
+                        className="mt-1 w-full rounded border px-2 py-1.5 text-sm text-gray-900"
+                        value={detectedPlatform}
+                        onChange={e => setDetectedPlatform(e.target.value)}
+                      >
+                        {detectedPlatforms.map(p => (
+                          <option key={p.platform} value={p.platform}>
+                            {platformLabel(p.platform)}{p.version ? `（${p.version}）` : ''}{p.acpAvailable ? ' · ACP' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
               {!detecting && !detectedPlatform && !imported && (
                 <div className="bg-yellow-50 text-yellow-700 p-3 rounded text-sm space-y-1">
                   <p className="font-medium">未检测到 CLI 工具</p>
-                  <p>将使用 LLM API 模式。请填写 API Key，或安装 Claude CLI / OpenCode CLI。</p>
+                  <p>将使用 LLM API 模式。请填写 API Key，或安装 Claude CLI / OpenCode CLI / Codex CLI。</p>
                 </div>
               )}
 
@@ -335,7 +357,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
               <DialogTitle>预设智能体平台设置</DialogTitle>
               <DialogDescription>
                 {detectedPlatform
-                  ? `检测到 ${detectedPlatform === 'claude-code' ? 'Claude CLI' : 'OpenCode CLI'}，预设智能体将使用 CLI 平台。`
+                  ? `检测到 ${platformLabel(detectedPlatform)}，预设智能体将使用 CLI 平台。`
                   : '未检测到 CLI，预设智能体将使用 LLM API 平台。'}
               </DialogDescription>
             </DialogHeader>

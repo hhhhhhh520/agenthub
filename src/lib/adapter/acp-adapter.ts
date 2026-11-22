@@ -1,0 +1,636 @@
+import { spawn, type ChildProcess } from 'child_process'
+import { randomUUID } from 'crypto'
+import { existsSync, mkdirSync, readFileSync } from 'fs'
+import { Readable, Writable } from 'stream'
+import * as acp from '@agentclientprotocol/sdk'
+
+import { isSessionCancelled } from '@/lib/cancellation'
+import { toAcpMcpServers } from '@/lib/mcp-config'
+import type { AgentAdapter, AdapterConfig, AgentTask, StreamChunk } from './types'
+import { processRegistry, NO_DATA_TIMEOUT_MS, type SpawnConfig } from './process-registry'
+import { buildAcpLaunchSpec, type AcpLaunchSpec } from './acp-agents'
+import { acpSessionIdForResume, encodeAcpResumeId } from './resume-id'
+
+type QueueItem =
+  | { kind: 'update'; update: acp.SessionUpdate }
+  | { kind: 'chunk'; chunk: StreamChunk }
+  | { kind: 'stop'; response: acp.PromptResponse }
+  | { kind: 'error'; error: unknown }
+
+interface PendingAcpPermission {
+  resolve: (response: acp.RequestPermissionResponse) => void
+  options: acp.PermissionOption[]
+  toolTitle: string
+}
+
+class AcpTimeoutError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'AcpTimeoutError'
+  }
+}
+
+class AcpChildExitError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'AcpChildExitError'
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new AcpTimeoutError(`${label} 超时（${ms}ms）`)), ms)
+    promise.then(
+      value => { clearTimeout(timer); resolve(value) },
+      error => { clearTimeout(timer); reject(error) },
+    )
+  })
+}
+
+function textOfContent(content: acp.ContentBlock): string | null {
+  return content.type === 'text' ? content.text : null
+}
+
+function summarizeToolInput(update: acp.ToolCallUpdate | acp.ToolCall): Record<string, unknown> {
+  const raw = update.rawInput
+  if (raw && typeof raw === 'object') return raw as Record<string, unknown>
+  return {}
+}
+
+/**
+ * Unified ACP v1 client for OpenCode / Claude Code / Codex.
+ *
+ * One adapter instance owns one agent process for one task turn. The process
+ * is registered with ProcessRegistry before initialize so stop/delete can kill
+ * it during the handshake. The adapter is the only reader of ACP stdout.
+ */
+export class AcpAdapter implements AgentAdapter {
+  private config: AdapterConfig | null = null
+  private launch: AcpLaunchSpec | null = null
+  private child: ChildProcess | null = null
+  private connection: acp.ClientConnection | null = null
+  private registryKey: string | null = null
+  private effectiveRegistryKey: string | null = null
+  private spawnConfig: SpawnConfig | null = null
+  private initializeResult: acp.InitializeResponse | null = null
+  private sessionId: string | null = null
+  private sessionConfigOptions: acp.SessionConfigOption[] = []
+  private systemPromptDelivery: 'system' | 'user' = 'system'
+  private appliedModel: string | null = null
+  private appliedMode: string | null = null
+  private replaying = false
+  private replayUpdates = 0
+  private activePrompt = false
+  private closing = false
+  private stderr = ''
+  private exitError: Error | null = null
+  private queue: QueueItem[] = []
+  private queueWaiters: Array<(item: QueueItem) => void> = []
+  private pendingPermissions = new Map<string, PendingAcpPermission>()
+  private readonly idleTimeoutMs = Number(process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS) || NO_DATA_TIMEOUT_MS
+
+  async connect(config: AdapterConfig): Promise<void> {
+    this.config = config
+    const workDir = config.workDir
+    if (workDir && !existsSync(workDir)) {
+      // Structured decision calls use a dedicated temp analysis directory that
+      // may not exist yet. Project directories are still validated below.
+      mkdirSync(workDir, { recursive: true })
+    }
+    if (!workDir || !existsSync(workDir)) {
+      throw new Error(`ACP 工作目录不存在：${workDir || '(empty)'}`)
+    }
+    this.launch = buildAcpLaunchSpec(config.platform, {
+      apiKey: config.apiKey,
+      baseUrl: config.baseUrl,
+    })
+
+    const child = spawn(this.launch.command, this.launch.args, {
+      cwd: workDir,
+      env: { ...process.env, ...this.launch.env },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    this.child = child
+    child.stderr?.on('data', chunk => {
+      this.stderr += chunk.toString()
+      if (this.stderr.length > 16_000) this.stderr = this.stderr.slice(-16_000)
+    })
+    child.once('exit', (code, signal) => {
+      const message = `ACP 进程退出 code=${code ?? 'null'} signal=${signal ?? 'null'}${this.stderr ? `: ${this.stderr.slice(-1200)}` : ''}`
+      this.exitError = new AcpChildExitError(message)
+      this.cancelPendingPermissions('ACP 进程已退出')
+      if (this.activePrompt) this.pushQueue({ kind: 'error', error: this.exitError })
+    })
+
+    const spawnConfig: SpawnConfig = {
+      workDir,
+      sessionId: config.sessionId || null,
+      permissionMode: config.permissionMode,
+      mcpConfig: config.mcpConfig,
+      model: config.model,
+      chatSessionId: config.chatSessionId,
+      command: this.launch.command,
+      args: this.launch.args,
+      env: this.launch.env,
+    }
+    this.spawnConfig = spawnConfig
+    const baseKey = `acp:${config.chatSessionId || 'default'}:${config.agentId || 'default'}:${workDir}:${randomUUID()}`
+    this.registryKey = baseKey
+    this.effectiveRegistryKey = processRegistry.registerExternal(baseKey, child, spawnConfig, {
+      cancel: () => this.cancelByProtocol(),
+      permission: (requestId, result) => this.resolvePermission(requestId, result),
+    })
+
+    const input = Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>
+    const output = Readable.toWeb(child.stdout!) as ReadableStream<Uint8Array>
+    const stream = acp.ndJsonStream(input, output)
+
+    this.connection = acp.client({ name: 'AgentHub' })
+      .onRequest(acp.methods.client.session.requestPermission, ctx => this.handlePermission(ctx.params))
+      .onNotification(acp.methods.client.session.update, ctx => {
+        this.handleSessionUpdate(ctx.params)
+      })
+      .connect(stream)
+
+    try {
+      this.initializeResult = await withTimeout(
+        this.connection.agent.request(acp.methods.agent.initialize, {
+          protocolVersion: 1,
+          clientCapabilities: {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
+          clientInfo: { name: 'AgentHub', version: '0.1.0' },
+        }),
+        60_000,
+        'ACP initialize',
+      )
+    } catch (err) {
+      await this.close()
+      throw this.decorateError(err)
+    }
+
+    if (this.initializeResult.protocolVersion !== 1) {
+      await this.close()
+      throw new Error(`ACP 协议版本不兼容：期望 1，实际 ${this.initializeResult.protocolVersion}`)
+    }
+  }
+
+  getRegistryKey(): string {
+    return this.registryKey || ''
+  }
+
+  getSpawnConfig(): SpawnConfig | null {
+    return this.spawnConfig
+  }
+
+  async *send(task: AgentTask): AsyncIterable<StreamChunk> {
+    if (!this.connection || !this.config) throw new Error('ACP adapter is not connected')
+    this.queue = []
+    this.queueWaiters = []
+    this.exitError = null
+
+    await this.ensureSession(task.systemPrompt)
+    const sessionId = this.sessionId!
+    yield {
+      type: 'session',
+      content: encodeAcpResumeId(this.config.platform, this.config.workDir!, sessionId),
+    }
+
+    const prompt = await this.buildPromptBlocks(task)
+    this.activePrompt = true
+    void this.connection.agent
+      .request(acp.methods.agent.session.prompt, { sessionId, prompt })
+      .then(response => this.pushQueue({ kind: 'stop', response }))
+      .catch(error => this.pushQueue({ kind: 'error', error }))
+
+    try {
+      for (;;) {
+        if (isSessionCancelled(this.config.chatSessionId || '')) {
+          await this.cancelByProtocol()
+          throw new Error('ACP prompt cancelled: session stop requested')
+        }
+        const item = await this.nextQueueItem()
+        if (item.kind === 'error') throw this.decorateError(await this.resolveChildError(item.error))
+        if (item.kind === 'chunk') {
+          yield item.chunk
+          continue
+        }
+        if (item.kind === 'stop') {
+          if (item.response.stopReason === 'cancelled') {
+            throw new Error('ACP prompt cancelled')
+          }
+          yield { type: 'status', content: `completed:${item.response.stopReason}` }
+          return
+        }
+        const chunk = this.mapUpdate(item.update)
+        if (chunk) yield chunk
+      }
+    } finally {
+      this.activePrompt = false
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closing) return
+    this.closing = true
+    this.cancelPendingPermissions('连接关闭')
+
+    try {
+      if (this.connection && this.sessionId && this.supportsClose()) {
+        await withTimeout(
+          this.connection.agent.request(acp.methods.agent.session.close, { sessionId: this.sessionId }),
+          2_000,
+          'ACP session/close',
+        ).catch(() => {})
+      }
+    } catch { /* best effort */ }
+
+    try { this.connection?.close() } catch { /* already closed */ }
+    try { this.child?.stdin?.end() } catch { /* already closed */ }
+
+    await new Promise(resolve => setTimeout(resolve, 400))
+    if (this.child && this.child.exitCode === null && this.registryKey && this.spawnConfig) {
+      processRegistry.killEntry(this.registryKey, this.spawnConfig)
+    }
+    if (this.child && this.effectiveRegistryKey) {
+      processRegistry.unregisterExternal(this.effectiveRegistryKey, this.child)
+    }
+    this.connection = null
+    this.child = null
+  }
+
+  // ── Session setup ──────────────────────────────────────────────────────
+
+  private async ensureSession(systemPrompt?: string): Promise<void> {
+    if (this.sessionId) return
+    const config = this.config!
+    const capabilities = this.initializeResult?.agentCapabilities as {
+      loadSession?: boolean
+      sessionCapabilities?: {
+        resume?: unknown
+        close?: unknown
+        systemPrompt?: { mode?: { override?: unknown } }
+      }
+    } | undefined
+
+    const systemPromptSupported = !!capabilities?.sessionCapabilities?.systemPrompt
+    const canSendSystemPrompt = systemPromptSupported && !!systemPrompt
+    this.systemPromptDelivery = canSendSystemPrompt ? 'system' : 'user'
+
+    const baseRequest: acp.NewSessionRequest = {
+      cwd: config.workDir!,
+      mcpServers: toAcpMcpServers(config.mcpConfig),
+      ...(canSendSystemPrompt
+        ? { systemPrompt: { mode: 'append' as const, content: [{ type: 'text' as const, text: systemPrompt! }] } }
+        : {}),
+    }
+
+    const resumeId = acpSessionIdForResume(config.sessionId || null, config.platform, config.workDir!)
+    let response: acp.NewSessionResponse | acp.LoadSessionResponse | acp.ResumeSessionResponse | null = null
+
+    try {
+      if (resumeId && capabilities?.sessionCapabilities?.resume) {
+        response = await withTimeout(
+          this.connection!.agent.request(acp.methods.agent.session.resume, {
+            ...baseRequest,
+            sessionId: resumeId,
+          }),
+          60_000,
+          'ACP session/resume',
+        )
+      } else if (resumeId && capabilities?.loadSession) {
+        this.replaying = true
+        try {
+          response = await withTimeout(
+            this.connection!.agent.request(acp.methods.agent.session.load, {
+              ...baseRequest,
+              sessionId: resumeId,
+            }),
+            60_000,
+            'ACP session/load',
+          )
+        } finally {
+          this.replaying = false
+        }
+      } else {
+        response = await withTimeout(
+          this.connection!.agent.request(acp.methods.agent.session.new, baseRequest),
+          60_000,
+          'ACP session/new',
+        )
+      }
+    } catch (err) {
+      throw this.decorateError(err)
+    }
+
+    const usedResume = !!resumeId && (!!capabilities?.sessionCapabilities?.resume || !!capabilities?.loadSession)
+    this.sessionId = ('sessionId' in (response || {}) && (response as { sessionId?: string }).sessionId)
+      ? (response as { sessionId: string }).sessionId
+      : (usedResume ? resumeId : null)
+    if (!this.sessionId) throw new Error('ACP session creation returned no sessionId')
+    this.sessionConfigOptions = ('configOptions' in (response || {}) && (response as { configOptions?: acp.SessionConfigOption[] }).configOptions) || []
+
+    await this.applyModel(config.model)
+    await this.applyMode(config.permissionMode)
+  }
+
+  private async applyModel(model?: string): Promise<void> {
+    if (!model || !this.connection || !this.sessionId) return
+    const option = this.sessionConfigOptions.find(o =>
+      (o as { category?: string }).category === 'model' || (o as { id?: string }).id === 'model',
+    ) as { id?: string; options?: Array<{ value: string }> } | undefined
+    const values = option?.options?.map(o => o.value) || []
+    if (!option?.id || values.length === 0) {
+      this.appliedModel = null
+      return
+    }
+    if (!values.includes(model)) {
+      console.warn(`[acp] model "${model}" 不在 ${this.config?.platform} 的可用模型列表中，使用默认模型`)
+      this.appliedModel = null
+      return
+    }
+    try {
+      await this.connection.agent.request(acp.methods.agent.session.setConfigOption, {
+        sessionId: this.sessionId,
+        configId: option.id,
+        value: model,
+      })
+      this.appliedModel = model
+    } catch (err) {
+      console.warn(`[acp] 设置模型失败：${err instanceof Error ? err.message : String(err)}`)
+      this.appliedModel = null
+    }
+  }
+
+  private async applyMode(permissionMode?: string): Promise<void> {
+    if (!this.connection || !this.sessionId) return
+    const platform = this.config?.platform
+    const requested = permissionMode === 'auto' ? 'auto' : 'default'
+    let modeId: string | null = null
+    if (platform === 'claude-code') {
+      modeId = requested === 'default' ? 'default' : 'acceptEdits'
+    } else if (platform === 'codex') {
+      modeId = requested === 'default' ? 'workspace-write' : 'agent'
+    }
+    if (!modeId) return
+    try {
+      await this.connection.agent.request(acp.methods.agent.session.setMode, {
+        sessionId: this.sessionId,
+        modeId,
+      })
+      this.appliedMode = modeId
+    } catch (err) {
+      console.warn(`[acp] 设置模式 ${modeId} 失败：${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  // ── Prompt / updates ───────────────────────────────────────────────────
+
+  private async buildPromptBlocks(task: AgentTask): Promise<acp.ContentBlock[]> {
+    const blocks: acp.ContentBlock[] = []
+    const systemPrefix = this.systemPromptDelivery === 'user' && task.systemPrompt
+      ? `[角色设定]\n${task.systemPrompt}\n\n---\n\n`
+      : ''
+    blocks.push({ type: 'text', text: `${systemPrefix}${task.prompt}` })
+
+    const nonImage = (task.attachments || []).filter(a => !a.mimeType.startsWith('image/'))
+    if (nonImage.length > 0) {
+      const list = nonImage.map(a => `- ${a.filename} (${a.path})`).join('\n')
+      blocks.push({ type: 'text', text: `用户附带了以下文件，请使用工具读取：\n${list}` })
+    }
+    for (const attachment of (task.attachments || []).filter(a => a.mimeType.startsWith('image/'))) {
+      try {
+        blocks.push({
+          type: 'image',
+          data: readFileSync(attachment.path).toString('base64'),
+          mimeType: attachment.mimeType,
+        })
+      } catch {
+        // Missing attachment is not fatal; the prompt still proceeds.
+      }
+    }
+    return blocks
+  }
+
+  private handleSessionUpdate(notification: acp.SessionNotification): void {
+    if (!this.sessionId || notification.sessionId !== this.sessionId) return
+    if (this.replaying) {
+      this.replayUpdates++
+      return
+    }
+    this.pushQueue({ kind: 'update', update: notification.update })
+    if (this.effectiveRegistryKey) processRegistry.touchExternal(this.effectiveRegistryKey)
+  }
+
+  private mapUpdate(update: acp.SessionUpdate): StreamChunk | null {
+    switch (update.sessionUpdate) {
+      case 'agent_message_chunk': {
+        const text = textOfContent(update.content)
+        if (!text) return null
+        // Claude Code plugins (e.g. mempalace) append a "Notice:" block after
+        // the answer. It is UI chrome, not task output; keeping it would put
+        // text after `VERIFY_RESULT: PASS` and fail the strict final-line gate.
+        if (/^\s*(?:>\s*)?(?:\*\*)?Notice(?:\*\*)?:/i.test(text)) {
+          return { type: 'status', content: 'plugin_notice' }
+        }
+        return { type: 'text', content: text }
+      }
+      case 'agent_thought_chunk': {
+        const text = textOfContent(update.content)
+        return text ? { type: 'thinking', content: text } : null
+      }
+      case 'tool_call': {
+        const rawInput = summarizeToolInput(update)
+        return {
+          type: 'tool_use',
+          content: update.title || update.kind || 'tool',
+          data: { toolName: update.title || update.kind || 'tool', toolInput: rawInput },
+        }
+      }
+      case 'tool_call_update': {
+        const text = (update.content || [])
+          .map(block => block.type === 'content' && block.content.type === 'text' ? block.content.text : '')
+          .filter(Boolean)
+          .join('\n')
+        return {
+          type: 'tool_result',
+          content: text || update.status || 'tool update',
+          data: { toolName: update.title || update.kind || 'tool' },
+        }
+      }
+      case 'plan': {
+        const entries = (update.entries || []).map(e => `- [${e.status}] ${e.content}`).join('\n')
+        return entries ? { type: 'status', content: `plan\n${entries}` } : null
+      }
+      case 'current_mode_update':
+        return { type: 'status', content: `mode:${update.currentModeId}` }
+      case 'session_info_update':
+        return update.title ? { type: 'status', content: `title:${update.title}` } : null
+      default:
+        return null
+    }
+  }
+
+  // ── Permissions ────────────────────────────────────────────────────────
+
+  private handlePermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+    if (!this.sessionId || params.sessionId !== this.sessionId) {
+      return Promise.resolve({ outcome: { outcome: 'cancelled' } })
+    }
+    // Auto mode is the explicit opt-out of per-call confirmation. Select a
+    // one-time allow only; never silently upgrade to allow_always.
+    if (this.config?.permissionMode === 'auto') {
+      const allowOnce = params.options.find(option => option.kind === 'allow_once')
+      if (allowOnce) {
+        return Promise.resolve({
+          outcome: { outcome: 'selected', optionId: allowOnce.optionId },
+        })
+      }
+    }
+    const requestId = `acp-${randomUUID()}`
+    const toolTitle = params.toolCall.title || params.toolCall.kind || 'tool'
+    let resolvePermissionResponse!: (response: acp.RequestPermissionResponse) => void
+    const responsePromise = new Promise<acp.RequestPermissionResponse>(resolve => {
+      resolvePermissionResponse = resolve
+    })
+    this.pendingPermissions.set(requestId, {
+      resolve: response => {
+        this.pendingPermissions.delete(requestId)
+        processRegistry.clearExternalPermissionRequest(requestId)
+        resolvePermissionResponse(response)
+      },
+      options: params.options,
+      toolTitle,
+    })
+    if (this.effectiveRegistryKey) processRegistry.registerExternalPermissionRequest(requestId, this.effectiveRegistryKey)
+
+    this.emit({
+      type: 'permission_request',
+      content: '',
+      data: {
+        requestId,
+        toolName: toolTitle,
+        toolInput: summarizeToolInput(params.toolCall),
+      },
+    })
+
+    const timeout = setTimeout(() => {
+      const pending = this.pendingPermissions.get(requestId)
+      if (!pending) return
+      this.pendingPermissions.delete(requestId)
+      processRegistry.clearExternalPermissionRequest(requestId)
+      this.emitPermissionCancel(requestId)
+      pending.resolve({ outcome: { outcome: 'cancelled' } })
+    }, NO_DATA_TIMEOUT_MS)
+
+    return responsePromise.finally(() => clearTimeout(timeout))
+  }
+
+  private resolvePermission(
+    requestId: string,
+    result: { behavior: 'allow' | 'deny'; updatedInput?: Record<string, unknown>; message?: string },
+  ): boolean {
+    const pending = this.pendingPermissions.get(requestId)
+    if (!pending) return false
+    const wanted = result.behavior === 'allow' ? 'allow_once' : 'reject_once'
+    const option = pending.options.find(o => o.kind === wanted)
+    if (!option) {
+      this.emit({
+        type: 'error',
+        content: `该助手未提供 ${wanted} 选项，已取消本次请求（不会自动选择 always）`,
+      })
+      pending.resolve({ outcome: { outcome: 'cancelled' } })
+      return true
+    }
+    pending.resolve({
+      outcome: { outcome: 'selected', optionId: option.optionId },
+    })
+    return true
+  }
+
+  private cancelPendingPermissions(reason: string): void {
+    for (const [requestId, pending] of [...this.pendingPermissions]) {
+      this.pendingPermissions.delete(requestId)
+      processRegistry.clearExternalPermissionRequest(requestId)
+      this.emitPermissionCancel(requestId, reason)
+      pending.resolve({ outcome: { outcome: 'cancelled' } })
+    }
+  }
+
+  private emitPermissionCancel(requestId: string, reason = 'cancelled'): void {
+    this.emit({ type: 'permission_cancel', content: reason, data: { requestId } })
+  }
+
+  private async cancelByProtocol(): Promise<void> {
+    if (!this.connection || !this.sessionId) return
+    this.cancelPendingPermissions('会话停止')
+    try {
+      await withTimeout(
+        this.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }),
+        500,
+        'ACP session/cancel',
+      )
+    } catch { /* the registry terminates the process next */ }
+  }
+
+  // ── Queue / helpers ────────────────────────────────────────────────────
+
+  private pushQueue(item: QueueItem): void {
+    const waiter = this.queueWaiters.shift()
+    if (waiter) waiter(item)
+    else this.queue.push(item)
+  }
+
+  private nextQueueItem(): Promise<QueueItem> {
+    const item = this.queue.shift()
+    if (item) return Promise.resolve(item)
+    return new Promise<QueueItem>((resolve, reject) => {
+      let settled = false
+      const handler = (candidate: QueueItem) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(candidate)
+      }
+      const timer = setTimeout(async () => {
+        if (settled) return
+        settled = true
+        const index = this.queueWaiters.indexOf(handler)
+        if (index >= 0) this.queueWaiters.splice(index, 1)
+        await this.cancelByProtocol()
+        reject(new AcpTimeoutError(`ACP 无输出超过 ${this.idleTimeoutMs}ms`))
+      }, this.idleTimeoutMs)
+      this.queueWaiters.push(handler)
+    })
+  }
+
+  private emit(chunk: StreamChunk): void {
+    this.pushQueue({ kind: 'chunk', chunk })
+  }
+
+  private supportsClose(): boolean {
+    const caps = this.initializeResult?.agentCapabilities as {
+      sessionCapabilities?: { close?: unknown }
+    } | undefined
+    return !!caps?.sessionCapabilities?.close
+  }
+
+  private async resolveChildError(original: unknown): Promise<unknown> {
+    if (this.exitError) return this.exitError
+    for (let i = 0; i < 25 && !this.exitError; i++) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    return this.exitError || original
+  }
+
+  private decorateError(err: unknown): Error {
+    if (err instanceof AcpTimeoutError || err instanceof AcpChildExitError) return err
+    if (this.exitError && err instanceof Error && /connection closed/i.test(err.message)) {
+      return this.exitError
+    }
+    const message = err instanceof Error ? err.message : String(err)
+    return new Error(this.stderr ? `${message}\n${this.stderr.slice(-1200)}` : message)
+  }
+}

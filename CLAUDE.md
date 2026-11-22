@@ -80,7 +80,7 @@ prisma/
                                #    schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢 dev.db 数据）
 ```
 
-> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)；U14 已实现于 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)。收尾批次代码与确定性 parity harness 已完成；固定输入真实 CLI Run6/7/8 **3/3 `VERIFY_RESULT: PASS`**（隔离、Accept/Reject/Rollback、验证门、analytics 一致）。默认 `AGENTHUB_U14_ISOLATION=off`，是否翻 on 等用户明确决定。
+> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7（U14）与 Phase 2.8（ACP）；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)。ACP 三助手接法见 [`docs/design/acp-agent-transport.md`](docs/design/acp-agent-transport.md)：`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，默认关闭；SDK 随项目，转接包在 `D:\agenthub-acp`，启动不下载。U14 实现见 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)，固定输入真实 CLI 3/3 PASS；默认 `AGENTHUB_U14_ISOLATION=off`，是否 on 等用户决定。
 
 ## 关键规则
 

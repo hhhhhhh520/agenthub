@@ -1,5 +1,10 @@
+export type AgentPlatform = 'claude-code' | 'opencode' | 'codex'
+export type AgentTransport = 'cli' | 'acp'
+
 export interface AdapterConfig {
-  platform: 'claude-code' | 'opencode'
+  platform: AgentPlatform
+  /** Optional override; default comes from AGENTHUB_AGENT_TRANSPORT. */
+  transport?: AgentTransport
   apiKey?: string
   workDir?: string
   model?: string

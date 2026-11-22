@@ -315,6 +315,7 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
             <select className="w-full rounded border px-3 py-2 text-sm" value={platform} onChange={e => setPlatform(e.target.value)}>
               <option value="claude-code">Claude Code CLI</option>
               <option value="opencode">OpenCode CLI</option>
+              <option value="codex">Codex</option>
             </select>
           </div>
 

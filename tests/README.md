@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-20）：**184 个测试文件 / 1805 passed / 3 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-22）：**190 个测试文件 / 1833 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -136,6 +136,11 @@ U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `u14-correction-retry.test.ts` — U14 纠偏重置/CLI invalidate/严格清理/重试描述带纠偏原因
 - `u14-verification-correction.test.ts` — 验证失败 → 上游代码任务纠偏 → 验证重跑 → PASS 才 done
 - `retry-input.test.ts` — 双流水线重试描述携带上一轮纠偏原因
+- `acp-adapter.test.ts` — ACP 握手/流式/恢复/replay 抑制/权限 allow_once/reject_once/stop/提前退出/超时（受控 fake agent）
+- `acp-batch-wiring.test.ts` — `executeTaskBatch` 按任务传 `sessionId`，不回退到其他任务/agent
+- `acp-platform.test.ts` — 恢复标识作用域、旧标识兼容、三平台标签
+- `acp-agents.test.ts` — ACP 启动配置、缺失转接程序显式报错
+- `acp-real-smoke.test.ts` / `acp-real-mcp.test.ts` — 可选真实助手冒烟（默认 skip，需 `AGENTHUB_ACP_REAL=1`）
 
 ### experiments（独立实验，不在 npm test）
 

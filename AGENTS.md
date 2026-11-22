@@ -8,11 +8,11 @@
 4. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14 已实验实现但默认 off；U15 待做）
 5. Prisma 操作前确认 v7 API（不是 v5/v6）；schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢数据）
 
-## 下一阶段（2026-11-18）
+## 下一阶段（2026-11-22）
 
-- U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）已在 `feature/u14-isolated-workspace` 实现，入口 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；收尾批次代码与确定性 parity harness 已完成；固定输入真实 CLI Run6/7/8 **3/3 PASS**（隔离、Accept/Reject/Rollback、验证门、analytics 一致）；**默认 `AGENTHUB_U14_ISOLATION=off`，是否翻 on 等用户明确决定**。
-- 接手先读 `docs/TODO-NEXT.md` Phase 2.7：`VERIFY_RESULT` 行尾标记与 U14/legacy 完成门禁、redo 三段清理、质量门 parity、验证失败上游纠偏、长任务 heartbeat 已实现；真实验收见 `docs/reports/2026-11-20-u14-fixed-input-acceptance/`。
-- 默认路径仍是直接写 `Session.projectDir`；只有 flag on 的任务型会话走隔离 worktree。
+- ACP 三助手（OpenCode / Claude Code / Codex）实验接法已接入：`AGENTHUB_AGENT_TRANSPORT=acp` 启用，默认关闭；SDK 随项目，两个转接包在 `D:\agenthub-acp`，启动时不联网下载。验收与未测项见 `docs/reports/2026-11-22-acp-three-agent-acceptance/`。
+- U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）已在 `feature/acp-agent-transport`（原 `feature/u14-isolated-workspace`）实现；固定输入真实 CLI 3/3 PASS；**默认 `AGENTHUB_U14_ISOLATION=off`，是否翻 on 等用户明确决定**。
+- 接手先读 `docs/TODO-NEXT.md` Phase 2.7（U14）与 Phase 2.8（ACP）；默认路径仍是直接写 `Session.projectDir`，只有 U14 flag on 的任务型会话走隔离 worktree。
 
 ## UX 身份与权限红线
 

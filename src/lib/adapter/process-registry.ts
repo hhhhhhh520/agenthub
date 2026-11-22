@@ -54,6 +54,21 @@ interface ProcessEntry {
   // key: "toolName:JSON.stringify(toolInput)", value: true=allow, false=deny
   // 上限 100 条，超过时删除最早的条目
   permissionCache?: Map<string, boolean>
+  // ── External ACP entries ──────────────────────────────────────────────
+  // ACP adapters own their process protocol (JSON-RPC) and read stdout
+  // themselves. The registry only tracks ownership, stop, permission routing
+  // and idle cleanup so stop/delete do not need a second process list.
+  external?: boolean
+  cancelHandler?: () => void | Promise<void>
+  cancelHandlerInvoked?: boolean
+  permissionHandler?: (requestId: string, result: PendingPermissionResult) => boolean
+  externalPermissionIds?: Set<string>
+}
+
+interface PendingPermissionResult {
+  behavior: 'allow' | 'deny'
+  updatedInput?: Record<string, unknown>
+  message?: string
 }
 
 interface PendingPermission {
@@ -501,6 +516,105 @@ class ProcessRegistry {
   }
 
   /**
+   * Register a process whose protocol is owned by an adapter (ACP JSON-RPC).
+   * The registry does not read/write its stdin; it only tracks ownership,
+   * cancellation and permission routing so stop/delete share one lifecycle.
+   *
+   * Returns the effective key (config hash included); the adapter must use it
+   * for getRegistryKey()/gracefulKillEntry().
+   */
+  registerExternal(
+    key: string,
+    child: ChildProcess,
+    config: SpawnConfig,
+    handlers: {
+      cancel?: () => void | Promise<void>
+      permission?: (requestId: string, result: PendingPermissionResult) => boolean
+    } = {},
+  ): string {
+    if (config.chatSessionId && isSessionCancelled(config.chatSessionId)) {
+      throw new SessionCancelledError(config.chatSessionId)
+    }
+    const effectiveKey = this.toEffectiveKey(key, config)
+    if (this.registry.has(effectiveKey)) {
+      throw new Error(`External process key already registered: ${effectiveKey}`)
+    }
+    const entry: ProcessEntry = {
+      process: child,
+      sessionId: config.sessionId || null,
+      stdin: child.stdin!,
+      lastActive: Date.now(),
+      alive: true,
+      state: 'idle',
+      mcpConfigFile: null,
+      mcpConfig: config.mcpConfig || null,
+      managedAgentFile: null,
+      managedConfigDir: null,
+      managedCleanupPending: false,
+      workDir: config.workDir,
+      permissionMode: config.permissionMode || 'default',
+      pendingPermissions: new Map(),
+      permissionWaiters: new Set(),
+      busy: false,
+      busyWaiters: [],
+      cleanedUp: false,
+      format: 'ndjson',
+      stderrBuffer: '',
+      promptAsArg: false,
+      ownerSessionId: config.chatSessionId || null,
+      cancelled: false,
+      terminationUnconfirmed: false,
+      external: true,
+      cancelHandler: handlers.cancel,
+      permissionHandler: handlers.permission,
+      externalPermissionIds: new Set(),
+    }
+    this.registry.set(effectiveKey, entry)
+
+    child.once('exit', () => {
+      entry.alive = false
+      this.cleanupEntry(entry)
+      if (this.registry.get(effectiveKey) === entry && !entry.cancelled) {
+        this.registry.delete(effectiveKey)
+      }
+    })
+
+    if (config.chatSessionId && isSessionCancelled(config.chatSessionId)) {
+      void this.terminateEntry(effectiveKey, entry, { graceMs: 1_000, forceMs: 2_000 })
+      throw new SessionCancelledError(config.chatSessionId)
+    }
+    return effectiveKey
+  }
+
+  /** Remove an external entry after the adapter closed it (idempotent). */
+  unregisterExternal(key: string, child: ChildProcess): void {
+    const entry = this.registry.get(key)
+    if (!entry || entry.process !== child) return
+    this.cleanupEntry(entry)
+    this.registry.delete(key)
+  }
+
+  /** Keep an external ACP process out of the idle sweep while it is working. */
+  touchExternal(key: string): void {
+    const entry = this.registry.get(key)
+    if (entry?.external && entry.alive) entry.lastActive = Date.now()
+  }
+
+  registerExternalPermissionRequest(requestId: string, key: string): void {
+    const entry = this.registry.get(key)
+    if (!entry?.external) return
+    entry.externalPermissionIds?.add(requestId)
+    this.requestIdToKey.set(requestId, key)
+  }
+
+  clearExternalPermissionRequest(requestId: string): void {
+    this.requestIdToKey.delete(requestId)
+    for (const entry of this.registry.values()) {
+      entry.externalPermissionIds?.delete(requestId)
+    }
+  }
+
+  /**
    * Acquire entry lock. FIFO baton-passing：被 release 唤醒的 waiter 醒来时 busy 已经是 true(handoff),
    * 不再翻锁。新调用方在队列非空期间会看到 busy=true 自动排队,FIFO 严格。
    *
@@ -596,6 +710,10 @@ class ProcessRegistry {
       this.requestIdToKey.delete(requestId)
     }
     entry.pendingPermissions.clear()
+    for (const requestId of entry.externalPermissionIds || []) {
+      this.requestIdToKey.delete(requestId)
+    }
+    entry.externalPermissionIds?.clear()
 
     // 唤醒所有锁等待者 —— 必须先 splice 出来再调用,防止 waiter 内部再修改 busyWaiters。
     const waiters = entry.busyWaiters.splice(0)
@@ -1268,6 +1386,11 @@ class ProcessRegistry {
     if (!entry) return false
 
     const pending = entry.pendingPermissions.get(requestId)
+    if (entry.permissionHandler) {
+      const ok = entry.permissionHandler(requestId, result)
+      if (ok) this.clearExternalPermissionRequest(requestId)
+      return ok
+    }
     if (!pending) return false
 
     // 写入权限缓存（allow 和 deny 都缓存，上限 100 条）
@@ -1423,6 +1546,21 @@ class ProcessRegistry {
     })
   }
 
+  // ── External ACP cancellation ─────────────────────────────────────────
+  /**
+   * Ask an adapter-owned process to cancel by protocol before the registry
+   * starts terminating it. Runs once per entry; failures must not block stop.
+   */
+  private async invokeCancelHandler(entry: ProcessEntry): Promise<void> {
+    if (!entry.cancelHandler || entry.cancelHandlerInvoked) return
+    entry.cancelHandlerInvoked = true
+    try {
+      await entry.cancelHandler()
+    } catch {
+      // Best effort: the registry still terminates the process tree below.
+    }
+  }
+
   /** 向进程树发信号；Windows 用 taskkill /T，POSIX 优先杀进程组。 */
   private signalProcessTree(entry: ProcessEntry, force: boolean): void {
     const pid = entry.process.pid
@@ -1475,6 +1613,7 @@ class ProcessRegistry {
   ): Promise<boolean> {
     const graceMs = opts?.graceMs ?? 5_000
     const forceMs = opts?.forceMs ?? 5_000
+    await this.invokeCancelHandler(entry)
     entry.cancelled = true
 
     if (!entry.alive || entry.process.exitCode !== null) {
@@ -1601,6 +1740,7 @@ class ProcessRegistry {
       }
       return
     }
+    await this.invokeCancelHandler(entry)
     const pid = entry.process.pid
     if (!pid) { this.killEntryIfCurrent(effectiveKey, entry); return }
 
