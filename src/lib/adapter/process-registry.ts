@@ -71,6 +71,11 @@ interface PendingPermissionResult {
   message?: string
 }
 
+interface ExternalEntryHandlers {
+  cancel?: () => void | Promise<void>
+  permission?: (requestId: string, result: PendingPermissionResult) => boolean
+}
+
 interface PendingPermission {
   requestId: string
   toolName: string
@@ -527,14 +532,50 @@ class ProcessRegistry {
     key: string,
     child: ChildProcess,
     config: SpawnConfig,
-    handlers: {
-      cancel?: () => void | Promise<void>
-      permission?: (requestId: string, result: PendingPermissionResult) => boolean
-    } = {},
+    handlers: ExternalEntryHandlers = {},
   ): string {
     if (config.chatSessionId && isSessionCancelled(config.chatSessionId)) {
       throw new SessionCancelledError(config.chatSessionId)
     }
+    const { effectiveKey, entry } = this.insertExternalEntry(key, child, config, handlers)
+
+    if (config.chatSessionId && isSessionCancelled(config.chatSessionId)) {
+      void this.terminateEntry(effectiveKey, entry, { graceMs: 1_000, forceMs: 2_000 })
+      throw new SessionCancelledError(config.chatSessionId)
+    }
+    return effectiveKey
+  }
+
+  /**
+   * Terminate a spawned child whose registration failed (cancel/spawn race).
+   *
+   * It is adopted into the registry so termination uses the same taskkill /T
+   * exit-code confirmation as Stop. When the kill cannot be confirmed the
+   * entry is retained as unconfirmed: a later Stop must retry instead of
+   * reporting zero processes. Returns true only on confirmed tree exit.
+   */
+  async terminateUnregistered(
+    key: string,
+    child: ChildProcess,
+    config: SpawnConfig,
+    handlers: ExternalEntryHandlers = {},
+  ): Promise<boolean> {
+    const effectiveKey = this.toEffectiveKey(key, config)
+    const existing = this.registry.get(effectiveKey)
+    if (existing && existing.process !== child) {
+      throw new Error(`External process key already registered: ${effectiveKey}`)
+    }
+    const entry = existing || this.insertExternalEntry(key, child, config, handlers).entry
+    return this.terminateEntry(effectiveKey, entry, { graceMs: 1_000, forceMs: 2_000 })
+  }
+
+  /** Insert an adapter-owned entry; cancellation checks live in the callers. */
+  private insertExternalEntry(
+    key: string,
+    child: ChildProcess,
+    config: SpawnConfig,
+    handlers: ExternalEntryHandlers,
+  ): { effectiveKey: string; entry: ProcessEntry } {
     const effectiveKey = this.toEffectiveKey(key, config)
     if (this.registry.has(effectiveKey)) {
       throw new Error(`External process key already registered: ${effectiveKey}`)
@@ -579,11 +620,7 @@ class ProcessRegistry {
       }
     })
 
-    if (config.chatSessionId && isSessionCancelled(config.chatSessionId)) {
-      void this.terminateEntry(effectiveKey, entry, { graceMs: 1_000, forceMs: 2_000 })
-      throw new SessionCancelledError(config.chatSessionId)
-    }
-    return effectiveKey
+    return { effectiveKey, entry }
   }
 
   /** Remove an external entry after the adapter closed it (idempotent). */

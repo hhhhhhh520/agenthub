@@ -329,4 +329,39 @@ describe('AcpAdapter', () => {
     }
     expect(gone).toBe(true)
   })
+
+  it('keeps the adopted child discoverable when the fallback kill cannot be confirmed', async () => {
+    process.env.FAKE_ACP_KEEP_ALIVE = '1'
+    const chatSessionId = sessionId()
+    const original = processRegistry.registerExternal.bind(processRegistry)
+    const registerSpy = vi.spyOn(processRegistry, 'registerExternal').mockImplementationOnce((key, child, config, handlers) => {
+      requestSessionCancel(chatSessionId)
+      return original(key, child, config, handlers)
+    })
+    // Simulate taskkill starting but reporting failure (non-zero exit).
+    const confirmSpy = vi.spyOn(
+      processRegistry as unknown as { signalProcessTreeAndConfirm: (...args: unknown[]) => Promise<boolean> },
+      'signalProcessTreeAndConfirm',
+    ).mockResolvedValue(false)
+
+    try {
+      await expect(connect({ chatSessionId }).promise).rejects.toBeInstanceOf(SessionCancelledError)
+
+      // Stop must find the child it failed to confirm, not report zero.
+      const stop = await processRegistry.cancelByOwnerSession(chatSessionId, { graceMs: 100, forceMs: 100 })
+      expect(stop.total).toBe(1)
+      expect(stop.unconfirmed).toHaveLength(1)
+
+      // Once taskkill works again, the retained entry is retried and cleared.
+      confirmSpy.mockRestore()
+      const recovered = await processRegistry.cancelByOwnerSession(chatSessionId, { graceMs: 1_000, forceMs: 3_000 })
+      expect(recovered).toMatchObject({ total: 1, exited: 1, unconfirmed: [] })
+    } finally {
+      registerSpy.mockRestore()
+      confirmSpy.mockRestore()
+      // If an assertion failed before recovery, remove the retained process.
+      await processRegistry.cancelByOwnerSession(chatSessionId, { graceMs: 200, forceMs: 2_000 }).catch(() => {})
+      clearSessionCancel(chatSessionId)
+    }
+  })
 })

@@ -179,9 +179,9 @@ export class AcpAdapter implements AgentAdapter {
       await this.close()
       if (!registered) {
         // registerExternal rejected before inserting an entry (cancel/spawn
-        // race). close() only knows registry entries, so terminate the raw
-        // process tree here instead of leaking an untracked child.
-        this.killUnregisteredChild(child)
+        // race). Adopt the child so termination confirms the process tree and
+        // keeps an unconfirmed entry for Stop retry.
+        await this.terminateUnregisteredChild(baseKey, child, spawnConfig)
       }
       throw this.decorateError(err)
     }
@@ -287,17 +287,32 @@ export class AcpAdapter implements AgentAdapter {
     this.child = null
   }
 
-  /** Terminate a spawned child that never made it into the registry. */
-  private killUnregisteredChild(child: ChildProcess): void {
+  /**
+   * Terminate a spawned child whose registration failed. Adoption into the
+   * registry means taskkill's exit code is checked, and an unconfirmed kill is
+   * retained for a later Stop retry instead of being fire-and-forget.
+   */
+  private async terminateUnregisteredChild(
+    baseKey: string,
+    child: ChildProcess,
+    spawnConfig: SpawnConfig,
+  ): Promise<void> {
     if (child.exitCode !== null || !child.pid) return
     console.warn(`[acp] terminating unregistered child pid=${child.pid}`)
-    if (process.platform === 'win32') {
-      try {
-        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { shell: false, windowsHide: true })
-        return
-      } catch { /* fall back to child.kill */ }
+    let confirmed = false
+    try {
+      confirmed = await processRegistry.terminateUnregistered(baseKey, child, spawnConfig, {
+        cancel: () => this.cancelByProtocol(),
+        permission: (requestId, result) => this.resolvePermission(requestId, result),
+      })
+    } catch (err) {
+      console.warn(`[acp] unregistered child termination failed: ${err instanceof Error ? err.message : String(err)}`)
     }
-    try { child.kill('SIGKILL') } catch { /* already exited */ }
+    if (!confirmed) {
+      // The registry keeps the adopted entry marked unconfirmed so Stop can
+      // retry the process-tree confirmation.
+      console.warn('[acp] unregistered child termination unconfirmed; Stop will retry')
+    }
   }
 
   // ── Session setup ──────────────────────────────────────────────────────
