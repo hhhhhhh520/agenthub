@@ -96,7 +96,7 @@
 
 ## 6. 复核后修复（2026-11-23）
 
-独立复核与二次复核指出的问题已修：
+独立复核、二次与三次复核指出的问题已修：
 
 1. **群聊讨论入口缺工作目录**
    - `runDiscussion` 现在接收并传递 `workDir`；`runMultiAgentDiscussion` / `handleMentionAllDiscussion` /
@@ -121,9 +121,17 @@
      适配器直接 `taskkill /T` 终止原始子进程，避免出现 Stop 查不到的孤儿。
    - 回归：`rejects a cancelled chat session before spawning any agent process`（marker 证明未 spawn）、
      `terminates a spawned child when registration rejects in the cancel race`（fake agent 忽略 stdin EOF + PID 存活检查）。
-     两条都做过反向验证：移除对应修复后用例失败。
+     两条都做过反向验证：移除对应修复后用例失败。（三次复核发现兜底命令失败路径仍未确认，见下条。）
+6. **兜底终止命令失败仍会留下进程（三次复核追加）**
+   - 未登记子进程不再 fire-and-forget：先收养为 registry external entry，再走与 Stop 相同的 `terminateEntry`
+     （Windows 检查 `taskkill` 退出码，1s 优雅 + 2s 强制）。
+   - 终止无法确认时 entry 保留为 `terminationUnconfirmed`，Stop 的 `cancelByOwnerSession` 能查到并重试；
+     确认成功后才清除 entry，不再出现“子进程还活着、Stop 查到零个进程”。
+   - 回归：`keeps the adopted child discoverable when the fallback kill cannot be confirmed`
+     （模拟 taskkill 返回失败 → Stop `total=1/unconfirmed=1`；恢复后重试确认并清除）。
+     同样做过反向验证：跳过收养后用例失败（`total=0`）。
 
-复核后全量：**191 files / 1841 passed / 5 skipped**；build ✓；docs:check 通过。ACP/U14 仍默认 off。
+复核后全量：**191 files / 1842 passed / 5 skipped**；build ✓；docs:check 通过。ACP/U14 仍默认 off。
 
 ## 7. 未完成 / 阻塞项
 

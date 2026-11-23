@@ -1,6 +1,6 @@
 # U14：隔离工作区、任务级回滚与真实 Diff Accept
 
-> 状态：**已实现（flag 默认 off；固定输入真实 CLI Run6/7/8 3/3 `VERIFY_RESULT: PASS`；收尾批次、三处 P1、Accept 文件锁重试与证据目录权限已实现）** | 日期：2026-11-22 | 代码基线：`c6fea7c` / 191 files / 1841 passed
+> 状态：**已实现（flag 默认 off；固定输入真实 CLI Run6/7/8 3/3 `VERIFY_RESULT: PASS`；收尾批次、三处 P1、Accept 文件锁重试与证据目录权限已实现）** | 日期：2026-11-22 | 代码基线：`f518367` / 191 files / 1842 passed
 >
 > 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。固定输入验收：[`reports/2026-11-20-u14-fixed-input-acceptance/README.md`](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)。三次验收已过；默认仍 off，是否翻 on 等用户决定。
 >
@@ -724,7 +724,7 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 
 ### 回归
 
-- [x] 162+ 测试文件全绿；新增 U14 测试。当前 191 files / 1841 passed / 5 skipped。
+- [x] 162+ 测试文件全绿；新增 U14 测试。当前 191 files / 1842 passed / 5 skipped。
 - [x] `npm run build` 通过；改动文件 ESLint 0 error（仅既有 warning）。
 - [x] UI 3100 已打开并截图；页面无可见错误，发现系统验证任务 no-file pending 的显示缺口。
 - [x] U1–U13 的 UX/TODO 行为不回归（flag off 旧路径 + flag on 任务路径）。
