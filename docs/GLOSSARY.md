@@ -193,6 +193,16 @@ done + ""                     → done
 - `SessionMember.status` 不是 `Agent.status`；`Agent.status` 已弃用。
 - `Session.type` 当前主要是 `group` / `private`（schema 还允许 `orchestrator`）。
 
+### ACP 相关
+
+| 名字 | 含义 |
+|---|---|
+| **agent transport** | 服务端开关 `AGENTHUB_AGENT_TRANSPORT=acp`；未设置时旧 Claude/OpenCode CLI 接法，Codex 仅 ACP |
+| **ACP resume id** | `acp:v1:<platform>:<cwdScope>:<sessionId>`，复用 `Task.cliSessionId` / `SessionMember.cliSessionId`；平台或目录变化即新会话 |
+| **stopReason** | ACP `session/prompt` 的结束原因；只有 `end_turn` 算完整，`max_tokens` / `max_turn_requests` / `refusal` 必须失败 |
+| **external ProcessRegistry entry** | 适配器自己读 stdout 的 ACP 进程登记项：只用于会话归属、stop/delete、`session/cancel` 和权限 requestId 路由 |
+| **unconfirmed termination** | 父进程已退出但进程树未确认；entry 必须保留，二次 stop 重试确认，不能报“没有进程” |
+
 ### U14 相关
 
 | 名字 | 含义 |

@@ -1,6 +1,6 @@
 # ACP 三助手统一接入（OpenCode / Claude Code / Codex）
 
-> 状态：**实验接法，默认关闭**；`AGENTHUB_AGENT_TRANSPORT=acp` 才启用。旧 Claude Code / OpenCode 接法保留。U14 继续默认关闭。
+> 状态：**实验接法，默认关闭；三个助手已接通，普通与 U14 混合任务通过，完整验收仍未通过**。`AGENTHUB_AGENT_TRANSPORT=acp` 才启用。旧 Claude Code / OpenCode 接法保留；U14 继续默认关闭。
 >
 > 验收证据：[`docs/reports/2026-11-22-acp-three-agent-acceptance`](../reports/2026-11-22-acp-three-agent-acceptance/README.md)
 
@@ -93,6 +93,10 @@ sessionId、任务级恢复标识丢失的问题。
 
 ## 8. 已知差异 / 未完成
 
+- **完整验收未通过**：三个助手接通、普通/U14 混合任务通过，但下列差异仍未关闭。
+- 讨论入口：`runDiscussion` 必须带 workDir（ACP cwd）；讨论 prompt 已带 topic。真实复跑 OpenCode + Codex 参与，Claude 因本机 tokenrhythm 402 跳过。
+- 截断：只有 `end_turn` 算成功；`max_tokens` / `max_turn_requests` / `refusal` 失败，半截内容不落 completed。
+- 停止：未确认终止保留 registry entry，二次 stop 可重试；真实 Claude 二次 stop 因 402 未复跑。
 - OpenCode ACP：没有 `systemPrompt` 能力；默认 build 模式对工作区内写入不逐次确认。
 - Codex ACP：默认 `workspace-write` 对工作区内写入不逐次确认；逐工具白名单需自定义 permission profile。
 - 工具白名单：ACP v1 没有统一字段；OpenCode 仍靠受管 agent/XDG 配置，Claude 靠 settings/权限，

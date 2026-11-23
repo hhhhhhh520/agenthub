@@ -2,7 +2,7 @@
 
 > 创建时间: 2026-11-03 | 状态: 🟢 完成（U1–U13）| 范围: 体验层，不含架构重构
 > 来源: 本地 dev server 实测 30 个会话 + 1 个 14 条消息 / 3 个任务的真实执行会话 + 创建群聊与智能体页走查
-> 下一阶段见 [TODO-NEXT](TODO-NEXT.md)：U14 已实现（flag 默认 off），真实 CLI 机制链路 1/3 已跑，但系统验证未通过；剩余 2 次与质量门 parity；验收前不翻 on。
+> 下一阶段见 [TODO-NEXT](TODO-NEXT.md)：U14 已实现（flag 默认 off），固定输入真实 CLI 3/3 PASS；ACP 三助手实验接法已接通（`AGENTHUB_AGENT_TRANSPORT=acp`，默认 off）。
 
 ## 0. 使用原则
 
