@@ -66,6 +66,8 @@ sessionId、任务级恢复标识丢失的问题。
 - 自动模式（`permissionMode=auto`）只自动选择 `allow_once`，不会升级为 always。
 - `ProcessRegistry` 新增外部 entry：`cancelByOwnerSession` / `gracefulKillEntry` 先调用
   `session/cancel`，再按现有 5s+5s 终止与 `unconfirmed` 语义处理；等待确认时的请求会被取消并清卡片。
+- `AcpAdapter.connect()` 在 spawn 前用 `throwIfSessionCancelled` fail-fast；spawn 后登记/握手失败统一收尾：
+  已登记由 registry 终止进程树，登记前被取消则直接终止原始子进程，避免 Stop 查不到的孤儿。
 - 浏览器断开仍只停止推流，后台执行继续（沿用现有 chat SSE 语义）。
 
 ## 5. 失败语义

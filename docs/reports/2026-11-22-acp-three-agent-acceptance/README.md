@@ -96,7 +96,7 @@
 
 ## 6. 复核后修复（2026-11-23）
 
-独立复核指出的三项已修：
+独立复核与二次复核指出的问题已修：
 
 1. **群聊讨论入口缺工作目录**
    - `runDiscussion` 现在接收并传递 `workDir`；`runMultiAgentDiscussion` / `handleMentionAllDiscussion` /
@@ -115,8 +115,15 @@
 4. **私聊 review 缺工作目录**
    - `reviewResult` 从 session 读取 `projectDir`，缺失时回退 `tmpdir()/agenthub-analysis`；
      避免私聊 ACP 在 monitoring 阶段报 `ACP 工作目录不存在：(empty)`。
+5. **已取消会话仍会 spawn 未登记进程（二次复核追加）**
+   - `AcpAdapter.connect()` 在 spawn 前检查会话取消状态：已取消直接抛 `SessionCancelledError`，不创建进程。
+   - spawn 后的登记/握手统一收尾：登记成功由 registry 终止进程树；登记前因取消竞态抛错时，
+     适配器直接 `taskkill /T` 终止原始子进程，避免出现 Stop 查不到的孤儿。
+   - 回归：`rejects a cancelled chat session before spawning any agent process`（marker 证明未 spawn）、
+     `terminates a spawned child when registration rejects in the cancel race`（fake agent 忽略 stdin EOF + PID 存活检查）。
+     两条都做过反向验证：移除对应修复后用例失败。
 
-复核后全量：**191 files / 1839 passed / 5 skipped**；build ✓；docs:check 通过。ACP/U14 仍默认 off。
+复核后全量：**191 files / 1841 passed / 5 skipped**；build ✓；docs:check 通过。ACP/U14 仍默认 off。
 
 ## 7. 未完成 / 阻塞项
 
