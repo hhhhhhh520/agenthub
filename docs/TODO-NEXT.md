@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS；Phase 2.8 ACP 三助手实验接法已接通（默认关闭）；U14 仍默认 off，等待用户决定是否翻 on** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**190 files / 1833 passed / 5 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS；Phase 2.8 ACP 三助手实验接法已接通（默认关闭）；U14 仍默认 off，等待用户决定是否翻 on** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**191 files / 1839 passed / 5 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -238,6 +238,9 @@
 - [x] 外部进程注册到 ProcessRegistry：会话归属、`session/cancel`、权限 requestId、stop/delete 复用现有入口。
 - [x] 任务级恢复标识 `acp:v1:<platform>:<cwdScope>:<sessionId>`；旧标识双向兼容。
 - [x] 三助手混合任务（普通 + U14）与 Claude 允许/拒绝/停止实测。
+- [x] 群聊讨论入口传入 workDir；讨论 prompt 携带本轮 topic。
+- [x] ACP `max_tokens` / `max_turn_requests` / `refusal` 不再当成功，半截内容不会保存为 completed。
+- [x] 未确认的停止记录保留在 ProcessRegistry，二次 stop 可重试进程树确认。
 - [ ] OpenCode/Codex 逐次写入确认（需自定义 agent / permission profile）。
 - [ ] 真实失败（进程提前退出）与重做逐助手实测；适配器级 fake agent 已覆盖。
 - [ ] 中文 + 空格路径、角色改名后下一轮、关页面恢复查看。

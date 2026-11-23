@@ -412,6 +412,15 @@ describe('executeTaskBatch', () => {
 })
 
 describe('runDiscussion', () => {
+  it('passes the session workDir into discussion connections (ACP requires cwd)', async () => {
+    const agents = [{ name: 'PM', systemPrompt: 'sp', platform: 'opencode' }]
+    await runDiscussion('topic', agents, 1, vi.fn(), 's1', '/project')
+    expect(mockAdapterConnect).toHaveBeenCalledWith(expect.objectContaining({
+      platform: 'opencode',
+      workDir: '/project',
+      chatSessionId: 's1',
+    }))
+  })
   it('ISSUE-027: agent 回复=CLI 合成错误 → 真实错误文本进 skipMsg，不当观点消费', async () => {
     mockAdapterSend.mockImplementation(async function* () {
       yield { type: 'text', content: 'Failed to authenticate. API Error: 401 The API key format is incorrect. Request id: 0217ab' }

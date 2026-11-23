@@ -221,6 +221,12 @@ export class AcpAdapter implements AgentAdapter {
           if (item.response.stopReason === 'cancelled') {
             throw new Error('ACP prompt cancelled')
           }
+          if (item.response.stopReason !== 'end_turn') {
+            // max_tokens / max_turn_requests mean the answer was cut off;
+            // refusal is not a deliverable. Never let partial output become a
+            // completed task result.
+            throw new Error(`ACP stopped before a complete answer: ${item.response.stopReason}`)
+          }
           yield { type: 'status', content: `completed:${item.response.stopReason}` }
           return
         }
@@ -251,11 +257,21 @@ export class AcpAdapter implements AgentAdapter {
     try { this.child?.stdin?.end() } catch { /* already closed */ }
 
     await new Promise(resolve => setTimeout(resolve, 400))
-    if (this.child && this.child.exitCode === null && this.registryKey && this.spawnConfig) {
-      processRegistry.killEntry(this.registryKey, this.spawnConfig)
-    }
-    if (this.child && this.effectiveRegistryKey) {
-      processRegistry.unregisterExternal(this.effectiveRegistryKey, this.child)
+    const unconfirmed = this.effectiveRegistryKey
+      ? processRegistry.isTerminationUnconfirmed(this.effectiveRegistryKey)
+      : false
+    if (unconfirmed) {
+      // Keep the registry entry so the next stop/delete can retry the process
+      // tree confirmation. Dropping it here made the second stop report
+      // "no process to stop" after the first stop returned 202.
+      console.warn('[acp] termination still unconfirmed; keeping registry entry for retry')
+    } else {
+      if (this.child && this.child.exitCode === null && this.registryKey && this.spawnConfig) {
+        processRegistry.killEntry(this.registryKey, this.spawnConfig)
+      }
+      if (this.child && this.effectiveRegistryKey) {
+        processRegistry.unregisterExternal(this.effectiveRegistryKey, this.child)
+      }
     }
     this.connection = null
     this.child = null

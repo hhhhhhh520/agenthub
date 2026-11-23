@@ -1,5 +1,6 @@
 import { join } from 'path'
 import { tmpdir } from 'os'
+import { mkdirSync } from 'fs'
 import { prisma } from '@/lib/db'
 import { getOrchestratorConfig, ensureOrchestratorAgent } from '@/lib/app-config'
 import { createAdapter, type StreamChunk, type AdapterConfig } from '../adapter'
@@ -747,10 +748,16 @@ export async function runDiscussion(
   agents: Array<{ name: string; systemPrompt: string; platform?: string; model?: string; baseUrl?: string; apiKey?: string }>,
   maxRounds: number = 3,
   onChunk: (agentName: string, chunk: StreamChunk) => void,
-  chatSessionId?: string
+  chatSessionId?: string,
+  workDir?: string
 ): Promise<string[]> {
   const opinions: string[] = []
   let cancelled = false
+  // ACP connections require an absolute cwd. Chat callers pass the session
+  // project/scratch directory; fall back to a dedicated scratch dir so the
+  // discussion entry never falls back to the application source tree.
+  const discussionWorkDir = workDir || join(tmpdir(), 'agenthub-discussion')
+  mkdirSync(discussionWorkDir, { recursive: true })
 
   for (let round = 1; round <= maxRounds; round++) {
     if (cancelled) break
@@ -760,7 +767,7 @@ export async function runDiscussion(
         cancelled = true
         break
       }
-      const discussionPrompt = buildDiscussionPrompt(round, maxRounds, opinions.join('\n\n'), agent.name)
+      const discussionPrompt = buildDiscussionPrompt(round, maxRounds, opinions.join('\n\n'), agent.name, topic)
       const combinedPrompt = `${discussionPrompt}\n\n请严格按照上述角色设定发言，控制在200字以内。`
       const systemPrompt = buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt)
 
@@ -773,6 +780,7 @@ export async function runDiscussion(
         // agentId/chatSessionId 会让同凭证 Agent 全部撞进同一会话串话(pre-commit 审查 ❌ 修复)
         await adapter.connect({
           platform,
+          workDir: discussionWorkDir,
           model: agent.model || undefined,
           baseUrl: agent.baseUrl,
           apiKey: agent.apiKey,

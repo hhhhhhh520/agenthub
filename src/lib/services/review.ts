@@ -1,4 +1,6 @@
 import { prisma } from '@/lib/db'
+import { join } from 'path'
+import { tmpdir } from 'os'
 import { executeSingleAgent, runDiscussion, callLLMForAnalysis, getOrchestratorAgent } from '@/lib/orchestrator'
 import { buildMonitoringPrompt, ORCHESTRATOR_DECISION_PROMPT } from '@/lib/orchestrator/prompts'
 import { MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
@@ -30,6 +32,17 @@ export async function reviewResult(
   }
   try {
     const monitoringPrompt = buildMonitoringPrompt(taskDescription, result, [], { declared: [], undeclared: [] }, 'single', retryContext?.projectDir)
+    let reviewSession: { projectDir: string | null } | null = null
+    if (!retryContext?.projectDir) {
+      try {
+        reviewSession = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+      } catch {
+        reviewSession = null
+      }
+    }
+    const reviewWorkDir = retryContext?.projectDir
+      || reviewSession?.projectDir?.trim()
+      || join(tmpdir(), 'agenthub-analysis')
     const orch = await getOrchestratorAgent()
     const { result: reviewOutput } = await executeSingleAgent(
       {
@@ -40,7 +53,7 @@ export async function reviewResult(
         baseUrl: orch.baseUrl || undefined,
         apiKey: orch.apiKey || undefined,
         sessionId: orchSessionId,
-        workDir: retryContext?.projectDir,
+        workDir: reviewWorkDir,
         permissionMode: 'auto',
         id: orch.id,
       },
@@ -179,7 +192,8 @@ export async function runMultiAgentDiscussion(
   topic: string,
   sessionId: string,
   agents: AgentConfig[],
-  sendEvent: SendEvent
+  sendEvent: SendEvent,
+  workDir?: string
 ) {
   const discussionAgents = agentNames
     .map(name => {
@@ -209,7 +223,8 @@ export async function runMultiAgentDiscussion(
       if (chunk.type === 'status') return
       sendEvent({ agentId: agentName, type: chunk.type, content: chunk.content, data: chunk.data })
     },
-    sessionId
+    sessionId,
+    workDir
   )
 
   if (isSessionCancelled(sessionId)) {

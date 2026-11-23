@@ -272,7 +272,7 @@ export async function handleOrchestratorDecision(
       break
     case 'discuss':
       if (decision.targets && decision.targets.length > 0) {
-        await runMultiAgentDiscussion(decision.targets, decision.message || message, sessionId, agents, sendEvent)
+        await runMultiAgentDiscussion(decision.targets, decision.message || message, sessionId, agents, sendEvent, workDir)
       }
       break
     case 'align_confirm':
@@ -425,7 +425,8 @@ export async function handleMentionAllDiscussion(
     message,
     sessionId,
     agents,
-    sendEvent
+    sendEvent,
+    workDir
   )
 }
 

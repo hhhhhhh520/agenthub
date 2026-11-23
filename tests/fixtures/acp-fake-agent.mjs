@@ -125,7 +125,7 @@ async function handlePrompt(id, params) {
 
   if (session.cancelled) return respond(id, { stopReason: 'cancelled' })
   text(params.sessionId, 'done')
-  respond(id, { stopReason: 'end_turn' })
+  respond(id, { stopReason: process.env.FAKE_ACP_STOP_REASON || 'end_turn' })
 }
 
 rl.on('line', async line => {

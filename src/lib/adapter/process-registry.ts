@@ -587,11 +587,21 @@ class ProcessRegistry {
   }
 
   /** Remove an external entry after the adapter closed it (idempotent). */
-  unregisterExternal(key: string, child: ChildProcess): void {
+  unregisterExternal(key: string, child: ChildProcess): boolean {
     const entry = this.registry.get(key)
-    if (!entry || entry.process !== child) return
+    if (!entry || entry.process !== child) return false
+    // An unconfirmed stop must remain discoverable: a later stop/delete has to
+    // retry the process-tree confirmation instead of reporting "no process".
+    if (entry.terminationUnconfirmed || entry.terminationInFlight) return false
     this.cleanupEntry(entry)
     this.registry.delete(key)
+    return true
+  }
+
+  /** True while an entry still needs a second termination confirmation. */
+  isTerminationUnconfirmed(key: string): boolean {
+    const entry = this.registry.get(key)
+    return !!entry && (entry.terminationUnconfirmed || !!entry.terminationInFlight)
   }
 
   /** Keep an external ACP process out of the idle sweep while it is working. */

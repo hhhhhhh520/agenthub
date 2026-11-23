@@ -120,7 +120,20 @@ describe('runMultiAgentDiscussion', () => {
       ]),
       3,
       expect.any(Function),
-      's1'
+      's1',
+      undefined
+    )
+  })
+
+  it('passes workDir to runDiscussion when the chat route provides it', async () => {
+    await runMultiAgentDiscussion(['PM', '架构师'], 'topic', 's1', agents, sendEvent, '/project')
+    expect(mockRunDiscussion).toHaveBeenCalledWith(
+      'topic',
+      expect.any(Array),
+      3,
+      expect.any(Function),
+      's1',
+      '/project'
     )
   })
 

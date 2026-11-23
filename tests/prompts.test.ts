@@ -207,4 +207,9 @@ describe('buildDiscussionPrompt', () => {
     const prompt = buildDiscussionPrompt(1, 3, '', '后端工程师')
     expect(prompt).toContain('禁止使用任何工具')
   })
+
+  it('includes the discussion topic on every round', () => {
+    const prompt = buildDiscussionPrompt(1, 3, '', '架构师', 'ACP 统一接入的价值')
+    expect(prompt).toContain('本轮议题：ACP 统一接入的价值')
+  })
 })

@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-22）：**190 个测试文件 / 1833 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-22）：**191 个测试文件 / 1839 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -140,6 +140,7 @@ U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `acp-batch-wiring.test.ts` — `executeTaskBatch` 按任务传 `sessionId`，不回退到其他任务/agent
 - `acp-platform.test.ts` — 恢复标识作用域、旧标识兼容、三平台标签
 - `acp-agents.test.ts` — ACP 启动配置、缺失转接程序显式报错
+- `acp-process-registry.test.ts` — 未确认停止记录不被 `unregisterExternal` 删除，二次 stop 可发现
 - `acp-real-smoke.test.ts` / `acp-real-mcp.test.ts` — 可选真实助手冒烟（默认 skip，需 `AGENTHUB_ACP_REAL=1`）
 
 ### experiments（独立实验，不在 npm test）

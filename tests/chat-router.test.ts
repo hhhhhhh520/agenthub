@@ -115,7 +115,13 @@ describe('handleOrchestratorDecision', () => {
   it('action=discuss → calls runMultiAgentDiscussion', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'discuss', targets: ['PM', '架构师'], message: 'discuss', reason: 'r' }, sessionId: 'orch-ses' })
     await handleOrchestratorDecision('hello', 's1', agents, sendEvent, idle)
-    expect(mockRunMultiAgentDiscussion).toHaveBeenCalledWith(['PM', '架构师'], 'discuss', 's1', agents, sendEvent)
+    expect(mockRunMultiAgentDiscussion).toHaveBeenCalledWith(['PM', '架构师'], 'discuss', 's1', agents, sendEvent, undefined)
+  })
+
+  it('action=discuss passes the session workDir to ACP-capable discussion', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'discuss', targets: ['PM', '架构师'], message: 'discuss', reason: 'r' }, sessionId: 'orch-ses' })
+    await handleOrchestratorDecision('hello', 's1', agents, sendEvent, idle, undefined, '/project')
+    expect(mockRunMultiAgentDiscussion).toHaveBeenCalledWith(['PM', '架构师'], 'discuss', 's1', agents, sendEvent, '/project')
   })
 
   it('action=align_confirm → calls handlePMConfirm', async () => {

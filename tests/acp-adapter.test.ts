@@ -60,6 +60,7 @@ beforeEach(() => {
   delete process.env.FAKE_ACP_REPLAY
   delete process.env.FAKE_ACP_NO_RESUME
   delete process.env.FAKE_ACP_NO_SYSTEM_PROMPT
+  delete process.env.FAKE_ACP_STOP_REASON
 })
 
 afterEach(() => {
@@ -71,6 +72,7 @@ afterEach(() => {
   delete process.env.FAKE_ACP_REPLAY
   delete process.env.FAKE_ACP_NO_RESUME
   delete process.env.FAKE_ACP_NO_SYSTEM_PROMPT
+  delete process.env.FAKE_ACP_STOP_REASON
   rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
@@ -233,6 +235,18 @@ describe('AcpAdapter', () => {
       }
     })()).rejects.toThrow()
     expect(chunks.some(c => c.type === 'permission_cancel')).toBe(true)
+    await run.adapter.close()
+  })
+
+  it('fails a task when the agent stops at max_tokens instead of treating partial output as success', async () => {
+    process.env.FAKE_ACP_STOP_REASON = 'max_tokens'
+    const run = connect()
+    await run.promise
+    const chunks: StreamChunk[] = []
+    await expect((async () => {
+      for await (const chunk of run.adapter.send({ prompt: 'long answer' })) chunks.push(chunk)
+    })()).rejects.toThrow(/max_tokens/)
+    expect(chunks.some(c => c.type === 'status' && c.content.startsWith('completed:'))).toBe(false)
     await run.adapter.close()
   })
 

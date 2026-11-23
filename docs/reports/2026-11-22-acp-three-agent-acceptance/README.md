@@ -1,11 +1,8 @@
 # ACP 三助手真实验收（2026-11-22）
 
-> 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程。**
-> 普通混合任务与 U14 混合任务均 `VERIFY_RESULT: PASS`；U14 的 Accept / Reject / Rollback 全部 200，
-> 三份目录快照符合预期。
->
-> 未完成：真实失败/重做、中文+空格路径、角色改名、UI 刷新恢复、OpenCode/Codex 的逐次写入确认。
-> **接法仍默认关闭**；U14 仍默认关闭。
+> 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程；普通与 U14 混合任务通过。**
+> **完整验收仍未通过**：OpenCode/Codex 逐次确认、真实失败/重做、中文+空格路径、角色改名、刷新恢复、工具限制等价尚未覆盖。
+> ACP 与 U14 均继续默认关闭。
 
 ## 1. 环境
 
@@ -97,7 +94,31 @@
   `tests/acp-batch-wiring.test.ts` 守卫，避免同一 agent 多任务时拿到别的任务 session。
 - 角色/平台变更仍走 `invalidateAgentCliSessions`；redo/纠偏仍走 `invalidateCliSession`。
 
-## 6. 未完成 / 阻塞项
+## 6. 复核后修复（2026-11-23）
+
+独立复核指出的三项已修：
+
+1. **群聊讨论入口缺工作目录**
+   - `runDiscussion` 现在接收并传递 `workDir`；`runMultiAgentDiscussion` / `handleMentionAllDiscussion` /
+     `decision=discuss` 都把会话工作目录传下去；未传时回退 `tmpdir()/agenthub-discussion`。
+   - 同时补上 `buildDiscussionPrompt` 的 `topic`：此前讨论 prompt 根本没带本轮议题，Agent 会反问“讨论什么”。
+   - 真实 discussion 复跑：OpenCode + Codex 已参与；Claude 因本机 tokenrhythm 余额 402 被跳过，
+     不再是“三个都跳过”的工作目录错误。
+2. **半截回答被当成功**
+   - ACP `stopReason` 只有 `end_turn` 算完成；`max_tokens` / `max_turn_requests` / `refusal` 抛错，
+     现有执行流程把任务标 failed，部分文本不会写入 completed 结果。
+   - fake agent 回归：`max_tokens` 明确失败，且不产生 `completed:` status。
+3. **未确认的停止记录丢失**
+   - `unregisterExternal` 在 `terminationUnconfirmed` / `terminationInFlight` 时拒绝删除；
+     `AcpAdapter.close()` 发现未确认时保留 registry entry，二次 stop 仍能查到并重试进程树确认。
+   - 新增 `tests/acp-process-registry.test.ts` 守卫；真实 Claude 二次 stop 因 402 未能复跑，保留为未测项。
+4. **私聊 review 缺工作目录**
+   - `reviewResult` 从 session 读取 `projectDir`，缺失时回退 `tmpdir()/agenthub-analysis`；
+     避免私聊 ACP 在 monitoring 阶段报 `ACP 工作目录不存在：(empty)`。
+
+复核后全量：**191 files / 1839 passed / 5 skipped**；build ✓；docs:check 通过。ACP/U14 仍默认 off。
+
+## 7. 未完成 / 阻塞项
 
 | 项 | 状态 |
 |---|---|
@@ -109,7 +130,7 @@
 | 工具白名单三家等价 | ACP v1 无统一字段；OpenCode/Claude/Codex 各自配置，未宣称等价 |
 | U14 连续三次 | 本轮 1 次混合 U14 通过；未重复三次 |
 
-## 7. 复现
+## 8. 复现
 
 ```powershell
 # 环境
