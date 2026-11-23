@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'fs'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { existsSync, mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 
 import { AcpAdapter } from '../src/lib/adapter/acp-adapter'
 import { processRegistry } from '../src/lib/adapter/process-registry'
+import { clearSessionCancel, requestSessionCancel, SessionCancelledError } from '../src/lib/cancellation'
 import type { StreamChunk } from '../src/lib/adapter/types'
 
 const fixture = resolve(__dirname, 'fixtures/acp-fake-agent.mjs')
@@ -50,6 +51,24 @@ async function waitForPermission(adapter: AcpAdapter, prompt: string, systemProm
   }
 }
 
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function waitUntil(check: () => boolean, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (check()) return true
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  return check()
+}
+
 beforeEach(() => {
   workDir = mkdtempSync(join(tmpdir(), 'agenthub-acp-adapter-'))
   process.env.AGENTHUB_ACP_TEST_AGENT = fixture
@@ -61,6 +80,8 @@ beforeEach(() => {
   delete process.env.FAKE_ACP_NO_RESUME
   delete process.env.FAKE_ACP_NO_SYSTEM_PROMPT
   delete process.env.FAKE_ACP_STOP_REASON
+  delete process.env.FAKE_ACP_MARKER_FILE
+  delete process.env.FAKE_ACP_KEEP_ALIVE
 })
 
 afterEach(() => {
@@ -73,6 +94,8 @@ afterEach(() => {
   delete process.env.FAKE_ACP_NO_RESUME
   delete process.env.FAKE_ACP_NO_SYSTEM_PROMPT
   delete process.env.FAKE_ACP_STOP_REASON
+  delete process.env.FAKE_ACP_MARKER_FILE
+  delete process.env.FAKE_ACP_KEEP_ALIVE
   rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
@@ -265,5 +288,45 @@ describe('AcpAdapter', () => {
     await run.promise
     await expect(collect(run.adapter, 'hello')).rejects.toThrow()
     await run.adapter.close()
+  })
+
+  it('rejects a cancelled chat session before spawning any agent process', async () => {
+    const marker = join(workDir, 'spawned.pid')
+    process.env.FAKE_ACP_MARKER_FILE = marker
+    const chatSessionId = sessionId()
+    requestSessionCancel(chatSessionId)
+    try {
+      await expect(connect({ chatSessionId }).promise).rejects.toBeInstanceOf(SessionCancelledError)
+      // Give a leaked spawn time to start and write its marker.
+      await new Promise(resolve => setTimeout(resolve, 600))
+      expect(existsSync(marker)).toBe(false)
+    } finally {
+      clearSessionCancel(chatSessionId)
+    }
+  })
+
+  it('terminates a spawned child when registration rejects in the cancel race', async () => {
+    process.env.FAKE_ACP_KEEP_ALIVE = '1'
+    const chatSessionId = sessionId()
+    let pid = 0
+    const original = processRegistry.registerExternal.bind(processRegistry)
+    const spy = vi.spyOn(processRegistry, 'registerExternal').mockImplementationOnce((key, child, config, handlers) => {
+      pid = child.pid || 0
+      requestSessionCancel(chatSessionId)
+      return original(key, child, config, handlers)
+    })
+    try {
+      await expect(connect({ chatSessionId }).promise).rejects.toBeInstanceOf(SessionCancelledError)
+    } finally {
+      spy.mockRestore()
+      clearSessionCancel(chatSessionId)
+    }
+
+    expect(pid).toBeGreaterThan(0)
+    const gone = await waitUntil(() => !isProcessAlive(pid), 5_000)
+    if (!gone) {
+      try { process.kill(pid) } catch { /* already gone */ }
+    }
+    expect(gone).toBe(true)
   })
 })

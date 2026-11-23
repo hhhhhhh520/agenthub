@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { Readable, Writable } from 'stream'
 import * as acp from '@agentclientprotocol/sdk'
 
-import { isSessionCancelled } from '@/lib/cancellation'
+import { isSessionCancelled, SessionCancelledError, throwIfSessionCancelled } from '@/lib/cancellation'
 import { toAcpMcpServers } from '@/lib/mcp-config'
 import type { AgentAdapter, AdapterConfig, AgentTask, StreamChunk } from './types'
 import { processRegistry, NO_DATA_TIMEOUT_MS, type SpawnConfig } from './process-registry'
@@ -90,6 +90,9 @@ export class AcpAdapter implements AgentAdapter {
   private readonly idleTimeoutMs = Number(process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS) || NO_DATA_TIMEOUT_MS
 
   async connect(config: AdapterConfig): Promise<void> {
+    // A stopped session must not spawn anything: registerExternal would reject
+    // after spawn and the child would stay untracked, so Stop could not find it.
+    throwIfSessionCancelled(config.chatSessionId)
     this.config = config
     const workDir = config.workDir
     if (workDir && !existsSync(workDir)) {
@@ -137,23 +140,24 @@ export class AcpAdapter implements AgentAdapter {
     this.spawnConfig = spawnConfig
     const baseKey = `acp:${config.chatSessionId || 'default'}:${config.agentId || 'default'}:${workDir}:${randomUUID()}`
     this.registryKey = baseKey
-    this.effectiveRegistryKey = processRegistry.registerExternal(baseKey, child, spawnConfig, {
-      cancel: () => this.cancelByProtocol(),
-      permission: (requestId, result) => this.resolvePermission(requestId, result),
-    })
-
-    const input = Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>
-    const output = Readable.toWeb(child.stdout!) as ReadableStream<Uint8Array>
-    const stream = acp.ndJsonStream(input, output)
-
-    this.connection = acp.client({ name: 'AgentHub' })
-      .onRequest(acp.methods.client.session.requestPermission, ctx => this.handlePermission(ctx.params))
-      .onNotification(acp.methods.client.session.update, ctx => {
-        this.handleSessionUpdate(ctx.params)
-      })
-      .connect(stream)
 
     try {
+      this.effectiveRegistryKey = processRegistry.registerExternal(baseKey, child, spawnConfig, {
+        cancel: () => this.cancelByProtocol(),
+        permission: (requestId, result) => this.resolvePermission(requestId, result),
+      })
+
+      const input = Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>
+      const output = Readable.toWeb(child.stdout!) as ReadableStream<Uint8Array>
+      const stream = acp.ndJsonStream(input, output)
+
+      this.connection = acp.client({ name: 'AgentHub' })
+        .onRequest(acp.methods.client.session.requestPermission, ctx => this.handlePermission(ctx.params))
+        .onNotification(acp.methods.client.session.update, ctx => {
+          this.handleSessionUpdate(ctx.params)
+        })
+        .connect(stream)
+
       this.initializeResult = await withTimeout(
         this.connection.agent.request(acp.methods.agent.initialize, {
           protocolVersion: 1,
@@ -166,14 +170,20 @@ export class AcpAdapter implements AgentAdapter {
         60_000,
         'ACP initialize',
       )
-    } catch (err) {
-      await this.close()
-      throw this.decorateError(err)
-    }
 
-    if (this.initializeResult.protocolVersion !== 1) {
+      if (this.initializeResult.protocolVersion !== 1) {
+        throw new Error(`ACP 协议版本不兼容：期望 1，实际 ${this.initializeResult.protocolVersion}`)
+      }
+    } catch (err) {
+      const registered = !!this.effectiveRegistryKey
       await this.close()
-      throw new Error(`ACP 协议版本不兼容：期望 1，实际 ${this.initializeResult.protocolVersion}`)
+      if (!registered) {
+        // registerExternal rejected before inserting an entry (cancel/spawn
+        // race). close() only knows registry entries, so terminate the raw
+        // process tree here instead of leaking an untracked child.
+        this.killUnregisteredChild(child)
+      }
+      throw this.decorateError(err)
     }
   }
 
@@ -275,6 +285,19 @@ export class AcpAdapter implements AgentAdapter {
     }
     this.connection = null
     this.child = null
+  }
+
+  /** Terminate a spawned child that never made it into the registry. */
+  private killUnregisteredChild(child: ChildProcess): void {
+    if (child.exitCode !== null || !child.pid) return
+    console.warn(`[acp] terminating unregistered child pid=${child.pid}`)
+    if (process.platform === 'win32') {
+      try {
+        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { shell: false, windowsHide: true })
+        return
+      } catch { /* fall back to child.kill */ }
+    }
+    try { child.kill('SIGKILL') } catch { /* already exited */ }
   }
 
   // ── Session setup ──────────────────────────────────────────────────────
@@ -642,7 +665,7 @@ export class AcpAdapter implements AgentAdapter {
   }
 
   private decorateError(err: unknown): Error {
-    if (err instanceof AcpTimeoutError || err instanceof AcpChildExitError) return err
+    if (err instanceof AcpTimeoutError || err instanceof AcpChildExitError || err instanceof SessionCancelledError) return err
     if (this.exitError && err instanceof Error && /connection closed/i.test(err.message)) {
       return this.exitError
     }

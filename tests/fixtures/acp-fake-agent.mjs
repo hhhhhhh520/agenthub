@@ -8,8 +8,20 @@
  *   FAKE_ACP_DELAY_MS=...                 (default: 0)
  *   FAKE_ACP_REPLAY=1                     (session/load sends history first)
  *   FAKE_ACP_NO_RESULT=1                  (prompt never responds)
+ *   FAKE_ACP_STOP_REASON=...              (override prompt stopReason)
+ *   FAKE_ACP_MARKER_FILE=...              (write pid at startup; proves spawn)
+ *   FAKE_ACP_KEEP_ALIVE=1                 (stay alive after stdin closes)
  */
+import fs from 'node:fs'
 import readline from 'node:readline'
+
+if (process.env.FAKE_ACP_KEEP_ALIVE === '1') {
+  setInterval(() => {}, 60_000)
+}
+
+if (process.env.FAKE_ACP_MARKER_FILE) {
+  try { fs.writeFileSync(process.env.FAKE_ACP_MARKER_FILE, String(process.pid), 'utf8') } catch { /* test aid */ }
+}
 
 const sessions = new Map()
 let nextServerId = 1
