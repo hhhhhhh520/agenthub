@@ -1,7 +1,7 @@
 # ACP 三助手真实验收（2026-11-22）
 
-> 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程；普通与 U14 混合任务通过。**
-> **完整验收仍未通过**：OpenCode/Codex 逐次确认、真实失败/重做、中文+空格路径、角色改名、刷新恢复、工具限制等价尚未覆盖。
+> 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程；普通与 U14 混合任务通过；逐次确认、真实失败/重做、停止收尾、刷新恢复已通过。**
+> **完整验收仍未通过**：中文+空格路径、角色改名、工具限制等价未覆盖；U14 混合任务仅 1 次通过。
 > ACP 与 U14 均继续默认关闭。
 
 ## 1. 环境
@@ -12,7 +12,7 @@
 | ACP SDK | `@agentclientprotocol/sdk@2.9.1`（项目依赖） |
 | Claude 转接 | `@agentclientprotocol/claude-agent-acp@0.109.1`，`D:\agenthub-acp` |
 | Codex 转接 | `@agentclientprotocol/codex-acp@2.9.0`，`D:\agenthub-acp` |
-| OpenCode | `2.3.2`（ACP v1） |
+| OpenCode | `2.4.1`（ACP v1） |
 | Claude Code | `2.1.316`（`CLAUDE_CODE_EXECUTABLE` 复用已有 OAuth 登录） |
 | Codex | `0.167.0-alpha.3.2`（`CODEX_PATH` 复用桌面版；bundled 0.171 未使用） |
 | npm cache | `D:\opencode-cache\npm`（约 417 MB） |
@@ -111,7 +111,9 @@
 3. **未确认的停止记录丢失**
    - `unregisterExternal` 在 `terminationUnconfirmed` / `terminationInFlight` 时拒绝删除；
      `AcpAdapter.close()` 发现未确认时保留 registry entry，二次 stop 仍能查到并重试进程树确认。
-   - 新增 `tests/acp-process-registry.test.ts` 守卫；真实 Claude 二次 stop 因 402 未能复跑，保留为未测项。
+   - 新增 `tests/acp-process-registry.test.ts` 守卫；2026-11-24 真实 Claude 停止已复跑：
+     首次停止 `total=1 / exited=1 / unconfirmed=[]`，二次停止 `total=0`，PID 已退出；
+     unconfirmed 保留路径仍由单测（模拟 taskkill 失败）覆盖。
 4. **私聊 review 缺工作目录**
    - `reviewResult` 从 session 读取 `projectDir`，缺失时回退 `tmpdir()/agenthub-analysis`；
      避免私聊 ACP 在 monitoring 阶段报 `ACP 工作目录不存在：(empty)`。
@@ -137,10 +139,10 @@
 
 | 项 | 状态 |
 |---|---|
-| 真实失败（进程提前退出）与重做 | 适配器级 fake agent 已覆盖；真实三助手未逐一跑 |
+| 真实失败（进程提前退出）与重做 | ✅ 2026-11-24 三家真实杀掉 ACP 子进程 → failed → redo 200 → completed；详见 §9 |
 | 中文 + 空格路径 | 未跑 |
 | 角色改名后下一轮 | 未跑 |
-| 关闭页面后恢复查看 | 未跑（沿用现有 SSE/events 语义） |
+| 关闭页面后恢复查看 | ✅ 2026-11-24 重新打开并选择会话可恢复失败事件、完成结果与任务卡；选中态不自动恢复；详见 §9 |
 | OpenCode / Codex 逐次写入确认 | ✅ 2026-11-24 机制与真实探针通过；详见 §8 |
 | 工具白名单三家等价 | ACP v1 无统一字段；OpenCode/Claude/Codex 各自配置，未宣称等价 |
 | U14 连续三次 | 本轮 1 次混合 U14 通过；未重复三次 |
@@ -159,7 +161,40 @@
 
 未覆盖：Codex 逐工具白名单（ACP v1 无统一字段）；Claude 本轮未复跑。
 
-## 9. 复现
+## 9. 停止 / 失败后重做 / 刷新恢复（2026-11-24）
+
+### 9.1 Claude 真实停止
+
+权限请求挂起时调用 `cancelByOwnerSession`：
+
+- 第一次：`{total:1, exited:1, unconfirmed:[]}`，子进程 PID 退出；
+- 第二次：`{total:0, exited:0, unconfirmed:[]}`；
+- 证据：[`run15-claude-stop.log`](run15-claude-stop.log)。
+
+未确认保留路径（taskkill 失败）仍由单元回归 `keeps the adopted child discoverable when the fallback kill cannot be confirmed` 覆盖，本轮真实环境未复现 unconfirmed。
+
+### 9.2 真实进程退出 → redo（三家）
+
+临时 DB + 项目，每个平台一个任务。任务开始后直接 `taskkill /T /F` 杀掉 ACP 子进程，制造真实进程提前退出；随后调用真实 redo 路由：
+
+| 平台 | 失败记录 | redo | 文件 |
+|---|---|---|---|
+| OpenCode | `ACP 进程退出 code=1`，`failed`，文件不存在 | HTTP 200 → `completed` | `hello-opencode` |
+| Codex | `ACP 进程退出 code=1`，`failed`，文件不存在 | HTTP 200 → `completed` | `hello-codex` |
+| Claude Code | `ACP 进程退出 code=1`，`failed`，文件不存在 | HTTP 200 → `completed` | `hello-claude-code` |
+
+证据：[`run15-failure-redo-opencode.json`](run15-failure-redo-opencode.json) ·
+[`run15-failure-redo-codex.json`](run15-failure-redo-codex.json) ·
+[`run15-failure-redo-claude-code.json`](run15-failure-redo-claude-code.json)
+
+### 9.3 刷新恢复
+
+关闭页面后重新打开 `/chat` 并重新选择会话：失败系统事件、完成结果、任务卡均恢复。
+注意：刷新后不会自动恢复上次选中的会话，需要重新点击；数据本身完整。
+
+证据：[`run15-refresh.png`](run15-refresh.png)
+
+## 10. 复现
 
 ```powershell
 # 环境

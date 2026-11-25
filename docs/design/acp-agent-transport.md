@@ -42,7 +42,7 @@ sessionId、任务级恢复标识丢失的问题。
 
 ## 3. 能力矩阵（实测）
 
-| 能力 | OpenCode 2.3.2 | Claude Agent ACP 0.109.1 + Claude 2.1.316 | Codex ACP 2.9.0 + codex 0.167 |
+| 能力 | OpenCode 2.4.1 | Claude Agent ACP 0.109.1 + Claude 2.1.316 | Codex ACP 2.9.0 + codex 0.167 |
 |---|---|---|---|
 | ACP v1 | ✅ | ✅ | ✅ |
 | `session/load` | ✅ | ✅ | ✅ |
@@ -74,6 +74,7 @@ sessionId、任务级恢复标识丢失的问题。
 ## 5. 失败语义
 
 - 启动/握手失败、进程提前退出、无输出超时均抛错 → 现有执行流程把任务标 failed；
+- 2026-11-24 三家真实进程退出（taskkill 子进程）+ redo 已通过；失败任务不会把半截内容写成 completed。
 - prompt 已发出后连接断开 → 错误进入 `failedTaskReasons`，不自动重放文件操作；
 - 空响应仍由 `EMPTY_RESPONSE` 兜底；
 - Claude 插件尾注 `Notice:` 被映射为 status，不写入任务结果，避免污染 `VERIFY_RESULT` 最后一行。

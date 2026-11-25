@@ -231,7 +231,7 @@
 
 ## Phase 2.8 — ACP 三助手统一接入（实验，默认关闭）
 
-> 状态：**OpenCode / Claude Code / Codex 已用同一 ACP v1 接法接入主流程**；`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，未设置时旧接法不变。普通混合任务与 U14 混合任务均通过；讨论入口已补 workDir/topic，截断 stopReason 会失败，未确认停止记录保留。**完整验收仍未通过**：OpenCode/Codex 逐次确认、真实失败/重做、中文+空格路径、改名、刷新恢复、工具限制等价未覆盖。证据见 [`reports/2026-11-22-acp-three-agent-acceptance`](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
+> 状态：**OpenCode / Claude Code / Codex 已用同一 ACP v1 接法接入主流程**；`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，未设置时旧接法不变。普通混合任务与 U14 混合任务均通过；讨论入口已补 workDir/topic，截断 stopReason 会失败，未确认停止记录保留。**完整验收仍未通过**：中文+空格路径、角色改名、工具限制等价未覆盖；逐次确认、真实失败/重做、刷新恢复已通过。证据见 [`reports/2026-11-22-acp-three-agent-acceptance`](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
 
 - [x] SDK 作为项目依赖；两个转接包与缓存放 D 盘，AgentHub 启动不联网下载。
 - [x] 公共 ACP 客户端 + 三家启动/能力差异；只调用已声明能力。
@@ -243,8 +243,9 @@
 - [x] 未确认的停止记录保留在 ProcessRegistry，二次 stop 可重试进程树确认。
 - [x] 已取消会话在 spawn 前 fail-fast；登记失败（取消竞态）收养为 external entry 后再终止：Windows 检查 taskkill 退出码，失败保留 unconfirmed，Stop 可重试。
 - [x] OpenCode/Codex 逐次写入确认：OpenCode 用 `OPENCODE_CONFIG_CONTENT` 注入 permission ask；Codex 默认模式改 `read-only`；真实探针均收到 `permission_request`，允许后才写入。
-- [ ] 真实失败（进程提前退出）与重做逐助手实测；适配器级 fake agent 已覆盖。
-- [ ] 中文 + 空格路径、角色改名后下一轮、关页面恢复查看。
+- [x] 真实失败（进程提前退出）与重做逐助手实测：2026-11-24 三家杀掉 ACP 子进程 → 任务 failed → 真实 redo 路由 200 → completed，文件内容正确。
+- [x] 关页面后重新打开并选择会话，可恢复失败事件、完成结果与任务卡（选中态不自动恢复）。
+- [ ] 中文 + 空格路径、角色改名后下一轮。
 - [ ] 三家工具白名单等价（ACP v1 无统一字段，按各自配置记录差异）。
 - [ ] U14 混合任务重复三次（本轮 1 次通过）。
 
