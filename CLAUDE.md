@@ -80,7 +80,7 @@ prisma/
                                #    schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢 dev.db 数据）
 ```
 
-> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7（U14）与 Phase 2.8（ACP）；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)。ACP 三助手接法见 [`docs/design/acp-agent-transport.md`](docs/design/acp-agent-transport.md)：`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，默认关闭；SDK 随项目，转接包在 `D:\agenthub-acp`，启动不下载。U14 实现见 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)，固定输入真实 CLI 3/3 PASS；默认 `AGENTHUB_U14_ISOLATION=off`，是否 on 等用户决定。
+> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7（U14）与 Phase 2.8（ACP）；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)。ACP 三助手接法见 [`docs/design/acp-agent-transport.md`](docs/design/acp-agent-transport.md)：`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，默认关闭；SDK 随项目，转接包在 `D:\agenthub-acp`，启动不下载。U14 实现见 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)，固定输入真实 CLI Run11/24/25 3/3 PASS；默认 `AGENTHUB_U14_ISOLATION=off`，是否 on 等用户决定。
 
 ## 关键规则
 
@@ -95,7 +95,7 @@ prisma/
 
 - Agent 的 systemPrompt 必须经 `buildAgentSystemPrompt()`（identity → behavior → 角色 prompt）；不要直接拼 `AGENT_BEHAVIOR_RULES`。
 - 直接调用 adapter 的路径（尤其 `runDiscussion`）必须传 `systemPrompt`；漏传会让 OpenCode agent 文件为空、Agent 自称 opencode。
-- 含 OpenCode Agent 的会话必须 auto：创建走 `resolveSessionPermissionMode()`，已有会话用顶部风险条切换；不要恢复 default 静默失败。
+- 旧 CLI 接法下，含 OpenCode Agent 的会话必须 auto：创建走 `resolveSessionPermissionMode()`，已有会话用顶部风险条切换；不要恢复 default 静默失败。ACP 接法支持 default 逐次确认，不受此条限制。
 - Agent 名字/systemPrompt/platform 变更走 `invalidateAgentCliSessions()`；`cliSessionId: null` 只允许出现在 `src/lib/services/cli-session.ts`。
 - 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`；U1–U13 已完成，避免回归。
 
@@ -146,6 +146,13 @@ prisma/
 - **中文编码**：stdin.write 必须使用 `Buffer.from(text, 'utf-8')`，否则 Windows 下中文变乱码
 - **heredoc 含大量双引号内容会解析失败**：shell:true 包装层下 `cat > file <<EOF` 写含大量 `"` 的内容（如技术文档/代码）触发解析错误，Agent 会误判为环境问题反复调试。产物类内容优先引导 Agent 用 Edit 工具写入，不要用 heredoc
 - **进程清理**：使用 `taskkill /pid <PID> /T /F` 杀掉整个进程树，避免残留
+
+### ACP 接法（实验，默认关闭）
+
+- `AGENTHUB_AGENT_TRANSPORT=acp` 才启用；未设置时旧 Claude/OpenCode 接法完全不变。Codex 只有 ACP。
+- Claude：provider/工具白名单/MDS 隔离走 `_meta.claudeCode.options`；OpenCode：inline provider + primary agent `system/default_agent`；Codex：常见 shell/web 策略，任意内置工具子集仍不等价。
+- 未显式传 `permissionMode` 的后台调用 ask 自动拒绝；initialize/session/prompt 在 tool call 前最多重试 2 次，出现副作用后不重放。
+- 是否默认开启 ACP、是否删除旧接法由用户决定；未决定前不要翻开关或删旧路径。
 
 ### 安全红线
 
@@ -287,7 +294,7 @@ Orchestrator 自主决定流程，支持 9 种 action：
 - ClaudeCodeAdapter 传 `--settings`（provider）+ `--setting-sources user` +
   `--permission-mode default` + `--permission-prompt-tool stdio`；`--tools` 控制可用性
 - **default 模式权限流程**：CLI `control_request` → SSE `permission_request` → 前端横幅 → POST `/api/sessions/{id}/permission` → CLI `control_response`
-- **OpenCode default 只读**：headless `ask` 被 CLI 自动拒绝；写/执行需切 auto（UI 已提示）
+- **旧 CLI 接法 OpenCode default 只读**：headless `ask` 被 CLI 自动拒绝；写/执行需切 auto（UI 已提示）。ACP 接法 default 会弹权限请求，不再自动拒绝。
 - **禁止修改 ProcessRegistry key 格式** — chat route 和 permission route 必须用相同的 `${sessionId}:${agentId}:${workDir}`
 - **ProcessRegistry 内部禁止直接调 `killEntry(key)`** — 内部已持有 entry 的路径必须用私有 `killEntryIfCurrent(key, expectedEntry)`,它会校验 `registry.get(key) === expectedEntry`。公开 `killEntry(key)` 仅作外部兼容入口。违反会让旧进程的 exit handler 误删同 key 新 entry(僵尸进程泄漏)
 - **杀进程必须走 adapter 套路,不准自拼 key/config** — orchestrator 调 `gracefulKillEntry` 时必须用 `adapter.getRegistryKey()` + `adapter.getSpawnConfig()` 拿权威值,**不准**自己 `buildRegistryKey` 或自拼 partial config。原因:`toEffectiveKey` 含 `configHash`(apiKey/baseUrl/model/permissionMode/mcpConfig 等指纹),partial config 算出来的 effectiveKey 跟 spawn 时不一致,`registry.get` 返回 undefined,函数静默 no-op,超时杀进程失效。adapter 接口契约见 `src/lib/adapter/types.ts`,两个 adapter 在 `send()` 真正 spawn 后才缓存 `lastSpawnConfig`(send 前调 `getSpawnConfig()` 返回 null)

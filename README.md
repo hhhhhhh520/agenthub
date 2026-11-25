@@ -118,7 +118,7 @@ npm run test:e2e  # Playwright UI E2E
 - [3 分钟 Demo 脚本](docs/demo-3min.md)
 - [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 U14 3/3 PASS；Phase 2.8 ACP 三助手已接通（实验，默认关闭）
 - [ACP 三助手接入设计](docs/design/acp-agent-transport.md) — 统一 ACP v1、恢复标识、权限/停止/MCP 差异
-- [ACP 三助手真实验收（2026-11-22）](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通 + U14 混合任务、确认/拒绝/停止、未测项
+- [ACP 三助手真实验收（2026-11-22）](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论；唯一剩余 Codex 任意工具白名单
 - [U14 隔离工作区设计](docs/design/u14-isolated-workspace.md) — 已实现并验收 3/3，默认 `AGENTHUB_U14_ISOLATION=off`
 - [v2 设计决策](docs/design/agenthub-v2-design-decisions.md)
 - [工作区与权限](docs/design/workspace-and-permissions.md)

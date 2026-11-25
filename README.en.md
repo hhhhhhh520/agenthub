@@ -115,6 +115,7 @@ Baseline (2026-11-16): **162 test files, 1,687 passed / 3 skipped**. CI runs on 
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)
 - [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP three-assistant transport connected (experimental, off by default)
+- [ACP three-assistant acceptance](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) (Chinese) — normal/U14 mixed, per-write approval, failure/redo, stop, refresh recovery, Chinese paths, rename, discussion; only Codex arbitrary tool whitelist remains
 - [ACP three-assistant transport](docs/design/acp-agent-transport.md) (Chinese) — shared ACP v1, resume ids, permissions/stop/MCP, capability differences
 - [ACP three-assistant acceptance (2026-11-22)](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) (Chinese) — mixed normal/U14 runs, confirm/deny/stop, untested items
 - [U14 isolated workspace](docs/design/u14-isolated-workspace.md) (Chinese) — implemented and accepted 3/3, default `AGENTHUB_U14_ISOLATION=off`

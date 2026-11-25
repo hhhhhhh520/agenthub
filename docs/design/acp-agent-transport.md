@@ -1,6 +1,6 @@
 # ACP 三助手统一接入（OpenCode / Claude Code / Codex）
 
-> 状态：**实验接法，默认关闭；三个助手已接通，普通与 U14 混合任务通过，完整验收仍未通过**。`AGENTHUB_AGENT_TRANSPORT=acp` 才启用。旧 Claude Code / OpenCode 接法保留；U14 继续默认关闭。
+> 状态：**实验接法，默认关闭；三个助手已接通。除 Codex 任意内置工具白名单（用户决定后置）外，普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论、供应商路由、工具限制均已验收**。`AGENTHUB_AGENT_TRANSPORT=acp` 才启用。旧 Claude Code / OpenCode 接法保留；U14 继续默认关闭。
 >
 > 验收证据：[`docs/reports/2026-11-22-acp-three-agent-acceptance`](../reports/2026-11-22-acp-three-agent-acceptance/README.md)
 
