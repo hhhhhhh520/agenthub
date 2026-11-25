@@ -11,6 +11,12 @@
  *   FAKE_ACP_STOP_REASON=...              (override prompt stopReason)
  *   FAKE_ACP_MARKER_FILE=...              (write pid at startup; proves spawn)
  *   FAKE_ACP_KEEP_ALIVE=1                 (stay alive after stdin closes)
+ *   FAKE_ACP_ECHO_META=1                  (echo session/new _meta as text)
+ *   FAKE_ACP_EXIT_ONCE_FILE=...          (exit before first prompt output once)
+ *   FAKE_ACP_EXIT_AFTER_TOOL=1           (emit a tool call then exit)
+ *   FAKE_ACP_EXIT_ONCE_INIT_FILE=...     (exit before initialize response once)
+ *   FAKE_ACP_EXTRA_MODEL=...             (add a model option to session/new)
+ *   FAKE_ACP_EXIT_ONCE_NEW_FILE=...      (exit before session/new response once)
  */
 import fs from 'node:fs'
 import readline from 'node:readline'
@@ -72,6 +78,22 @@ async function handlePrompt(id, params) {
 
   await sleep(delay)
   if (session.cancelled) return respond(id, { stopReason: 'cancelled' })
+
+  if (process.env.FAKE_ACP_EXIT_ONCE_FILE && !fs.existsSync(process.env.FAKE_ACP_EXIT_ONCE_FILE)) {
+    fs.writeFileSync(process.env.FAKE_ACP_EXIT_ONCE_FILE, '1', 'utf8')
+    process.exit(7)
+  }
+  if (process.env.FAKE_ACP_EXIT_AFTER_TOOL === '1') {
+    update(params.sessionId, {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call-crash',
+      title: 'Write a.txt',
+      kind: 'edit',
+      status: 'pending',
+      rawInput: { path: 'a.txt' },
+    })
+    process.exit(7)
+  }
 
   if (session.systemPrompt) text(params.sessionId, `SYSTEM_PROMPT:${session.systemPrompt}`)
   if (promptText.includes('[角色设定]')) text(params.sessionId, 'USER_SYSTEM_PROMPT')
@@ -153,6 +175,10 @@ rl.on('line', async line => {
 
   switch (msg.method) {
     case 'initialize': {
+      if (process.env.FAKE_ACP_EXIT_ONCE_INIT_FILE && !fs.existsSync(process.env.FAKE_ACP_EXIT_ONCE_INIT_FILE)) {
+        fs.writeFileSync(process.env.FAKE_ACP_EXIT_ONCE_INIT_FILE, '1', 'utf8')
+        process.exit(3)
+      }
       respond(msg.id, {
         protocolVersion: 1,
         agentInfo: { name: 'fake-acp', version: '1.0.0' },
@@ -172,6 +198,10 @@ rl.on('line', async line => {
       return
     }
     case 'session/new': {
+      if (process.env.FAKE_ACP_EXIT_ONCE_NEW_FILE && !fs.existsSync(process.env.FAKE_ACP_EXIT_ONCE_NEW_FILE)) {
+        fs.writeFileSync(process.env.FAKE_ACP_EXIT_ONCE_NEW_FILE, '1', 'utf8')
+        process.exit(4)
+      }
       const sessionId = `fake-${sessions.size + 1}`
       sessions.set(sessionId, {
         systemPrompt: msg.params?.systemPrompt?.content?.map(c => c.text).join('') || '',
@@ -189,12 +219,14 @@ rl.on('line', async line => {
             options: [
               { value: 'fake/default', name: 'Default' },
               { value: 'fake/fast', name: 'Fast' },
+              ...(process.env.FAKE_ACP_EXTRA_MODEL ? [{ value: process.env.FAKE_ACP_EXTRA_MODEL, name: 'Extra' }] : []),
             ],
           },
         ],
         modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] },
       })
       if (process.env.FAKE_ACP_EXIT_AFTER === 'new') process.exit(4)
+      if (process.env.FAKE_ACP_ECHO_META === '1') text(sessionId, `META:${JSON.stringify(msg.params?._meta ?? null)}`)
       return
     }
     case 'session/resume': {

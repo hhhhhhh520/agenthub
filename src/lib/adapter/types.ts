@@ -16,6 +16,8 @@ export interface AdapterConfig {
   chatSessionId?: string // For ProcessRegistry key
   allowedTools?: string[]   // CLI tool whitelist (e.g. ["Read", "Write", "Edit"])
   disallowedTools?: string[] // CLI tool blacklist
+  /** Launch-time role prompt for platforms whose ACP lacks systemPrompt. */
+  systemPrompt?: string
 }
 
 export interface TaskAttachment {

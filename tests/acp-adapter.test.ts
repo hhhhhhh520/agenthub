@@ -82,6 +82,12 @@ beforeEach(() => {
   delete process.env.FAKE_ACP_STOP_REASON
   delete process.env.FAKE_ACP_MARKER_FILE
   delete process.env.FAKE_ACP_KEEP_ALIVE
+  delete process.env.FAKE_ACP_ECHO_META
+  delete process.env.FAKE_ACP_EXIT_ONCE_FILE
+  delete process.env.FAKE_ACP_EXIT_AFTER_TOOL
+  delete process.env.FAKE_ACP_EXIT_ONCE_INIT_FILE
+  delete process.env.FAKE_ACP_EXTRA_MODEL
+  delete process.env.FAKE_ACP_EXIT_ONCE_NEW_FILE
 })
 
 afterEach(() => {
@@ -96,6 +102,12 @@ afterEach(() => {
   delete process.env.FAKE_ACP_STOP_REASON
   delete process.env.FAKE_ACP_MARKER_FILE
   delete process.env.FAKE_ACP_KEEP_ALIVE
+  delete process.env.FAKE_ACP_ECHO_META
+  delete process.env.FAKE_ACP_EXIT_ONCE_FILE
+  delete process.env.FAKE_ACP_EXIT_AFTER_TOOL
+  delete process.env.FAKE_ACP_EXIT_ONCE_INIT_FILE
+  delete process.env.FAKE_ACP_EXTRA_MODEL
+  delete process.env.FAKE_ACP_EXIT_ONCE_NEW_FILE
   try {
     rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   } catch (err) {
@@ -106,6 +118,15 @@ afterEach(() => {
 })
 
 describe('AcpAdapter', () => {
+  it('retries initialize when the child exits before the handshake', async () => {
+    process.env.FAKE_ACP_EXIT_ONCE_INIT_FILE = join(workDir, 'exit-init.marker')
+    const run = connect()
+    await expect(run.promise).resolves.toBeUndefined()
+    const chunks = await collect(run.adapter, 'hello')
+    await run.adapter.close()
+    expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('done')
+  })
+
   it('streams text and records the ACP session id in a transport-scoped resume key', async () => {
     const { adapter, promise, chatSessionId } = connect()
     await promise
@@ -136,6 +157,49 @@ describe('AcpAdapter', () => {
     const autoChunks = await collect(auto.adapter, 'hello')
     await auto.adapter.close()
     expect(autoChunks.filter(c => c.type === 'text').map(c => c.content)).toContain('MODE:agent')
+  })
+
+  it('sends Claude provider and tool settings through session/new _meta', async () => {
+    process.env.FAKE_ACP_ECHO_META = '1'
+    const run = connect({
+      platform: 'claude-code',
+      baseUrl: 'https://claude.example.test',
+      apiKey: 'secret-key',
+      model: 'claude-test',
+      allowedTools: ['Read', 'Write'],
+      disallowedTools: ['Bash'],
+    })
+    await run.promise
+    const chunks = await collect(run.adapter, 'hello')
+    await run.adapter.close()
+
+    const metaText = chunks.find(c => c.type === 'text' && c.content.startsWith('META:'))?.content
+    expect(metaText).toBeTruthy()
+    const meta = JSON.parse(metaText!.slice('META:'.length))
+    expect(meta.claudeCode.options.settings.env).toMatchObject({
+      CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+      ANTHROPIC_BASE_URL: 'https://claude.example.test',
+      ANTHROPIC_AUTH_TOKEN: 'secret-key',
+    })
+    expect(meta.claudeCode.options.tools).toEqual(['Read', 'Write'])
+    expect(meta.claudeCode.options.disallowedTools).toEqual(['Bash'])
+  })
+
+  it('uses the provider-resolved OpenCode model from launch config', async () => {
+    process.env.FAKE_ACP_EXTRA_MODEL = 'anthropic/gpt-test'
+    const run = connect({ platform: 'opencode', baseUrl: 'https://provider.example.test', apiKey: 'key', model: 'gpt-test' })
+    await run.promise
+    const chunks = await collect(run.adapter, 'hello')
+    await run.adapter.close()
+    expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('MODEL:anthropic/gpt-test')
+  })
+
+  it('selects the inline OpenCode primary agent so its system prompt is active', async () => {
+    const run = connect({ platform: 'opencode', systemPrompt: 'ROLE_SYSTEM', permissionMode: 'default' })
+    await run.promise
+    const chunks = await collect(run.adapter, 'hello')
+    await run.adapter.close()
+    expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('MODE:agenthub')
   })
 
   it('resumes a scoped session instead of creating a new one', async () => {
@@ -196,6 +260,19 @@ describe('AcpAdapter', () => {
 
     expect(chunks.some(c => c.type === 'permission_request')).toBe(false)
     expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('PERMISSION_ALLOWED')
+  })
+
+  it('auto-rejects permission asks in background calls without an interactive mode', async () => {
+    process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS = '300'
+    process.env.FAKE_ACP_PERMISSION = 'deny'
+    const run = connect({ permissionMode: undefined })
+    await run.promise
+    const chunks = await collect(run.adapter, 'hello')
+    await run.adapter.close()
+
+    expect(chunks.some(c => c.type === 'permission_request')).toBe(false)
+    expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('PERMISSION_DENIED')
+    expect(chunks.some(c => c.type === 'status' && c.content === 'completed:end_turn')).toBe(true)
   })
 
   it('maps allow to allow_once and deny to reject_once', async () => {
@@ -291,6 +368,41 @@ describe('AcpAdapter', () => {
     })()).rejects.toThrow(/max_tokens/)
     expect(chunks.some(c => c.type === 'status' && c.content.startsWith('completed:'))).toBe(false)
     await run.adapter.close()
+  })
+
+  it('retries session creation when the child exits once', async () => {
+    process.env.FAKE_ACP_EXIT_ONCE_NEW_FILE = join(workDir, 'exit-new.marker')
+    const run = connect()
+    await run.promise
+    const chunks = await collect(run.adapter, 'hello')
+    await run.adapter.close()
+    expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('done')
+    expect(chunks.some(c => c.type === 'status' && c.content.includes('retrying'))).toBe(true)
+  })
+
+  it('retries a child exit once before any tool side effect', async () => {
+    process.env.FAKE_ACP_EXIT_ONCE_FILE = join(workDir, 'exit-once.marker')
+    const run = connect()
+    await run.promise
+    const chunks = await collect(run.adapter, 'hello')
+    await run.adapter.close()
+
+    expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('done')
+    expect(chunks.some(c => c.type === 'status' && c.content.includes('retrying'))).toBe(true)
+  })
+
+  it('does not retry after a tool call has started', async () => {
+    process.env.FAKE_ACP_EXIT_AFTER_TOOL = '1'
+    const run = connect()
+    await run.promise
+    const chunks: StreamChunk[] = []
+    await expect((async () => {
+      for await (const chunk of run.adapter.send({ prompt: 'hello' })) chunks.push(chunk)
+    })()).rejects.toThrow(/ACP/)
+    await run.adapter.close()
+
+    expect(chunks.some(c => c.type === 'tool_use')).toBe(true)
+    expect(chunks.some(c => c.type === 'status' && c.content.includes('retrying'))).toBe(false)
   })
 
   it('surfaces a child exit as a task error', async () => {

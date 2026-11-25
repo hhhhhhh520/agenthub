@@ -8,7 +8,7 @@ import { isSessionCancelled, SessionCancelledError, throwIfSessionCancelled } fr
 import { toAcpMcpServers } from '@/lib/mcp-config'
 import type { AgentAdapter, AdapterConfig, AgentTask, StreamChunk } from './types'
 import { processRegistry, NO_DATA_TIMEOUT_MS, type SpawnConfig } from './process-registry'
-import { buildAcpLaunchSpec, type AcpLaunchSpec } from './acp-agents'
+import { buildAcpLaunchSpec, buildClaudeSessionMeta, type AcpLaunchSpec } from './acp-agents'
 import { acpSessionIdForResume, encodeAcpResumeId } from './resume-id'
 
 type QueueItem =
@@ -36,6 +36,9 @@ class AcpChildExitError extends Error {
     this.name = 'AcpChildExitError'
   }
 }
+
+const MAX_ACP_START_RETRIES = 2
+const MAX_ACP_PROMPT_RETRIES = 2
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -81,6 +84,7 @@ export class AcpAdapter implements AgentAdapter {
   private replaying = false
   private replayUpdates = 0
   private activePrompt = false
+  private hadSideEffect = false
   private closing = false
   private stderr = ''
   private exitError: Error | null = null
@@ -90,6 +94,29 @@ export class AcpAdapter implements AgentAdapter {
   private readonly idleTimeoutMs = Number(process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS) || NO_DATA_TIMEOUT_MS
 
   async connect(config: AdapterConfig): Promise<void> {
+    let retryCount = 0
+    for (;;) {
+      try {
+        await this.connectOnce(config)
+        return
+      } catch (err) {
+        if (
+          err instanceof AcpChildExitError
+          && retryCount < MAX_ACP_START_RETRIES
+          && !isSessionCancelled(config.chatSessionId || '')
+        ) {
+          retryCount++
+          console.warn(`[acp] initialize failed before handshake, retrying (${retryCount}/${MAX_ACP_START_RETRIES})`)
+          await new Promise(resolve => setTimeout(resolve, 500 * (2 ** (retryCount - 1))))
+          this.resetForReconnect()
+          continue
+        }
+        throw err
+      }
+    }
+  }
+
+  private async connectOnce(config: AdapterConfig): Promise<void> {
     // A stopped session must not spawn anything: registerExternal would reject
     // after spawn and the child would stay untracked, so Stop could not find it.
     throwIfSessionCancelled(config.chatSessionId)
@@ -106,8 +133,11 @@ export class AcpAdapter implements AgentAdapter {
     this.launch = buildAcpLaunchSpec(config.platform, {
       apiKey: config.apiKey,
       baseUrl: config.baseUrl,
+      model: config.model,
       permissionMode: config.permissionMode,
       allowedTools: config.allowedTools,
+      disallowedTools: config.disallowedTools,
+      systemPrompt: config.systemPrompt,
     })
 
     const child = spawn(this.launch.command, this.launch.args, {
@@ -199,55 +229,103 @@ export class AcpAdapter implements AgentAdapter {
 
   async *send(task: AgentTask): AsyncIterable<StreamChunk> {
     if (!this.connection || !this.config) throw new Error('ACP adapter is not connected')
-    this.queue = []
-    this.queueWaiters = []
-    this.exitError = null
+    let retryCount = 0
 
-    await this.ensureSession(task.systemPrompt)
-    const sessionId = this.sessionId!
-    yield {
-      type: 'session',
-      content: encodeAcpResumeId(this.config.platform, this.config.workDir!, sessionId),
-    }
+    for (;;) {
+      this.queue = []
+      this.queueWaiters = []
+      this.exitError = null
+      this.hadSideEffect = false
 
-    const prompt = await this.buildPromptBlocks(task)
-    this.activePrompt = true
-    void this.connection.agent
-      .request(acp.methods.agent.session.prompt, { sessionId, prompt })
-      .then(response => this.pushQueue({ kind: 'stop', response }))
-      .catch(error => this.pushQueue({ kind: 'error', error }))
+      try {
+        await this.ensureSession(task.systemPrompt)
+        const sessionId = this.sessionId!
+        const resumeId = encodeAcpResumeId(this.config.platform, this.config.workDir!, sessionId)
+        // A pre-side-effect retry resumes the same ACP session instead of
+        // silently starting a new conversation.
+        this.config.sessionId = resumeId
+        yield { type: 'session', content: resumeId }
 
-    try {
-      for (;;) {
-        if (isSessionCancelled(this.config.chatSessionId || '')) {
-          await this.cancelByProtocol()
-          throw new Error('ACP prompt cancelled: session stop requested')
+        const prompt = await this.buildPromptBlocks(task)
+        this.activePrompt = true
+        void this.connection.agent
+          .request(acp.methods.agent.session.prompt, { sessionId, prompt })
+          .then(response => this.pushQueue({ kind: 'stop', response }))
+          .catch(error => this.pushQueue({ kind: 'error', error }))
+
+        for (;;) {
+          if (isSessionCancelled(this.config.chatSessionId || '')) {
+            await this.cancelByProtocol()
+            throw new Error('ACP prompt cancelled: session stop requested')
+          }
+          const item = await this.nextQueueItem()
+          if (item.kind === 'error') throw this.decorateError(await this.resolveChildError(item.error))
+          if (item.kind === 'chunk') {
+            yield item.chunk
+            continue
+          }
+          if (item.kind === 'stop') {
+            if (item.response.stopReason === 'cancelled') {
+              throw new Error('ACP prompt cancelled')
+            }
+            if (item.response.stopReason !== 'end_turn') {
+              // max_tokens / max_turn_requests mean the answer was cut off;
+              // refusal is not a deliverable. Never let partial output become a
+              // completed task result.
+              throw new Error(`ACP stopped before a complete answer: ${item.response.stopReason}`)
+            }
+            yield { type: 'status', content: `completed:${item.response.stopReason}` }
+            return
+          }
+          const chunk = this.mapUpdate(item.update)
+          if (chunk) yield chunk
         }
-        const item = await this.nextQueueItem()
-        if (item.kind === 'error') throw this.decorateError(await this.resolveChildError(item.error))
-        if (item.kind === 'chunk') {
-          yield item.chunk
+      } catch (err) {
+        if (
+          err instanceof AcpChildExitError
+          && !this.hadSideEffect
+          && retryCount < MAX_ACP_PROMPT_RETRIES
+          && !isSessionCancelled(this.config.chatSessionId || '')
+        ) {
+          retryCount++
+          yield { type: 'status', content: 'process crashed before side effects, retrying...', data: { retry: retryCount } }
+          await new Promise(resolve => setTimeout(resolve, 500 * (2 ** (retryCount - 1))))
+          await this.restartForRetry()
           continue
         }
-        if (item.kind === 'stop') {
-          if (item.response.stopReason === 'cancelled') {
-            throw new Error('ACP prompt cancelled')
-          }
-          if (item.response.stopReason !== 'end_turn') {
-            // max_tokens / max_turn_requests mean the answer was cut off;
-            // refusal is not a deliverable. Never let partial output become a
-            // completed task result.
-            throw new Error(`ACP stopped before a complete answer: ${item.response.stopReason}`)
-          }
-          yield { type: 'status', content: `completed:${item.response.stopReason}` }
-          return
-        }
-        const chunk = this.mapUpdate(item.update)
-        if (chunk) yield chunk
+        throw err
+      } finally {
+        this.activePrompt = false
       }
-    } finally {
-      this.activePrompt = false
     }
+  }
+
+  /** Reconnect the same adapter after a crash that happened before any tool call. */
+  private async restartForRetry(): Promise<void> {
+    const config = this.config!
+    await this.close()
+    this.resetForReconnect()
+    await this.connect(config)
+  }
+
+  private resetForReconnect(): void {
+    this.closing = false
+    this.sessionId = null
+    this.initializeResult = null
+    this.exitError = null
+    this.stderr = ''
+    this.queue = []
+    this.queueWaiters = []
+    this.pendingPermissions.clear()
+    this.appliedModel = null
+    this.appliedMode = null
+    this.replaying = false
+    this.replayUpdates = 0
+    this.activePrompt = false
+    this.hadSideEffect = false
+    this.registryKey = null
+    this.effectiveRegistryKey = null
+    this.spawnConfig = null
   }
 
   async close(): Promise<void> {
@@ -338,6 +416,7 @@ export class AcpAdapter implements AgentAdapter {
     const baseRequest: acp.NewSessionRequest = {
       cwd: config.workDir!,
       mcpServers: toAcpMcpServers(config.mcpConfig),
+      ...(config.platform === 'claude-code' ? { _meta: buildClaudeSessionMeta(config) } : {}),
       ...(canSendSystemPrompt
         ? { systemPrompt: { mode: 'append' as const, content: [{ type: 'text' as const, text: systemPrompt! }] } }
         : {}),
@@ -378,7 +457,7 @@ export class AcpAdapter implements AgentAdapter {
         )
       }
     } catch (err) {
-      throw this.decorateError(err)
+      throw this.decorateError(await this.resolveChildError(err))
     }
 
     const usedResume = !!resumeId && (!!capabilities?.sessionCapabilities?.resume || !!capabilities?.loadSession)
@@ -388,7 +467,7 @@ export class AcpAdapter implements AgentAdapter {
     if (!this.sessionId) throw new Error('ACP session creation returned no sessionId')
     this.sessionConfigOptions = ('configOptions' in (response || {}) && (response as { configOptions?: acp.SessionConfigOption[] }).configOptions) || []
 
-    await this.applyModel(config.model)
+    await this.applyModel(this.launch?.defaultModel || config.model)
     await this.applyMode(config.permissionMode)
   }
 
@@ -425,7 +504,9 @@ export class AcpAdapter implements AgentAdapter {
     const platform = this.config?.platform
     const requested = permissionMode === 'auto' ? 'auto' : 'default'
     let modeId: string | null = null
-    if (platform === 'claude-code') {
+    if (platform === 'opencode' && this.launch?.agentMode) {
+      modeId = this.launch.agentMode
+    } else if (platform === 'claude-code') {
       modeId = requested === 'default' ? 'default' : 'acceptEdits'
     } else if (platform === 'codex') {
       // read-only still allows edits after the user approves each permission
@@ -478,6 +559,9 @@ export class AcpAdapter implements AgentAdapter {
     if (this.replaying) {
       this.replayUpdates++
       return
+    }
+    if (notification.update.sessionUpdate === 'tool_call' || notification.update.sessionUpdate === 'tool_call_update') {
+      this.hadSideEffect = true
     }
     this.pushQueue({ kind: 'update', update: notification.update })
     if (this.effectiveRegistryKey) processRegistry.touchExternal(this.effectiveRegistryKey)
@@ -538,6 +622,23 @@ export class AcpAdapter implements AgentAdapter {
     if (!this.sessionId || params.sessionId !== this.sessionId) {
       return Promise.resolve({ outcome: { outcome: 'cancelled' } })
     }
+    this.hadSideEffect = true
+    const toolTitle = params.toolCall.title || params.toolCall.kind || 'tool'
+    const toolInput = summarizeToolInput(params.toolCall)
+    // No explicit mode means a background/structured call with no permission
+    // UI. Match legacy headless behavior: reject asks instead of waiting for a
+    // response that cannot arrive.
+    if (this.config?.permissionMode === undefined) {
+      const rejectOnce = params.options.find(option => option.kind === 'reject_once')
+      this.emit({
+        type: 'permission_cancel',
+        content: '后台调用未启用交互权限，已自动拒绝',
+        data: { toolName: toolTitle, toolInput },
+      })
+      return Promise.resolve(rejectOnce
+        ? { outcome: { outcome: 'selected', optionId: rejectOnce.optionId } }
+        : { outcome: { outcome: 'cancelled' } })
+    }
     // Auto mode is the explicit opt-out of per-call confirmation. Select a
     // one-time allow only; never silently upgrade to allow_always.
     if (this.config?.permissionMode === 'auto') {
@@ -549,7 +650,6 @@ export class AcpAdapter implements AgentAdapter {
       }
     }
     const requestId = `acp-${randomUUID()}`
-    const toolTitle = params.toolCall.title || params.toolCall.kind || 'tool'
     let resolvePermissionResponse!: (response: acp.RequestPermissionResponse) => void
     const responsePromise = new Promise<acp.RequestPermissionResponse>(resolve => {
       resolvePermissionResponse = resolve

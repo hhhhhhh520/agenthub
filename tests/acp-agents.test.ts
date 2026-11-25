@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { join } from 'path'
-import { buildAcpLaunchSpec, buildOpenCodeAcpEnv } from '../src/lib/adapter/acp-agents'
+import { buildAcpLaunchSpec, buildClaudeSessionMeta, buildCodexAcpEnv, buildOpenCodeAcpConfig, buildOpenCodeAcpEnv } from '../src/lib/adapter/acp-agents'
 
 afterEach(() => {
   delete process.env.AGENTHUB_ACP_TEST_AGENT
@@ -20,6 +20,99 @@ describe('buildAcpLaunchSpec', () => {
     process.env.AGENTHUB_ACP_HOME = join('C:\\', 'definitely-missing-acp-home')
     expect(() => buildAcpLaunchSpec('claude-code')).toThrow(/ACP 转接程序/)
     expect(() => buildAcpLaunchSpec('codex')).toThrow(/ACP 转接程序/)
+  })
+
+  it('builds Claude session settings for provider routing, tool limits and MDS isolation', () => {
+    const meta = buildClaudeSessionMeta({
+      baseUrl: 'https://claude.example.test',
+      apiKey: 'secret-key',
+      model: 'claude-test[1m]',
+      allowedTools: ['Read', 'Write'],
+      disallowedTools: ['Bash'],
+    })
+    expect(meta).toEqual({
+      claudeCode: {
+        options: {
+          settings: {
+            env: {
+              CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+              ANTHROPIC_BASE_URL: 'https://claude.example.test',
+              ANTHROPIC_AUTH_TOKEN: 'secret-key',
+              ANTHROPIC_MODEL: 'claude-test',
+              ANTHROPIC_SMALL_FAST_MODEL: 'claude-test',
+            },
+            permissions: {
+              allow: ['Read', 'Write'],
+              deny: ['Bash'],
+            },
+          },
+          tools: ['Read', 'Write'],
+          disallowedTools: ['Bash'],
+        },
+      },
+    })
+  })
+
+  it('always isolates Claude from project CLAUDE.md even without provider overrides', () => {
+    expect(buildClaudeSessionMeta({})).toEqual({
+      claudeCode: {
+        options: {
+          settings: {
+            env: { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' },
+          },
+        },
+      },
+    })
+  })
+
+  it('merges OpenCode provider routing and a true primary-agent system prompt', () => {
+    const built = buildOpenCodeAcpConfig({
+      baseUrl: 'https://provider.example.test/v1',
+      apiKey: 'provider-secret',
+      model: 'gpt-test',
+      systemPrompt: 'ROLE_SYSTEM',
+      permissionMode: 'default',
+      allowedTools: ['Read', 'Edit'],
+    })
+    expect(built.defaultModel).toBe('anthropic/gpt-test')
+    expect(built.agentMode).toBe('agenthub')
+    expect(built.config).toMatchObject({
+      provider: {
+        anthropic: {
+          options: { baseURL: 'https://provider.example.test/v1', apiKey: 'provider-secret' },
+          models: { 'gpt-test': {} },
+        },
+      },
+      model: 'anthropic/gpt-test',
+      small_model: 'anthropic/gpt-test',
+      default_agent: 'agenthub',
+      agents: {
+        agenthub: { mode: 'primary', system: 'ROLE_SYSTEM' },
+      },
+      permission: {
+        edit: 'ask',
+        bash: 'deny',
+      },
+    })
+  })
+
+  it('maps common Codex tool restrictions without breaking shell-backed reads', () => {
+    const readOnly = JSON.parse(buildCodexAcpEnv({ allowedTools: ['Read', 'Grep', 'Edit'] }).CODEX_CONFIG)
+    expect(readOnly.features.shell_tool).toBe(true)
+    expect(readOnly.web_search).toBe('disabled')
+    expect(readOnly.tools.web_search).toBe(false)
+
+    const writeOnly = JSON.parse(buildCodexAcpEnv({ allowedTools: ['Write'] }).CODEX_CONFIG)
+    expect(writeOnly.features.shell_tool).toBe(false)
+    expect(writeOnly.web_search).toBe('disabled')
+
+    const denied = JSON.parse(buildCodexAcpEnv({ disallowedTools: ['Bash', 'WebSearch'] }).CODEX_CONFIG)
+    expect(denied.features.shell_tool).toBe(false)
+    expect(denied.web_search).toBe('disabled')
+  })
+
+  it('does not inject Codex config when no tool policy is requested', () => {
+    expect(buildCodexAcpEnv({})).toEqual({})
   })
 
   it('injects the shared permission model into OpenCode ACP', () => {

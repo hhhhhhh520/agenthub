@@ -497,6 +497,7 @@ export async function executeTaskBatch(
           ? buildMCPConfig(chatSessionId, agent.name, taskWorkDir || '')
           : undefined
         const toolsList = parseAgentTools(agent.tools)
+        const systemPrompt = buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt)
         await adapter.connect({
           platform,
           workDir: taskWorkDir,
@@ -510,6 +511,7 @@ export async function executeTaskBatch(
           chatSessionId: chatSessionId,
           // 与 executeSingleAgent 同口径：空/缺失 = 不限制；非空即 CLI 硬白名单
           allowedTools: toolsList.length > 0 ? toolsList : undefined,
+          systemPrompt,
         })
 
         // ⚠️-C1 修复:外部内容拼进权威标签前必须 escapeContractTags
@@ -575,7 +577,7 @@ export async function executeTaskBatch(
             adapter.send({
               prompt,
               context: '',  // 不传 context，CLI 通过 session 恢复管理历史
-              systemPrompt: buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt),
+              systemPrompt,
             }),
             TIMEOUT.AGENT_TASK,
             {
@@ -669,6 +671,9 @@ export async function executeSingleAgent(
     const mcpConfig = chatSessionId
       ? buildMCPConfig(chatSessionId, agent.name, projectDir || agent.workDir || '')
       : undefined
+    const systemPrompt = agent.rawSystemPrompt
+      ? agent.systemPrompt
+      : buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt)
     await adapter.connect({
       platform,
       workDir: agent.workDir,
@@ -681,6 +686,7 @@ export async function executeSingleAgent(
       agentId: agent.id,
       chatSessionId: chatSessionId,
       allowedTools: toolsList.length > 0 ? toolsList : undefined,
+      systemPrompt,
     })
 
     let result = ''
@@ -690,11 +696,7 @@ export async function executeSingleAgent(
         adapter.send({
           prompt: effectivePrompt,
           context,
-          // 决策/结构化调用必须原样使用 systemPrompt；身份 + behavior 包装会让模型
-          // 进入聊天人格，忽略“只输出 JSON”的约束（U13 实测）。
-          systemPrompt: agent.rawSystemPrompt
-            ? agent.systemPrompt
-            : buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt),
+          systemPrompt,
           attachments,
         }),
         TIMEOUT.AGENT_TASK,
@@ -786,6 +788,7 @@ export async function runDiscussion(
           apiKey: agent.apiKey,
           chatSessionId,
           agentId: agent.name,
+          systemPrompt,
         })
 
         let result = ''

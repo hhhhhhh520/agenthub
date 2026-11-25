@@ -7,6 +7,8 @@ import {
   resolveOpenCodeExecutable,
 } from '@/lib/cli-detect'
 import { buildOpenCodePermissionConfig } from './opencode-permissions'
+import { buildOpencodeProviderConfig } from './opencode-adapter'
+import { claudeSettingsEnv } from './claude-code-env'
 
 export class AcpUnavailableError extends Error {
   constructor(
@@ -26,29 +28,123 @@ export interface AcpLaunchSpec {
   env: Record<string, string>
   /** How this adapter can receive the role/system prompt in ACP v1. */
   preferredSystemPromptDelivery: 'system' | 'user'
+  /** Provider-resolved model id injected through platform config. */
+  defaultModel?: string
+  /** OpenCode primary agent selected after session creation/resume. */
+  agentMode?: string
 }
 
 export interface AcpLaunchOptions {
   apiKey?: string
   baseUrl?: string
+  model?: string
   permissionMode?: string
   allowedTools?: string[]
+  disallowedTools?: string[]
+  systemPrompt?: string
+}
+
+export interface ClaudeAcpSessionOptions {
+  apiKey?: string
+  baseUrl?: string
+  model?: string
+  allowedTools?: string[]
+  disallowedTools?: string[]
 }
 
 /**
- * OpenCode reads OPENCODE_CONFIG_CONTENT at ACP startup. Inline config wins
- * over project config, so the per-task permission boundary cannot be
- * auto-approved by a project opencode.json.
+ * Claude ACP exposes provider settings and built-in tool selection through
+ * `_meta.claudeCode.options` (claude-agent-acp 0.109.1). Keeping this per
+ * session avoids writing secrets to disk and prevents user settings.json
+ * from silently overriding AgentHub's provider route.
  */
+export function buildClaudeSessionMeta(opts: ClaudeAcpSessionOptions = {}): Record<string, unknown> {
+  const env: Record<string, string> = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }
+  const providerEnv = claudeSettingsEnv({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, model: opts.model })
+  if (providerEnv) Object.assign(env, providerEnv)
+
+  const settings: Record<string, unknown> = { env }
+  const permissions: { allow?: string[]; deny?: string[] } = {}
+  if (opts.allowedTools?.length) permissions.allow = [...opts.allowedTools]
+  if (opts.disallowedTools?.length) permissions.deny = [...opts.disallowedTools]
+  if (permissions.allow || permissions.deny) settings.permissions = permissions
+
+  const options: Record<string, unknown> = { settings }
+  if (opts.allowedTools?.length) options.tools = [...opts.allowedTools]
+  if (opts.disallowedTools?.length) options.disallowedTools = [...opts.disallowedTools]
+  return { claudeCode: { options } }
+}
+
+export interface OpenCodeAcpConfig {
+  config: Record<string, unknown>
+  defaultModel?: string
+  agentMode?: string
+}
+
+/**
+ * OpenCode reads OPENCODE_CONFIG_CONTENT at ACP startup. One inline config
+ * carries the per-agent provider route, the primary agent's real system prompt
+ * and the permission boundary, without writing into the user's project.
+ */
+export function buildOpenCodeAcpConfig(opts: AcpLaunchOptions = {}): OpenCodeAcpConfig {
+  const provider = buildOpencodeProviderConfig({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, model: opts.model })
+  const hasSystemPrompt = !!opts.systemPrompt?.trim()
+  if (!provider && !hasSystemPrompt && !opts.permissionMode) return { config: {} }
+
+  const config: Record<string, unknown> = { $schema: 'https://opencode.ai/config.json' }
+  let defaultModel: string | undefined
+  let agentMode: string | undefined
+  if (provider) {
+    Object.assign(config, provider)
+    defaultModel = provider.model as string
+  }
+  if (hasSystemPrompt) {
+    agentMode = 'agenthub'
+    config.default_agent = agentMode
+    config.agents = {
+      agenthub: { mode: 'primary', system: opts.systemPrompt },
+    }
+  }
+  if (opts.permissionMode) {
+    config.permission = buildOpenCodePermissionConfig(opts.allowedTools, opts.permissionMode)
+  }
+  return { config, defaultModel, agentMode }
+}
+
 export function buildOpenCodeAcpEnv(opts: AcpLaunchOptions = {}): Record<string, string> {
-  // Callers that do not choose a permission mode (discussion/structured
-  // analysis) keep OpenCode's own default: injecting "ask" there would make a
-  // tool attempt wait for a permission card that has no UI to answer it.
-  if (!opts.permissionMode) return {}
+  const { config } = buildOpenCodeAcpConfig(opts)
+  return Object.keys(config).length > 0
+    ? { OPENCODE_CONFIG_CONTENT: JSON.stringify(config) }
+    : {}
+}
+
+const CODEX_SHELL_TOOLS = new Set(['bash', 'execute', 'shell'])
+const CODEX_READ_TOOLS = new Set(['read', 'glob', 'grep', 'list', 'ls'])
+const CODEX_WEB_TOOLS = new Set(['webfetch', 'websearch', 'web_search'])
+
+/**
+ * Codex has no ACP field for an arbitrary built-in tool whitelist. Map the
+ * common AgentHub policies onto its config: shell/web toggles plus the existing
+ * read-only/workspace modes. Read/search stay shell-backed because Codex has no
+ * separate Read/Glob/Grep tools; arbitrary subsets remain a documented gap.
+ */
+export function buildCodexAcpEnv(opts: AcpLaunchOptions = {}): Record<string, string> {
+  const allowed = opts.allowedTools?.length ? opts.allowedTools.map(t => t.toLowerCase()) : undefined
+  const denied = new Set((opts.disallowedTools || []).map(t => t.toLowerCase()))
+  if (!allowed && denied.size === 0) return {}
+
+  const shellDenied = [...CODEX_SHELL_TOOLS].some(tool => denied.has(tool))
+  const webDenied = [...CODEX_WEB_TOOLS].some(tool => denied.has(tool))
+  const shellAllowed = allowed
+    ? allowed.some(tool => CODEX_SHELL_TOOLS.has(tool) || CODEX_READ_TOOLS.has(tool))
+    : !shellDenied
+  const webAllowed = allowed ? allowed.some(tool => CODEX_WEB_TOOLS.has(tool)) : !webDenied
+
   return {
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({
-      $schema: 'https://opencode.ai/config.json',
-      permission: buildOpenCodePermissionConfig(opts.allowedTools, opts.permissionMode),
+    CODEX_CONFIG: JSON.stringify({
+      features: { shell_tool: shellAllowed },
+      web_search: webAllowed ? 'cached' : 'disabled',
+      tools: { web_search: webAllowed },
     }),
   }
 }
@@ -74,6 +170,8 @@ export function buildAcpLaunchSpec(
       args: [testAgent],
       env: {},
       preferredSystemPromptDelivery: 'system',
+      agentMode: opts.systemPrompt ? 'agenthub' : undefined,
+      defaultModel: opts.baseUrl && opts.apiKey && opts.model ? `anthropic/${opts.model}` : undefined,
     }
   }
 
@@ -86,12 +184,17 @@ export function buildAcpLaunchSpec(
         '未找到 opencode 可执行文件；ACP 模式需要本机已安装 OpenCode CLI。',
       )
     }
+    const built = buildOpenCodeAcpConfig(opts)
     return {
       platform,
       command: executable,
       args: ['acp'],
-      env: buildOpenCodeAcpEnv(opts),
+      env: Object.keys(built.config).length > 0
+        ? { OPENCODE_CONFIG_CONTENT: JSON.stringify(built.config) }
+        : {},
       preferredSystemPromptDelivery: 'user',
+      defaultModel: built.defaultModel,
+      agentMode: built.agentMode,
     }
   }
 
@@ -137,7 +240,7 @@ export function buildAcpLaunchSpec(
       '未找到 codex 可执行文件；设置 AGENTHUB_CODEX_PATH/CODEX_PATH 或安装 Codex CLI。',
     )
   }
-  const env: Record<string, string> = { CODEX_PATH: executable }
+  const env: Record<string, string> = { CODEX_PATH: executable, ...buildCodexAcpEnv(opts) }
   if (opts.apiKey) env.CODEX_API_KEY = opts.apiKey
   return {
     platform,

@@ -264,6 +264,8 @@ describe('executeSingleAgent', () => {
     // 单 Agent 入口：tools 既进软提示，也进 adapter 硬白名单
     const connectCall = mockAdapterConnect.mock.calls[0][0]
     expect(connectCall.allowedTools).toEqual(['bash', 'read'])
+    expect(connectCall.systemPrompt).toContain('PM')
+    expect(connectCall.systemPrompt).toContain('sp')
   })
 })
 
@@ -294,6 +296,8 @@ describe('executeTaskBatch', () => {
     const connectCall = mockAdapterConnect.mock.calls[0][0]
     expect(connectCall.allowedTools).toEqual(['Read', 'Grep'])
     expect(connectCall.permissionMode).toBe('auto')
+    expect(connectCall.systemPrompt).toContain('PM')
+    expect(connectCall.systemPrompt).toContain('sp')
   })
 
   it('P1-02: 批次空 tools 保持不限制（allowedTools undefined）', async () => {
@@ -419,6 +423,7 @@ describe('runDiscussion', () => {
       platform: 'opencode',
       workDir: '/project',
       chatSessionId: 's1',
+      systemPrompt: expect.stringContaining('PM'),
     }))
   })
   it('ISSUE-027: agent 回复=CLI 合成错误 → 真实错误文本进 skipMsg，不当观点消费', async () => {
