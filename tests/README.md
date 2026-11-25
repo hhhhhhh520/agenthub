@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-22）：**191 个测试文件 / 1858 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-22）：**194 个测试文件 / 1862 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -116,6 +116,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CLI。
 
 - `u14-workspace.test.ts` — workspace 复制、私有 git、task worktree、依赖 cherry-pick、node_modules 模式、redo 三段严格清理
+- `u14-reject-orphan-cleanup.test.ts` — 孤儿后代 worktree 严格清理后不假报 `recoveryPending`，删除前终止 task 级残留进程
 - `u14-review.test.ts` — review 状态解析与 Accept 前置条件
 - `u14-execute-task-batch.test.ts` — `workDirByTaskId` 路由
 - `u14-diff-files.test.ts` — 暂存/删除/重命名/大小写 Diff 文件集合
@@ -136,11 +137,13 @@ U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `u14-correction-retry.test.ts` — U14 纠偏重置/CLI invalidate/严格清理/重试描述带纠偏原因
 - `u14-verification-correction.test.ts` — 验证失败 → 上游代码任务纠偏 → 验证重跑 → PASS 才 done
 - `retry-input.test.ts` — 双流水线重试描述携带上一轮纠偏原因
-- `acp-adapter.test.ts` — ACP 握手/流式/恢复/replay 抑制/权限 allow_once/reject_once/stop/提前退出/超时（受控 fake agent）
+- `acp-adapter.test.ts` — ACP 握手/流式/恢复/replay 抑制/权限 allow_once/reject_once/stop/提前退出/超时/副作用前安全重试（受控 fake agent）
 - `acp-batch-wiring.test.ts` — `executeTaskBatch` 按任务传 `sessionId`，不回退到其他任务/agent
 - `acp-platform.test.ts` — 恢复标识作用域、旧标识兼容、三平台标签
 - `acp-agents.test.ts` — ACP 启动配置、缺失转接程序显式报错
 - `acp-process-registry.test.ts` — 未确认停止记录不被 `unregisterExternal` 删除，二次 stop 可发现
+- `acp-close-process-tree.test.ts` — ACP 根进程退出后仍清理 Windows 后代进程
+- `process-tree.test.ts` — Windows 父树遍历与 task 级残留进程清理
 - `acp-real-smoke.test.ts` / `acp-real-mcp.test.ts` — 可选真实助手冒烟（默认 skip，需 `AGENTHUB_ACP_REAL=1`）
 
 ### experiments（独立实验，不在 npm test）

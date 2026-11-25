@@ -101,13 +101,13 @@ sessionId、任务级恢复标识丢失的问题。
 
 ## 8. 已知差异 / 未完成
 
-- **完整验收未通过**：剩余中文+空格路径、角色改名、Codex 任意工具白名单、U14 连续三次。
-- 讨论入口：`runDiscussion` 必须带 workDir（ACP cwd）；讨论 prompt 已带 topic。Claude 线路恢复后尚未重跑三助手讨论。
+- **唯一剩余差异**：Codex 任意内置工具白名单（用户决定后置）；中文+空格路径、角色改名、U14 连续三次均已通过。
+- 讨论入口：`runDiscussion` 必须带 workDir（ACP cwd）；讨论 prompt 已带 topic。2026-11-25 三助手真实讨论通过，无跳过。
 - 截断：只有 `end_turn` 算成功；`max_tokens` / `max_turn_requests` / `refusal` 失败，半截内容不落 completed。
 - 停止：未确认终止保留 registry entry，二次 stop 可重试；真实 Claude 首次确认退出、二次 `total=0`，unconfirmed 路径由单测覆盖。
 - OpenCode ACP：inline primary agent 提供真 system prompt；inline provider 提供按 agent 供应商路由；permission 控制逐次确认。
 - Claude ACP：`_meta.claudeCode.options.settings` 提供供应商路由与 MDS 隔离，`tools` / `disallowedTools` 提供内置工具白名单。
 - Codex ACP：default 映射 `read-only`（编辑/命令前询问，允许后仍可写）；`auto` 映射 `agent`。
   常见 shell/web 工具可用 `CODEX_CONFIG` 关闭；任意内置工具子集仍不等价（`apply_patch` 无法彻底关闭，Read/搜索依赖 shell）。
-- 真实失败/重做、刷新恢复已通过；刷新后需重新选择会话，选中态不自动恢复。
+- 真实失败/重做、刷新恢复、中文+空格路径、角色改名、三助手讨论、U14 三次均已通过；刷新后需重新选择会话，选中态不自动恢复。
 - 不要把本接法当作安全沙箱；ACP 适配器仍是本机进程，系统提示与权限遵循各助手自身策略。

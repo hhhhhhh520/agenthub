@@ -15,7 +15,7 @@
 | Contract v1：`<authoritative_input>` / `declaredFiles` / `outputSchema` | `orchestrator/index.ts`、`execution.ts`；`e2e-contract.test.ts`、`escape-contract-tags.test.ts`、`task-result-persistence.test.ts` | ✅ 可用 |
 | 文件边界审计：每批影子 git diff；敏感路径整批失败；普通越界只告警；共享目录不自动删 | `execution.ts`、`shadow-git.ts`；`execution-audit.test.ts`、`shadow-git*.test.ts`；run3 golden path | ✅ 可用 |
 | 双 CLI：Claude Code + OpenCode；工具白名单、default/auto、进程池/配置指纹 | 适配器与 process-registry 测试；run3 同一会话混合平台（前端 Claude Code，后端/测试 OpenCode） | ✅ 可用 |
-| ACP 三助手（OpenCode / Claude Code / Codex；实验，默认关闭） | `src/lib/adapter/acp-*`、`resume-id.ts`、process-registry 外部 entry；Run9 普通混合 + Run11 U14 混合均 `VERIFY_RESULT: PASS`；Run12 Claude 确认/拒绝/停止；Run15 三家真实失败+redo/刷新恢复；Run16 Claude/OpenCode 供应商路由探针 | ✅ 主流程/逐次确认/失败重做/恢复通过；⚠️ Codex 任意工具白名单、中文+空格、角色改名、U14 三次未完成，详见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md) |
+| ACP 三助手（OpenCode / Claude Code / Codex；实验，默认关闭） | `src/lib/adapter/acp-*`、`resume-id.ts`、process-registry 外部 entry；Run9 普通混合 + Run11/24/25 U14 混合均 `VERIFY_RESULT: PASS`；Run12 Claude 确认/拒绝/停止；Run15 三家真实失败+redo/刷新恢复；Run16 供应商路由探针；Run17/20 中文路径；Run19 角色改名；Run26 三助手讨论 | ✅ 除 Codex 任意内置工具白名单（用户决定后置）外，验收项通过；详见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md) |
 | 角色身份与权限护栏 | `agent-identity.ts`、`project-permissions.ts`、`opencode-permissions.ts`；相关测试 | ✅ 可用 |
 | 会话管理：搜索、分组、重命名、自动标题、批量归档/删除 | `session-list.ts`、`session-sidebar.tsx`；`session-list.test.ts`、`api-sessions-*.test.ts` | ✅ 可用（UI 细节未在本轮重走） |
 | 任务与系统事件：批次/进度/系统校验分层，告警进抽屉，trace 可下载 | `task-card.tsx`、`system-event-drawer.tsx`、`task-trace-dialog.tsx`（含 `handleDownload`）；`system-events.test.ts`、`task-card.test.ts` | ✅ 可用 |

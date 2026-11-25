@@ -1,8 +1,8 @@
 # ACP 三助手真实验收（2026-11-22）
 
-> 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程；普通与 U14 混合任务通过；逐次确认、真实失败/重做、停止收尾、刷新恢复、供应商路由、Claude 工具白名单、OpenCode 真 system prompt、安全重试已通过。**
-> **完整验收仍未通过**：中文+空格路径、角色改名、Codex 任意内置工具白名单未覆盖；U14 混合任务仅 1 次通过。
-> ACP 与 U14 均继续默认关闭。
+> 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程；普通/U14 混合、逐次确认、真实失败/重做、停止收尾、刷新恢复、中文+空格路径、角色改名、供应商路由、Claude 工具白名单、OpenCode 真 system prompt、安全重试均通过。**
+> **唯一剩余差异**：Codex 任意内置工具白名单（用户决定后置）；U14 固定输入已 3/3 PASS。
+> ACP 与 U14 仍继续默认关闭，尚未删除旧接法。
 
 ## 1. 环境
 
@@ -140,12 +140,12 @@
 | 项 | 状态 |
 |---|---|
 | 真实失败（进程提前退出）与重做 | ✅ 2026-11-24 三家真实杀掉 ACP 子进程 → failed → redo 200 → completed；详见 §9 |
-| 中文 + 空格路径 | 未跑 |
-| 角色改名后下一轮 | 未跑 |
+| 中文 + 空格路径 | ✅ 2026-11-25 三家在中文+空格项目目录创建中文文件名，内容正确；详见 §12 |
+| 角色改名后下一轮 | ✅ 2026-11-25 三家通过真实 Agent PUT 路由改名并失效旧会话，下一轮使用新名字；详见 §12 |
 | 关闭页面后恢复查看 | ✅ 2026-11-24 重新打开并选择会话可恢复失败事件、完成结果与任务卡；选中态不自动恢复；详见 §9 |
 | OpenCode / Codex 逐次写入确认 | ✅ 2026-11-24 机制与真实探针通过；详见 §8 |
 | 工具白名单三家等价 | ❌ Claude/OpenCode 已等价；Codex 任意内置工具子集仍不等价（`apply_patch` 无法彻底关闭，Read/搜索依赖 shell） |
-| U14 连续三次 | 本轮 1 次混合 U14 通过；未重复三次 |
+| U14 连续三次 | ✅ Run11 / Run24 / Run25 三次固定输入混合任务均 `VERIFY_RESULT: PASS`，五次审查动作全 200，最终 baseline；详见 §12 |
 
 ## 8. 逐次确认补测（2026-11-24）
 
@@ -226,3 +226,54 @@ npm start -- -p 3100 -H 127.0.0.1
 证据：[`run16-claude-parity.log`](run16-claude-parity.log) · [`run16-opencode-parity.log`](run16-opencode-parity.log)
 
 本轮全量：**191 files / 1858 passed / 5 skipped**；build ✓；改动文件 ESLint 0 error。ACP/U14 仍默认 off。
+
+## 12. 中文路径 / 角色改名 / U14 三次（2026-11-25）
+
+### 12.1 中文 + 空格路径
+
+临时项目目录含中文与空格，文件名也是中文：
+
+| 平台 | 结果 |
+|---|---|
+| OpenCode（`opencode-go/hungerg-free`） | ✅ `你好-opencode.txt`，内容 `你好-opencode` |
+| Codex | ✅ `你好-codex.txt`，内容 `你好-codex` |
+| Claude Code | ✅ `你好-claude-code.txt`，内容 `你好-claude-code` |
+
+### 12.2 角色改名
+
+通过真实 `PUT /api/agents/[id]` 改名并更新 systemPrompt，验证旧 CLI session 被失效、下一轮使用新身份：
+
+| 平台 | 改名后结果 |
+|---|---|
+| OpenCode | ✅ `前端工程师-改名后` |
+| Codex | ✅ `后端工程师-改名后` |
+| Claude Code | ✅ `架构师-改名后` |
+
+### 12.3 U14 固定输入三次
+
+| Run | 系统验证 | Accept / Reject / Accept / Rollback / Rollback | 最终 baseline |
+|---|---|---|---|
+| Run11 | `VERIFY_RESULT: PASS` | 全部 200 | ✅ |
+| Run24 | `VERIFY_RESULT: PASS` | 全部 200 | ✅ |
+| Run25 | `VERIFY_RESULT: PASS` | 全部 200 | ✅ |
+
+Run21/22/23 复现并修复了两个真实清理缺口：
+
+1. `removeWorktreeAndBranch()` 首次删除失败后留下粘滞 `removed=false`，严格清理成功也未恢复 true；
+2. 验证任务启动的 mempalace/Playwright 后台进程脱离 ACP 父树后仍持有 worktree，导致删除失败。
+
+修复：严格清理结果作为权威；U14 删除前按 worktree 路径/task ID 清理残留进程；ACP close 在根进程退出后继续清理 Windows 后代进程。
+
+### 12.4 三助手讨论
+
+2026-11-25 使用 OpenCode HungerG Free / Codex / Claude 各发言一轮，`errors=[]`、`allAgents=true`，不再有 402 跳过。
+证据：[`run26-discussion-report.json`](run26-discussion-report.json)
+
+其他证据：[`run20-cn-space-opencode.json`](run20-cn-space-opencode.json) ·
+[`run19-role-rename-claude.log`](run19-role-rename-claude.log) ·
+[`run19-role-rename-codex.log`](run19-role-rename-codex.log) ·
+[`run19-role-rename-opencode.json`](run19-role-rename-opencode.json) ·
+[`run24-u14-report.json`](run24-u14-report.json) ·
+[`run25-u14-report.json`](run25-u14-report.json)
+
+本轮全量：**194 files / 1862 passed / 5 skipped**；build ✓；改动文件 ESLint 0 error。ACP/U14 仍默认 off。
