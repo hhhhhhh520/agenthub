@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-11-22）：**191 个测试文件 / 1845 passed / 5 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）实验接法已接通，**`AGENTHUB_AGENT_TRANSPORT=acp` 才启用**；普通与 U14 混合任务已验证，未测项见 ACP 验收报告。
+> 当前基线（2026-11-22）：**191 个测试文件 / 1858 passed / 5 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）实验接法已接通，**`AGENTHUB_AGENT_TRANSPORT=acp` 才启用**；普通与 U14 混合任务已验证，未测项见 ACP 验收报告。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -52,9 +52,12 @@ handleExecution
   ├─ 批次开始：shadow-git 快照（失败则整批 failed，绝不当成“没改动”）
   ├─ pending → in_progress 条件写（互斥闸门）
   ├─ executeTaskBatch
-  │    ├─ createAdapter → adapter.connect（只准备配置/注入，不 spawn）
-  │    ├─ adapter.send → processRegistry.send →（复用 live entry | spawnProcess）→ child_process.spawn
-  │    │     └─ Claude 适配器在 send 前额外调 getOrCreate；OpenCode 直接 send
+  │    ├─ createAdapter → adapter.connect
+  │    │    ├─ ACP：spawn + 登记 external entry + initialize（Adapter 自己读 JSON-RPC）
+  │    │    └─ legacy：只准备配置/注入，不 spawn
+  │    ├─ adapter.send
+  │    │    ├─ ACP：session/new/resume + session/prompt（副作用前最多重试 2 次）
+  │    │    └─ legacy：processRegistry.send →（复用 live entry | spawnProcess）→ child_process.spawn
   │    └─ Agent 在 Session.projectDir 读写
   ├─ 批次结束：auditBatchChanges
   │    ├─ unavailable → 整批 failed（trace: audit_unavailable）

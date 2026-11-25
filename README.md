@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1845%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1858%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -41,7 +41,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **文件边界审计** — 每批任务后做影子 git diff；未声明的敏感路径让整批失败，普通越界只告警，共享目录文件不自动删除。
 - **任务级隔离与审查（实验，默认关闭）** — `AGENTHUB_U14_ISOLATION=on` 时任务在私有 git worktree 执行，Accept 才写回 `projectDir`；支持任务级 Diff / Reject / Rollback。固定输入真实 CLI Run6/7/8 3/3 PASS；默认仍 off，是否打开由用户决定。
 - **三助手适配（实验，默认关闭）** — Claude Code + OpenCode + Codex 统一抽象；设置 `AGENTHUB_AGENT_TRANSPORT=acp` 时走 ACP v1，未设置时保留旧 Claude/OpenCode 接法。Codex 只有 ACP 接法；转接程序安装在项目外，启动时不自动下载。
-- **角色身份与权限护栏** — Agent 以角色名发言，不复述 CLI 身份；含 OpenCode 的会话强制自动模式，身份/平台变更会清旧 CLI 会话。
+- **角色身份与权限护栏** — Agent 以角色名发言，不复述 CLI 身份；ACP 模式支持逐次确认，旧 headless OpenCode 仍以 auto 运行，身份/平台变更会清旧 CLI 会话。
 - **会话管理** — 搜索、按项目/时间分组、重命名、首条消息自动标题、批量归档/删除。
 - **可读的任务与系统事件** — 任务按批次/进度/系统校验分层，告警合并进右侧系统事件抽屉，trace 可下载；旧规则文案会标记为历史记录，原始内容保留。
 - **新手引导** — Setup Wizard 完成后的 3 步 checklist、空工作区示例需求、对齐三拍说明和首次产物提示。
@@ -74,7 +74,7 @@ npm run dev
 ## 安全模型
 
 - **无认证，按本机单用户设计。** `npm run dev` 绑定 `127.0.0.1`；不要用 `npm start` 把服务暴露到局域网/公网，除非先补认证。
-- **Agent 有真实文件/命令权限。** 它会在你指定的项目目录里读写文件并执行命令；Claude Code 可从 `default` 模式开始；OpenCode headless 无法逐次确认，创建群聊会强制 `auto` 并明确提示风险。只对可信仓库使用。
+- **Agent 有真实文件/命令权限。** 它会在你指定的项目目录里读写文件并执行命令；Claude Code 可从 `default` 模式开始；ACP OpenCode/Codex 也支持逐次确认。旧 headless OpenCode 无法呈现逐次确认，群聊会强制 `auto` 并明确提示风险。只对可信仓库使用。
 - **不要公开贴密钥。** 请通过 [SECURITY.md](SECURITY.md) 的私密渠道报告，不要公开贴 API Key 或可直接利用的细节。完整威胁模型见 [docs/security/threat-model.md](docs/security/threat-model.md)。
 
 ## 架构

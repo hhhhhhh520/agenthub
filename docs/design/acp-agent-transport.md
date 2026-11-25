@@ -47,15 +47,16 @@ sessionId、任务级恢复标识丢失的问题。
 | ACP v1 | ✅ | ✅ | ✅ |
 | `session/load` | ✅ | ✅ | ✅ |
 | `session/resume` | ✅ | ✅ | ✅ |
-| `systemPrompt` | ❌ 未声明；发送会被静默忽略 | ✅ append + override | ✅ append |
+| `systemPrompt` | ✅ inline primary agent `system`（非 ACP 标准字段） | ✅ append + override | ✅ append |
+| 按 agent 供应商路由 | ✅ inline provider 配置 | ✅ `_meta.claudeCode.options.settings.env` | `CODEX_API_KEY` / `CODEX_CONFIG` |
 | 模型选择 | `model` config option | `model` config option | `model` config option |
-| 模式 | `mode`（build/plan） | `default` / `acceptEdits` / … | `read-only` / `workspace-write` / `agent` / full |
+| 模式 | `mode`（primary agents） | `default` / `acceptEdits` / … | `read-only` / `workspace-write` / `agent` / full |
 | 逐次文件确认 | ✅ `OPENCODE_CONFIG_CONTENT` 注入 permission ask（default） | ✅ Write 会发 permission request | ✅ 默认 `read-only`，编辑/命令前询问；`auto` 为 `agent` |
 | MCP stdio | ✅ | ✅ | ✅ |
 | 插件尾注 | — | 会追加 `Notice:`，适配器已过滤出结果 | — |
 
-系统提示策略：Claude/Codex 用 ACP 标准 `systemPrompt.append`；OpenCode 只能把角色提示作为
-用户消息前缀，**优先级不等价**，验收表单独标注。
+系统提示策略：Claude/Codex 用 ACP 标准 `systemPrompt.append`；OpenCode 用 inline primary agent 的
+`system` + `default_agent`，并在 session 创建/恢复后 `session/set_mode` 选回该 agent，不再降级为用户消息前缀。
 
 ## 4. 权限与停止
 
@@ -64,6 +65,9 @@ sessionId、任务级恢复标识丢失的问题。
 - 用户“允许一次”映射 `allow_once`；“拒绝”映射 `reject_once`。没有 once 选项时取消并显式报错，
   绝不自动选择 `allow_always`。
 - 自动模式（`permissionMode=auto`）只自动选择 `allow_once`，不会升级为 always。
+- 未显式传 `permissionMode` 的后台/结构化调用没有权限 UI，ask 自动拒绝，避免挂起。
+- Claude 内置工具白名单走 `_meta.claudeCode.options.tools` / `disallowedTools`；OpenCode 走 inline permission；
+  Codex 用 `CODEX_CONFIG` 关闭 shell/web 等常见工具，Read/搜索仍保留 shell。
 - `ProcessRegistry` 新增外部 entry：`cancelByOwnerSession` / `gracefulKillEntry` 先调用
   `session/cancel`，再按现有 5s+5s 终止与 `unconfirmed` 语义处理；等待确认时的请求会被取消并清卡片。
 - `AcpAdapter.connect()` 在 spawn 前用 `throwIfSessionCancelled` fail-fast；spawn 后登记/握手失败统一收尾：
@@ -73,9 +77,9 @@ sessionId、任务级恢复标识丢失的问题。
 
 ## 5. 失败语义
 
-- 启动/握手失败、进程提前退出、无输出超时均抛错 → 现有执行流程把任务标 failed；
+- 启动/握手、session/new、prompt 阶段若在**任何 tool call 之前**崩溃，最多重试 2 次；重连后 resume 同一 ACP session。
+- 已出现 tool call / permission request 后不自动重放，避免重复写文件或执行命令，直接交给任务级 redo。
 - 2026-11-24 三家真实进程退出（taskkill 子进程）+ redo 已通过；失败任务不会把半截内容写成 completed。
-- prompt 已发出后连接断开 → 错误进入 `failedTaskReasons`，不自动重放文件操作；
 - 空响应仍由 `EMPTY_RESPONSE` 兜底；
 - Claude 插件尾注 `Notice:` 被映射为 status，不写入任务结果，避免污染 `VERIFY_RESULT` 最后一行。
 
@@ -97,15 +101,13 @@ sessionId、任务级恢复标识丢失的问题。
 
 ## 8. 已知差异 / 未完成
 
-- **完整验收未通过**：三个助手接通、普通/U14 混合任务通过，但下列差异仍未关闭。
-- 讨论入口：`runDiscussion` 必须带 workDir（ACP cwd）；讨论 prompt 已带 topic。真实复跑 OpenCode + Codex 参与，Claude 因本机 tokenrhythm 402 跳过。
+- **完整验收未通过**：剩余中文+空格路径、角色改名、Codex 任意工具白名单、U14 连续三次。
+- 讨论入口：`runDiscussion` 必须带 workDir（ACP cwd）；讨论 prompt 已带 topic。Claude 线路恢复后尚未重跑三助手讨论。
 - 截断：只有 `end_turn` 算成功；`max_tokens` / `max_turn_requests` / `refusal` 失败，半截内容不落 completed。
-- 停止：未确认终止保留 registry entry，二次 stop 可重试；真实 Claude 二次 stop 因 402 未复跑。
-- OpenCode ACP：没有 `systemPrompt` 能力；default 模式通过 `OPENCODE_CONFIG_CONTENT` 注入共享权限模型，
-  写入/命令逐次确认；inline config 优先于项目 `opencode.json`。
+- 停止：未确认终止保留 registry entry，二次 stop 可重试；真实 Claude 首次确认退出、二次 `total=0`，unconfirmed 路径由单测覆盖。
+- OpenCode ACP：inline primary agent 提供真 system prompt；inline provider 提供按 agent 供应商路由；permission 控制逐次确认。
+- Claude ACP：`_meta.claudeCode.options.settings` 提供供应商路由与 MDS 隔离，`tools` / `disallowedTools` 提供内置工具白名单。
 - Codex ACP：default 映射 `read-only`（编辑/命令前询问，允许后仍可写）；`auto` 映射 `agent`。
-  逐工具白名单仍需自定义 permission profile。
-- 工具白名单：ACP v1 没有统一字段；OpenCode 仍靠受管 agent/XDG 配置，Claude 靠 settings/权限，
-  Codex 靠 mode/sandbox。三家不宣称完全等价。
-- 真实失败/重做、中文+空格路径、角色改名、UI 刷新恢复仍待补测（见验收表）。
+  常见 shell/web 工具可用 `CODEX_CONFIG` 关闭；任意内置工具子集仍不等价（`apply_patch` 无法彻底关闭，Read/搜索依赖 shell）。
+- 真实失败/重做、刷新恢复已通过；刷新后需重新选择会话，选中态不自动恢复。
 - 不要把本接法当作安全沙箱；ACP 适配器仍是本机进程，系统提示与权限遵循各助手自身策略。

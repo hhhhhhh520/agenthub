@@ -1,7 +1,7 @@
 # ACP 三助手真实验收（2026-11-22）
 
-> 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程；普通与 U14 混合任务通过；逐次确认、真实失败/重做、停止收尾、刷新恢复已通过。**
-> **完整验收仍未通过**：中文+空格路径、角色改名、工具限制等价未覆盖；U14 混合任务仅 1 次通过。
+> 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程；普通与 U14 混合任务通过；逐次确认、真实失败/重做、停止收尾、刷新恢复、供应商路由、Claude 工具白名单、OpenCode 真 system prompt、安全重试已通过。**
+> **完整验收仍未通过**：中文+空格路径、角色改名、Codex 任意内置工具白名单未覆盖；U14 混合任务仅 1 次通过。
 > ACP 与 U14 均继续默认关闭。
 
 ## 1. 环境
@@ -144,7 +144,7 @@
 | 角色改名后下一轮 | 未跑 |
 | 关闭页面后恢复查看 | ✅ 2026-11-24 重新打开并选择会话可恢复失败事件、完成结果与任务卡；选中态不自动恢复；详见 §9 |
 | OpenCode / Codex 逐次写入确认 | ✅ 2026-11-24 机制与真实探针通过；详见 §8 |
-| 工具白名单三家等价 | ACP v1 无统一字段；OpenCode/Claude/Codex 各自配置，未宣称等价 |
+| 工具白名单三家等价 | ❌ Claude/OpenCode 已等价；Codex 任意内置工具子集仍不等价（`apply_patch` 无法彻底关闭，Read/搜索依赖 shell） |
 | U14 连续三次 | 本轮 1 次混合 U14 通过；未重复三次 |
 
 ## 8. 逐次确认补测（2026-11-24）
@@ -209,3 +209,20 @@ npm start -- -p 3100 -H 127.0.0.1
 ```
 
 测试库与项目目录均为临时目录；证据见本目录文件。
+
+## 11. 等价化补强（2026-11-25）
+
+| 项 | 实现 | 验证 |
+|---|---|---|
+| Claude 供应商路由 | `_meta.claudeCode.options.settings.env`，不再被用户 settings 覆盖 | ✅ 本地 HTTP 探针命中 1 次 |
+| Claude 工具白名单 | `_meta.claudeCode.options.tools` / `disallowedTools` | ✅ `allowedTools=['Read']` 时写文件任务未落盘、未发 permission request |
+| Claude 项目指令隔离 | `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` | ✅ 单测断言写入 settings.env |
+| OpenCode 供应商路由 | inline provider 配置 + provider-resolved model | ✅ 本地 HTTP 探针命中 3 次 |
+| OpenCode 真 system prompt | inline primary agent `system/default_agent` + session 创建/恢复后 `set_mode` | ✅ fake agent 回归断言 `MODE:agenthub`；真实模型调用因免费额度耗尽未复跑 |
+| Codex 常见工具策略 | `CODEX_CONFIG` 关闭 shell/web；Read/搜索保留 shell | ✅ 纯函数回归；任意内置工具子集仍为已知差异 |
+| 后台 default 权限 | 无交互 `permissionMode` 时 ask 自动拒绝 | ✅ fake agent 回归，不再挂起 |
+| 安全重试 | initialize / session/new / prompt 在 tool call 前最多重试 2 次；出现 tool call 后不重放 | ✅ 三条回归：握手重试、session 重试、prompt 重试；tool call 后不重试 |
+
+证据：[`run16-claude-parity.log`](run16-claude-parity.log) · [`run16-opencode-parity.log`](run16-opencode-parity.log)
+
+本轮全量：**191 files / 1858 passed / 5 skipped**；build ✓；改动文件 ESLint 0 error。ACP/U14 仍默认 off。

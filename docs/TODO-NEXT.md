@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS；Phase 2.8 ACP 三助手实验接法已接通（默认关闭）；U14 仍默认 off，等待用户决定是否翻 on** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**191 files / 1845 passed / 5 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS；Phase 2.8 ACP 三助手实验接法已接通（默认关闭）；U14 仍默认 off，等待用户决定是否翻 on** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**191 files / 1858 passed / 5 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -169,7 +169,7 @@
 - 行为：flag on 时任务在私有 git worktree 执行，`projectDir` 只在 Accept 写入；任务级 Diff / Accept / Reject / Rollback，操作日志绑定 `projectDir`，启动恢复负责 prepared/applied 收尾。
 - 已完成的硬化：暂存/删除/重命名/大小写 Diff、二进制字节保真、依赖拓扑、级联回滚状态、operation 崩溃恢复、项目绑定、目录 PUT 锁、缩短目录识别、未完成 operation 阻止续跑/redo/删除。DELETE 在停止前与等锁后各检查一次未完成 operation，且该保护不依赖 U14 开关；删除期间持有会话锁并让 accept/reject/rollback 直接返回 `SESSION_DELETING`，排队请求拿锁后再复查一次，在附件清理前完成最后一次保护检查；启动恢复不依赖 U14 开关，关闭后仍能收尾已有日志；`removeSessionWorkspace` 自身拒绝删除带日志的工作区，关闭开关后仍会清理无日志旧工作区；启动扫描隔离单条 `lstat` 失败，且不可读 `meta.json` 的工作区一律保留、等待下次启动重试。
 - 真实 CLI 机制链路（2026-11-19）：3 个代码任务 + 系统验证任务真实完成；Accept 前项目仅 baseline；Accept index 写回、Reject styles 不变、Accept app 写回；Rollback app/index 全部恢复 baseline；UI 标签与 review 一致。**但系统验证任务结论为“未通过”**（index 未引用 CSS/JS、选择器不匹配），U14 仍把任务标 completed；功能 golden path 未通过。报告：[`reports/2026-11-19-u14-golden-path/README.md`](reports/2026-11-19-u14-golden-path/README.md)。
-- 当前验证：**191 files / 1845 passed / 5 skipped**；build ✓；docs:check 见下；UI 3100 Run8 已截图。
+- 当前验证：**191 files / 1858 passed / 5 skipped**；build ✓；docs:check 见下；UI 3100 Run8 已截图。
 - 后续修复：`4c5a14f` 无文件任务改 `not_applicable` 并跳过 ancestor/empty dependency commit；系统验证失败把验证任务标 failed、阻止 done。`e57006f` Accept 检查传递文件依赖；验证门读取最终结论；redo 清理旧 worktree 并开放失败系统任务重做。`6e16840` 改用稳定 `verify-` ID 识别验证任务、接受合法「验证通过」结论、清理只有分支残留的旧工作树。收尾批次已实现 `VERIFY_RESULT` 行尾标记、U14/legacy 共用完成门禁、redo 目录+注册项+分支三段清理、质量门 parity（structured correction / LLM review / preflight / 纠偏重试 / `start` trace）。
 - 未完成：并行上限 semaphore、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送；是否把 U14 默认翻 on 由用户决定。
 - 已知结构风险：U14 是实验路径，默认 off；固定输入真实 CLI 3/3 PASS，但不要在没有用户明确决定时翻 on。
@@ -178,7 +178,7 @@
 
 > 状态：**代码已实现，确定性 parity harness 已通过；固定输入 Run6/7/8 三次真实 CLI 全部 `VERIFY_RESULT: PASS`**。隔离、Accept/Reject/Rollback、验证门、analytics 状态序列一致；跨 Agent 接口通过依赖链读取实际 id/class，以及验证失败上游纠偏兜底。U14 仍默认 `AGENTHUB_U14_ISOLATION=off`，三次 PASS 只满足“评估翻 on”的门，是否翻 on 等待用户明确决定。
 >
-> 基线：`191 files / 1845 passed / 5 skipped`；`npm run build` ✓；确定性 harness 见 `tests/quality-gate-parity.test.ts`、`tests/u14-correction-retry.test.ts`、`tests/legacy-verification-gate.test.ts`、`tests/u14-workspace.test.ts`；真实验收见 [`reports/2026-11-20-u14-fixed-input-acceptance`](reports/2026-11-20-u14-fixed-input-acceptance/README.md)。
+> 基线：`191 files / 1858 passed / 5 skipped`；`npm run build` ✓；确定性 harness 见 `tests/quality-gate-parity.test.ts`、`tests/u14-correction-retry.test.ts`、`tests/legacy-verification-gate.test.ts`、`tests/u14-workspace.test.ts`；真实验收见 [`reports/2026-11-20-u14-fixed-input-acceptance`](reports/2026-11-20-u14-fixed-input-acceptance/README.md)。
 
 ### 2.7.1 验证结果字段
 
@@ -231,7 +231,7 @@
 
 ## Phase 2.8 — ACP 三助手统一接入（实验，默认关闭）
 
-> 状态：**OpenCode / Claude Code / Codex 已用同一 ACP v1 接法接入主流程**；`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，未设置时旧接法不变。普通混合任务与 U14 混合任务均通过；讨论入口已补 workDir/topic，截断 stopReason 会失败，未确认停止记录保留。**完整验收仍未通过**：中文+空格路径、角色改名、工具限制等价未覆盖；逐次确认、真实失败/重做、刷新恢复已通过。证据见 [`reports/2026-11-22-acp-three-agent-acceptance`](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
+> 状态：**OpenCode / Claude Code / Codex 已用同一 ACP v1 接法接入主流程**；`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，未设置时旧接法不变。普通混合任务与 U14 混合任务均通过；讨论入口已补 workDir/topic，截断 stopReason 会失败，未确认停止记录保留。**完整验收仍未通过**：中文+空格路径、角色改名、Codex 任意工具白名单、U14 连续三次未覆盖；逐次确认、真实失败/重做、刷新恢复、供应商路由、Claude 工具白名单、OpenCode 真 system prompt、安全重试已通过。证据见 [`reports/2026-11-22-acp-three-agent-acceptance`](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
 
 - [x] SDK 作为项目依赖；两个转接包与缓存放 D 盘，AgentHub 启动不联网下载。
 - [x] 公共 ACP 客户端 + 三家启动/能力差异；只调用已声明能力。
@@ -243,10 +243,14 @@
 - [x] 未确认的停止记录保留在 ProcessRegistry，二次 stop 可重试进程树确认。
 - [x] 已取消会话在 spawn 前 fail-fast；登记失败（取消竞态）收养为 external entry 后再终止：Windows 检查 taskkill 退出码，失败保留 unconfirmed，Stop 可重试。
 - [x] OpenCode/Codex 逐次写入确认：OpenCode 用 `OPENCODE_CONFIG_CONTENT` 注入 permission ask；Codex 默认模式改 `read-only`；真实探针均收到 `permission_request`，允许后才写入。
+- [x] Claude 供应商路由/工具白名单/MDS 隔离：`_meta.claudeCode.options.settings/tools/disallowedTools`；真实本地端点探针命中，Write 白名单外未落盘。
+- [x] OpenCode 供应商路由 + 真 system prompt：inline provider 配置 + primary agent `system/default_agent`，session 创建/恢复后 `set_mode`；真实本地端点探针命中。
+- [x] Codex 常见工具策略：`CODEX_CONFIG` 关闭 shell/web；Read/搜索保留 shell，任意内置工具子集仍不等价。
+- [x] 后台 default 权限自动拒绝 ask；initialize/session/new/prompt 在 tool call 前最多重试 2 次，出现副作用后不重放。
 - [x] 真实失败（进程提前退出）与重做逐助手实测：2026-11-24 三家杀掉 ACP 子进程 → 任务 failed → 真实 redo 路由 200 → completed，文件内容正确。
 - [x] 关页面后重新打开并选择会话，可恢复失败事件、完成结果与任务卡（选中态不自动恢复）。
 - [ ] 中文 + 空格路径、角色改名后下一轮。
-- [ ] 三家工具白名单等价（ACP v1 无统一字段，按各自配置记录差异）。
+- [ ] Codex 任意内置工具白名单等价（`apply_patch` 无法彻底关闭，Read/搜索依赖 shell；需受管 MCP 工具层或接受策略级差异）。
 - [ ] U14 混合任务重复三次（本轮 1 次通过）。
 
 **门**：以上未测项补齐前，只报告“实验接法已接通”，不报告“三助手完全等价”；是否默认开启由用户决定。
