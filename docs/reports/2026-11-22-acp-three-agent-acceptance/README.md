@@ -131,7 +131,7 @@
      （模拟 taskkill 返回失败 → Stop `total=1/unconfirmed=1`；恢复后重试确认并清除）。
      同样做过反向验证：跳过收养后用例失败（`total=0`）。
 
-复核后全量：**191 files / 1842 passed / 5 skipped**；build ✓；docs:check 通过。ACP/U14 仍默认 off。
+复核后全量：**191 files / 1845 passed / 5 skipped**；build ✓；docs:check 通过。ACP/U14 仍默认 off。
 
 ## 7. 未完成 / 阻塞项
 
@@ -141,11 +141,25 @@
 | 中文 + 空格路径 | 未跑 |
 | 角色改名后下一轮 | 未跑 |
 | 关闭页面后恢复查看 | 未跑（沿用现有 SSE/events 语义） |
-| OpenCode / Codex 逐次写入确认 | 未实现等价；需自定义 agent/permission profile |
+| OpenCode / Codex 逐次写入确认 | ✅ 2026-11-24 机制与真实探针通过；详见 §8 |
 | 工具白名单三家等价 | ACP v1 无统一字段；OpenCode/Claude/Codex 各自配置，未宣称等价 |
 | U14 连续三次 | 本轮 1 次混合 U14 通过；未重复三次 |
 
-## 8. 复现
+## 8. 逐次确认补测（2026-11-24）
+
+目标：`default` 模式下，OpenCode / Codex 的写入必须逐次经 `permission_request` 批准，不能直接写工作区。
+
+| 助手 | 机制 | 真实探针结果 |
+|---|---|---|
+| OpenCode 2.4.1 | `OPENCODE_CONFIG_CONTENT` 注入共享权限模型（default：read allow，edit/bash ask，未授权工具 deny）；inline config 优先于项目 `opencode.json` | ✅ 1 次 `permission_request`；允许后 `probe.txt` 才写入 |
+| Codex 0.167 | 默认模式从 `workspace-write` 改为 `read-only`；编辑/命令前询问，允许后仍可写 | ✅ 1 次 `permission_request`；允许后 `probe.txt` 才写入 |
+| Claude 2.1.316 | `default` 模式原有 permission request | 沿用 2026-11-22 允许/拒绝实测；本机 tokenrhythm 402，未复跑 |
+
+证据：[`run14-opencode-permission.log`](run14-opencode-permission.log) · [`run14-codex-permission.log`](run14-codex-permission.log)
+
+未覆盖：Codex 逐工具白名单（ACP v1 无统一字段）；Claude 本轮未复跑。
+
+## 9. 复现
 
 ```powershell
 # 环境

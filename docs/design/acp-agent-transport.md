@@ -50,7 +50,7 @@ sessionId、任务级恢复标识丢失的问题。
 | `systemPrompt` | ❌ 未声明；发送会被静默忽略 | ✅ append + override | ✅ append |
 | 模型选择 | `model` config option | `model` config option | `model` config option |
 | 模式 | `mode`（build/plan） | `default` / `acceptEdits` / … | `read-only` / `workspace-write` / `agent` / full |
-| 逐次文件确认 | 默认 build 直接写（未见 permission request） | ✅ Write 会发 permission request | workspace-write 内写入直接执行（未见 permission request） |
+| 逐次文件确认 | ✅ `OPENCODE_CONFIG_CONTENT` 注入 permission ask（default） | ✅ Write 会发 permission request | ✅ 默认 `read-only`，编辑/命令前询问；`auto` 为 `agent` |
 | MCP stdio | ✅ | ✅ | ✅ |
 | 插件尾注 | — | 会追加 `Notice:`，适配器已过滤出结果 | — |
 
@@ -100,8 +100,10 @@ sessionId、任务级恢复标识丢失的问题。
 - 讨论入口：`runDiscussion` 必须带 workDir（ACP cwd）；讨论 prompt 已带 topic。真实复跑 OpenCode + Codex 参与，Claude 因本机 tokenrhythm 402 跳过。
 - 截断：只有 `end_turn` 算成功；`max_tokens` / `max_turn_requests` / `refusal` 失败，半截内容不落 completed。
 - 停止：未确认终止保留 registry entry，二次 stop 可重试；真实 Claude 二次 stop 因 402 未复跑。
-- OpenCode ACP：没有 `systemPrompt` 能力；默认 build 模式对工作区内写入不逐次确认。
-- Codex ACP：默认 `workspace-write` 对工作区内写入不逐次确认；逐工具白名单需自定义 permission profile。
+- OpenCode ACP：没有 `systemPrompt` 能力；default 模式通过 `OPENCODE_CONFIG_CONTENT` 注入共享权限模型，
+  写入/命令逐次确认；inline config 优先于项目 `opencode.json`。
+- Codex ACP：default 映射 `read-only`（编辑/命令前询问，允许后仍可写）；`auto` 映射 `agent`。
+  逐工具白名单仍需自定义 permission profile。
 - 工具白名单：ACP v1 没有统一字段；OpenCode 仍靠受管 agent/XDG 配置，Claude 靠 settings/权限，
   Codex 靠 mode/sandbox。三家不宣称完全等价。
 - 真实失败/重做、中文+空格路径、角色改名、UI 刷新恢复仍待补测（见验收表）。
