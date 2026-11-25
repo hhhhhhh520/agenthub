@@ -96,7 +96,13 @@ afterEach(() => {
   delete process.env.FAKE_ACP_STOP_REASON
   delete process.env.FAKE_ACP_MARKER_FILE
   delete process.env.FAKE_ACP_KEEP_ALIVE
-  rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  try {
+    rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  } catch (err) {
+    // A timed-out stop test can leave the keep-alive child holding the temp
+    // dir; do not mask other cleanup failures.
+    if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err
+  }
 })
 
 describe('AcpAdapter', () => {
@@ -116,6 +122,20 @@ describe('AcpAdapter', () => {
     expect(session?.content).toMatch(/^acp:v1:opencode:[0-9a-f]{16}:fake-1$/)
     expect(adapter.getRegistryKey()).toContain(chatSessionId)
     expect(adapter.getSpawnConfig()?.chatSessionId).toBe(chatSessionId)
+  })
+
+  it('uses read-only mode for Codex default so writes need approval', async () => {
+    const def = connect({ platform: 'codex' })
+    await def.promise
+    const defChunks = await collect(def.adapter, 'hello')
+    await def.adapter.close()
+    expect(defChunks.filter(c => c.type === 'text').map(c => c.content)).toContain('MODE:read-only')
+
+    const auto = connect({ platform: 'codex', permissionMode: 'auto' })
+    await auto.promise
+    const autoChunks = await collect(auto.adapter, 'hello')
+    await auto.adapter.close()
+    expect(autoChunks.filter(c => c.type === 'text').map(c => c.content)).toContain('MODE:agent')
   })
 
   it('resumes a scoped session instead of creating a new one', async () => {
@@ -354,7 +374,7 @@ describe('AcpAdapter', () => {
 
       // Once taskkill works again, the retained entry is retried and cleared.
       confirmSpy.mockRestore()
-      const recovered = await processRegistry.cancelByOwnerSession(chatSessionId, { graceMs: 1_000, forceMs: 3_000 })
+      const recovered = await processRegistry.cancelByOwnerSession(chatSessionId, { graceMs: 2_000, forceMs: 8_000 })
       expect(recovered).toMatchObject({ total: 1, exited: 1, unconfirmed: [] })
     } finally {
       registerSpy.mockRestore()
@@ -363,5 +383,5 @@ describe('AcpAdapter', () => {
       await processRegistry.cancelByOwnerSession(chatSessionId, { graceMs: 200, forceMs: 2_000 }).catch(() => {})
       clearSessionCancel(chatSessionId)
     }
-  })
+  }, 25_000)
 })

@@ -106,6 +106,8 @@ export class AcpAdapter implements AgentAdapter {
     this.launch = buildAcpLaunchSpec(config.platform, {
       apiKey: config.apiKey,
       baseUrl: config.baseUrl,
+      permissionMode: config.permissionMode,
+      allowedTools: config.allowedTools,
     })
 
     const child = spawn(this.launch.command, this.launch.args, {
@@ -426,7 +428,10 @@ export class AcpAdapter implements AgentAdapter {
     if (platform === 'claude-code') {
       modeId = requested === 'default' ? 'default' : 'acceptEdits'
     } else if (platform === 'codex') {
-      modeId = requested === 'default' ? 'workspace-write' : 'agent'
+      // read-only still allows edits after the user approves each permission
+      // request. workspace-write auto-approves in-workspace writes, which made
+      // Codex the only assistant without per-write confirmation.
+      modeId = requested === 'default' ? 'read-only' : 'agent'
     }
     if (!modeId) return
     try {

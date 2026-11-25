@@ -6,6 +6,7 @@ import {
   resolveCodexExecutable,
   resolveOpenCodeExecutable,
 } from '@/lib/cli-detect'
+import { buildOpenCodePermissionConfig } from './opencode-permissions'
 
 export class AcpUnavailableError extends Error {
   constructor(
@@ -30,6 +31,26 @@ export interface AcpLaunchSpec {
 export interface AcpLaunchOptions {
   apiKey?: string
   baseUrl?: string
+  permissionMode?: string
+  allowedTools?: string[]
+}
+
+/**
+ * OpenCode reads OPENCODE_CONFIG_CONTENT at ACP startup. Inline config wins
+ * over project config, so the per-task permission boundary cannot be
+ * auto-approved by a project opencode.json.
+ */
+export function buildOpenCodeAcpEnv(opts: AcpLaunchOptions = {}): Record<string, string> {
+  // Callers that do not choose a permission mode (discussion/structured
+  // analysis) keep OpenCode's own default: injecting "ask" there would make a
+  // tool attempt wait for a permission card that has no UI to answer it.
+  if (!opts.permissionMode) return {}
+  return {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      $schema: 'https://opencode.ai/config.json',
+      permission: buildOpenCodePermissionConfig(opts.allowedTools, opts.permissionMode),
+    }),
+  }
 }
 
 /**
@@ -69,7 +90,7 @@ export function buildAcpLaunchSpec(
       platform,
       command: executable,
       args: ['acp'],
-      env: {},
+      env: buildOpenCodeAcpEnv(opts),
       preferredSystemPromptDelivery: 'user',
     }
   }

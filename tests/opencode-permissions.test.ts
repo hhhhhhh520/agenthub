@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildOpenCodeGrants,
+  buildOpenCodePermissionConfig,
   buildOpenCodePermissionYaml,
   buildOpenCodeToolsYaml,
   OPENCODE_ALL_TOOLS,
@@ -74,5 +75,21 @@ describe('OpenCode 双维度权限（可用工具 vs 审批）', () => {
     expect(def).toContain('  edit: ask')
     expect(auto).toContain('  edit: allow')
     expect(auto).toContain('  bash: deny')
+  })
+
+  it('ACP 注入的 permission 对象与 legacy YAML 同口径', () => {
+    const def = buildOpenCodePermissionConfig(['Read', 'Edit'], 'default')
+    expect(def.read).toEqual({
+      '*': 'allow',
+      '*.env': 'ask',
+      '*.env.*': 'ask',
+      '*.env.example': 'allow',
+    })
+    expect(def.edit).toBe('ask')
+    expect(def.bash).toBe('deny')
+
+    const auto = buildOpenCodePermissionConfig(['Read', 'Edit'], 'auto')
+    expect(auto.edit).toBe('allow')
+    expect(auto.bash).toBe('deny')
   })
 })

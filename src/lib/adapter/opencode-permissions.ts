@@ -126,3 +126,30 @@ export function buildOpenCodePermissionYaml(
   }
   return lines.join('\n') + '\n'
 }
+
+/**
+ * OpenCode config `permission` object for the ACP runtime (injected through
+ * OPENCODE_CONFIG_CONTENT). Shares buildOpenCodeGrants with the legacy agent
+ * frontmatter so both transports enforce the same allow/ask/deny boundaries.
+ */
+export function buildOpenCodePermissionConfig(
+  allowedTools: string[] | undefined,
+  permissionMode: string | undefined,
+): Record<string, unknown> {
+  const { permission } = buildOpenCodeGrants(allowedTools, permissionMode)
+  const config: Record<string, unknown> = {}
+  for (const tool of OPENCODE_ALL_TOOLS) {
+    const effect = permission[tool]
+    if (tool === 'read' && effect === 'allow') {
+      config.read = {
+        '*': 'allow',
+        '*.env': 'ask',
+        '*.env.*': 'ask',
+        '*.env.example': 'allow',
+      }
+      continue
+    }
+    config[tool] = effect
+  }
+  return config
+}
