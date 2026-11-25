@@ -10,6 +10,7 @@ import type { AgentAdapter, AdapterConfig, AgentTask, StreamChunk } from './type
 import { processRegistry, NO_DATA_TIMEOUT_MS, type SpawnConfig } from './process-registry'
 import { buildAcpLaunchSpec, buildClaudeSessionMeta, type AcpLaunchSpec } from './acp-agents'
 import { acpSessionIdForResume, encodeAcpResumeId } from './resume-id'
+import { terminateProcessTree } from './process-tree'
 
 type QueueItem =
   | { kind: 'update'; update: acp.SessionUpdate }
@@ -347,6 +348,12 @@ export class AcpAdapter implements AgentAdapter {
     try { this.child?.stdin?.end() } catch { /* already closed */ }
 
     await new Promise(resolve => setTimeout(resolve, 400))
+    if (this.child && this.child.exitCode !== null && this.child.pid) {
+      // The root can exit normally while plugin/MCP/agent-spawned children
+      // survive. taskkill /T on a dead root no longer reaches them, so scan the
+      // retained ParentProcessId links before releasing the worktree.
+      await terminateProcessTree(this.child.pid)
+    }
     const unconfirmed = this.effectiveRegistryKey
       ? processRegistry.isTerminationUnconfirmed(this.effectiveRegistryKey)
       : false

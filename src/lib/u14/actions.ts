@@ -9,6 +9,7 @@ import { samePath } from '@/lib/u14/paths'
 import { parseReviewState, canAcceptTaskWithGraph, withReviewStatus, isDependencySatisfied, type ReviewEvent } from '@/lib/u14/review'
 import { appendTrace } from '@/lib/execution/trace'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
+import { terminateProcessesForTask } from '@/lib/adapter/process-tree'
 
 export class ReviewActionError extends Error {
   constructor(public readonly code: string, message: string) {
@@ -146,9 +147,14 @@ async function acceptedTaskIds(sessionId: string): Promise<Set<string>> {
 }
 
 async function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePaths>, taskId: string, workspaceRoot: string): Promise<boolean> {
+  const taskPath = join(paths.tasksDir, taskId)
+  // Agents can leave MCP/plugin/verification processes behind after their ACP
+  // root exits. On Windows those processes can hold the worktree directory and
+  // make every removal attempt fail; terminate task-scoped residuals first.
+  await terminateProcessesForTask(taskPath, taskId)
   let removed = true
   try {
-    git(['-C', paths.integration, 'worktree', 'remove', '--force', join(paths.tasksDir, taskId)])
+    git(['-C', paths.integration, 'worktree', 'remove', '--force', taskPath])
   } catch {
     if (existsSync(join(paths.tasksDir, taskId))) removed = false
   }
@@ -157,6 +163,10 @@ async function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePath
   } catch { /* best effort */ }
   try {
     await removeTaskWorktreeStrict({ sessionId: paths.sessionId, taskId, workspaceRoot })
+    // Strict cleanup is authoritative: it verifies directory + registration +
+    // branch are all gone, so an earlier best-effort remove failure must not
+    // leave a sticky false result.
+    removed = true
   } catch {
     if (existsSync(join(paths.tasksDir, taskId))) removed = false
   }
