@@ -80,7 +80,7 @@ prisma/
                                #    schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢 dev.db 数据）
 ```
 
-> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7（U14）与 Phase 2.8（ACP）；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)。ACP 三助手接法见 [`docs/design/acp-agent-transport.md`](docs/design/acp-agent-transport.md)：`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，默认关闭；SDK 随项目，转接包在 `D:\agenthub-acp`，启动不下载。U14 实现见 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)，固定输入真实 CLI Run11/24/25 3/3 PASS；默认 `AGENTHUB_U14_ISOLATION=off`，是否 on 等用户决定。
+> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7（U14）与 Phase 2.8（ACP）；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)。ACP 三助手是唯一接法，见 [`docs/design/acp-agent-transport.md`](docs/design/acp-agent-transport.md)：SDK 随项目，转接包在 `D:\agenthub-acp`，启动不下载。U14 实现见 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)，固定输入真实 CLI Run11/24/25 3/3 PASS；默认 `AGENTHUB_U14_ISOLATION=off`，是否 on 等用户决定。
 
 ## 关键规则
 
@@ -94,8 +94,7 @@ prisma/
 ### UX 身份与权限不变量（2026-11）
 
 - Agent 的 systemPrompt 必须经 `buildAgentSystemPrompt()`（identity → behavior → 角色 prompt）；不要直接拼 `AGENT_BEHAVIOR_RULES`。
-- 直接调用 adapter 的路径（尤其 `runDiscussion`）必须传 `systemPrompt`；漏传会让 OpenCode agent 文件为空、Agent 自称 opencode。
-- 旧 CLI 接法下，含 OpenCode Agent 的会话必须 auto：创建走 `resolveSessionPermissionMode()`，已有会话用顶部风险条切换；不要恢复 default 静默失败。ACP 接法支持 default 逐次确认，不受此条限制。
+- 直接调用 adapter 的路径（尤其 `runDiscussion`）必须传 `systemPrompt`；ACP 下 Claude 走 session 元数据、OpenCode 走 inline primary agent；漏传会让角色提示缺失。
 - Agent 名字/systemPrompt/platform 变更走 `invalidateAgentCliSessions()`；`cliSessionId: null` 只允许出现在 `src/lib/services/cli-session.ts`。
 - 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`；U1–U13 已完成，避免回归。
 
@@ -132,27 +131,12 @@ prisma/
 - **暗色模式**：`next-themes` ThemeProvider 在根 layout，`attribute="class"`，sonner Toaster 用 `useTheme()` 动态跟随主题
 - **Toast 通知**：sonner，`import { toast } from 'sonner'`，根 layout 已挂载 `<Toaster position="bottom-right" />`
 
-### Claude Code CLI 集成
+### ACP 接法（唯一接法）
 
-- `--system-prompt` 被 CLI 默认系统提示覆盖，需合并到 prompt 中
-- Windows 上必须用 `shell: true` + stdin 传递 prompt
-- **禁止 `--bare`**：v2.1.270 实测只暴露 Bash/Edit/Read 且忽略 `--tools`；改用
-  `CLAUDE_CONFIG_DIR` + `--settings` 隔离/投递 provider，`--setting-sources user` +
-  `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` 隔离 workDir 设置与 CLAUDE.md
-- **禁止使用 `--dangerously-skip-permissions`** — 会导致 CLI 卡住
-- **权限参数**：CLI 始终 `--permission-mode default` + `--permission-prompt-tool stdio`；
-  可用性用 `--tools <agent.tools>`（空 = `default`）；auto 额外传 `--allowedTools` 并由
-  ProcessRegistry 自动 allow。**不要传 `--permission-mode auto`**（`-p` 下不发 control_request）
-- **中文编码**：stdin.write 必须使用 `Buffer.from(text, 'utf-8')`，否则 Windows 下中文变乱码
-- **heredoc 含大量双引号内容会解析失败**：shell:true 包装层下 `cat > file <<EOF` 写含大量 `"` 的内容（如技术文档/代码）触发解析错误，Agent 会误判为环境问题反复调试。产物类内容优先引导 Agent 用 Edit 工具写入，不要用 heredoc
-- **进程清理**：使用 `taskkill /pid <PID> /T /F` 杀掉整个进程树，避免残留
-
-### ACP 接法（实验，默认关闭）
-
-- `AGENTHUB_AGENT_TRANSPORT=acp` 才启用；未设置时旧 Claude/OpenCode 接法完全不变。Codex 只有 ACP。
+- Claude Code / OpenCode / Codex 全部通过 ACP v1；旧 CLI adapter 已删除，`AGENTHUB_AGENT_TRANSPORT` 开关已移除。`createAdapter()` 固定返回 `AcpAdapter`。
 - Claude：provider/工具白名单/MDS 隔离走 `_meta.claudeCode.options`；OpenCode：inline provider + primary agent `system/default_agent`；Codex：常见 shell/web 策略，任意内置工具子集不等价。用户 2026-11-25 已按方案 C 接受该差异：Codex 的 `Agent.tools` 只是策略提示，不是安全边界；不要加 fail-closed，也不要宣称三家工具限制完全等价。
 - 未显式传 `permissionMode` 的后台调用 ask 自动拒绝；initialize/session/prompt 在 tool call 前最多重试 2 次，出现副作用后不重放。
-- 是否默认开启 ACP、是否删除旧接法由用户决定；未决定前不要翻开关或删旧路径。
+- 共享配置辅助在 `src/lib/adapter/opencode-config.ts`；不要重新引入旧 adapter 或 CLI 分支。U14 仍默认 off。
 
 ### 安全红线
 
@@ -162,7 +146,7 @@ prisma/
 - **iframe sandbox**：`allow-scripts`（设计决策#17），不含 `allow-same-origin`
 - **WebPreview XSS 防护**：DOMPurify 清理 HTML + CSS `url()` 过滤 + CSP meta tag（`default-src 'none'; img-src data:`）+ `</script` 转义，JS 靠 CSP+sandbox 防御（JS 本身无法 sanitize）
 - **成员列表**：agent select 排除 systemPrompt
-- **shell:true 命令注入**：适配器使用 `shell: true`（Windows CLI 是 npm .cmd shim，`shell:false` 无法启动）；spawn 前经 `arg-safety.ts` 的 `assertSpawnSafe` fail-closed 校验（拒绝 cmd 元字符与空白），**新增适配器参数不得引入这些字符**——agent 名含空格/中文时必须先过 `sanitizeOpencodeAgentId`（opencode-adapter.ts，实测「UI 设计师」曾触发拒启）；shadow-git 走 `execFileSync` 参数数组，**禁止 execSync 模板串拼 shell**（含 `"` 的 projectDir 曾构成注入）
+- **shell:true 命令注入**：ACP stdio 启动仍可能经 shell（Windows `.cmd` shim）；spawn 前经 `arg-safety.ts` 的 `assertSpawnSafe` fail-closed 校验（拒绝 cmd 元字符与空白）。ACP 的 command/args 必须用绝对路径，不得把 agent 名直接拼进命令行；shadow-git 走 `execFileSync` 参数数组，**禁止 execSync 模板串拼 shell**（含 `"` 的 projectDir 曾构成注入）
 - **本地运行边界**：`npm run dev` 绑定 `127.0.0.1`（拍板不加锁，只在本机运行），访问用 `http://localhost:3000`——直连 `127.0.0.1:3000` 会触发 Next16 跨源拦截
 - **accept 路由 baseDir**：`target === 'project'` 时 baseDir 为 `process.cwd()`，客户端可覆盖源码，应改用 `session.projectDir`
 - **所有 API 无认证**：33 个端点无任何认证/授权检查，公开部署前必须添加（2026-09-20 拍板：维持缓期，前提只在本机运行——技术保障见 docs/design/roadmap-to-excellence.md §2.2 第 3 项）
@@ -171,57 +155,39 @@ prisma/
 
 ### 适配器层
 
-- `platform: 'claude-code'` → ClaudeCodeAdapter（stdin + 受管配置目录，支持 `--resume` 恢复会话）
-  - 120 秒无输出超时（`noOutputTimer`），超时自动 killProcessTree
-  - **权限交互**：CLI 始终 `default` 模式 + `--permission-prompt-tool stdio`；`default` 模式
-    `control_request` 转前端确认；`auto` 模式由 ProcessRegistry 直接写 allow（不发前端）。
-    可用性由 `--tools` 控制，`--allowedTools` 只是 auto 的免审批列表
-  - **权限路由**：`respondPermissionByRequestId(requestId, result)` 通过 `requestIdToKey` 反向索引 O(1) 查找进程，解决 permission route 无法构造 `effectiveKey`（含 toolsHash）的问题。失败返回 404
-  - **并发权限**：`pendingPermissions: Map<string, PendingPermission>` 按 requestId 存储，支持多个 Agent 同时请求权限；`requestIdToKey: Map<string, string>` 反向索引；前端 `pendingPermissions[]` 数组，横幅支持多个同时显示
-  - **进程状态**：ProcessEntry 有 `state: 'idle' | 'working'`，send() 时设 working，完成后设 idle，cleanupIdle 只杀 idle 且超时的进程，不会误杀长任务
-  - **entry 互斥锁**：同 effectiveKey 并发 send 用 FIFO baton-passing 锁(`entry.busy` + `entry.busyWaiters`)串行化 stdin.write + readRound。`acquireLock` 超时 5min 抛 `EntryBusyTimeoutError`;entry 死亡抛 `EntryDiedWhileWaitingError` 触发 retry 重建。锁在 `finally` 释放,每次 retry iteration 独立 acquire/release
+- 所有平台 → AcpAdapter（`src/lib/adapter/acp-adapter.ts`）；`createAdapter()` 不再按 transport 分支
+  - **权限交互**：ACP `session/request_permission` 转前端确认；`auto` 只自动 `allow_once`；后台未显式传 `permissionMode` 时自动拒绝
+  - **权限路由**：`respondPermissionByRequestId(requestId, result)` 通过 requestId 反向索引定位会话；失败返回 404
+  - **并发权限**：`pendingPermissions` 按 requestId 存储，支持多个 Agent 同时请求；前端 `pendingPermissions[]` 数组
+  - **进程状态/互斥锁**：沿用 ProcessRegistry 的 `idle|working`、FIFO baton-passing 与 `acquireLock` 语义，避免并发 send 交错
 - **错误分类**：`isPermanentError()` 区分永久错误（API_KEY_INVALID 等）和瞬时错误；永久错误不重试，瞬时错误指数退避 1s→2s→4s，最多重试 3 次。stderr 输出累积到 `entry.stderrBuffer`，进程退出时拼入错误消息供 `isPermanentError` 匹配；ndjson 格式的 error 事件若匹配永久错误模式则立即 throw 不等进程退出
 - **优雅关闭**：`gracefulShutdown()` 两阶段：SIGTERM → 5s → SIGKILL；注册 SIGTERM/SIGINT/beforeExit
 - **Wall-clock 超时**：`orchestrator/timeout.ts` 的 `withTimeout` 包装 async generator，超时抛 `TimeoutError` 并调用 `onTimeout` 清理（`gracefulKillEntry` 两阶段杀进程）。5 个核心函数有超时保护：callLLM/callLLMForAnalysis(2min)、executeSingleAgent/executeTaskBatch(15min)、runDiscussion(3min/轮)。全局 50 分钟 deadline 从 SSE 流开始算。catch 块区分 `TimeoutError` 不走 fallback 防连锁挂起
-- `platform: 'opencode'` → OpenCodeAdapter（NDJSON 事件流，通过 ProcessRegistry 管理，format='ndjson'，一次性进程自动清理）
-  - **prompt 通过 CLI 参数传递**：只传用户消息，systemPrompt 通过配置文件注入
-  - **System Prompt 注入**：写入 `.opencode/agents/agenthub-{agentId}-{scope}.md`，`--agent` 使用同一隔离名；scope = chatSessionId + permissionMode + tools/model/baseUrl/workDir/mcpConfig 指纹 + adapter 实例 nonce
-  - **MCP 配置注入**：通过 `XDG_CONFIG_HOME` 注入每会话/每配置隔离目录；进程退出或取消时清理，sweep 保留 ProcessRegistry 活跃目录
-  - **附件支持**：通过 `--file` 参数传递附件路径（图片和非图片都走 `--file`）
-  - **工具/权限双维度**：写入 agent frontmatter `tools`（可用性）与 `permission`（ask/allow/deny）；
-    `OPENCODE_CONFIG` / `OPENCODE_PERMISSION` 在 v2.0.27 实测不生效，已删除
-  - **权限模式**：`--auto`（auto；自动批准 ask、仍尊重 deny）；default 不传。headless 下
-    `ask` 会被 CLI 自动拒绝，因此 OpenCode default = 只读（写/执行需切 auto）
-  - **工作目录**：`spawn.cwd` + `PWD` 环境变量锚定（opencode v2.2.5 已移除 `run --dir`，不要再加），确保正确发现 `.opencode/` 目录
-  - **动态 agent**：每次调用写入 `.opencode/agents/agenthub-*.md`；必须带 `--standalone`，否则后台服务缓存 agent 列表会报 `Agent not found`（v2.2.5 实测）
-  - **环境变量**：`ANTHROPIC_API_KEY`/`ANTHROPIC_BASE_URL`（非 OPENAI_*）
-  - **模型名格式**：`provider/model`（如 `mimo/mimo-v2.5-pro`），通过 `opencode models` 命令动态发现
-  - **错误路径**：opencode error 事件结构为 `event.error?.data?.message`，不是 `event.data?.message`
-  - **tool_use 事件结构**：`event.type === 'tool_use'`，`event.part.type === 'tool'`，工具名在 `event.part.tool`，输入在 `event.part.state.input`，输出在 `event.part.state.output`（内嵌在同一事件中，无单独 tool_result）
-- Orchestrator 是特殊 Agent 记录（`isOrchestrator: true`），使用 CLI 适配器
+- ACP 平台差异：
+  - Claude：`_meta.claudeCode.options` 注入 settings/provider、tools/disallowedTools、MDS 隔离；session/resume 由 ACP 管理
+  - OpenCode：`OPENCODE_CONFIG_CONTENT` 注入 inline provider、primary agent `system/default_agent`、permission；session 创建/恢复后 `set_mode` 选 `agenthub`
+  - Codex：`CODEX_CONFIG` 控制 shell/web/view_image；default=read-only、auto=agent；任意内置工具子集不等价（方案 C 接受差异）
+  - 恢复标识 `acp:v1:<platform>:<cwdScope>:<sessionId>`；旧 `cli:` 标识不再产生
+- Orchestrator 是特殊 Agent 记录（`isOrchestrator: true`），使用 AcpAdapter（或 decision-llm 直连）
 - 每个 Agent 可独立选择执行平台，各自配置 model/baseUrl/apiKey
 - **Orchestrator 配置统一**：`getOrchestratorAgent()` 从 Agent 表读取；若 Agent 凭证为空，自动从 AppConfig/CC-Switch 读取当前 Provider 作为 fallback；`callLLM`/`callLLMForAnalysis` 使用 Orchestrator Agent 的 platform/model/baseUrl/apiKey
-- **禁止硬编码模型 fallback**：`config/orchestrator/route.ts`、`app-config.ts` 中 model 为空时返回空字符串，不 fallback 到 `'claude-sonnet-4-20250514'`；CLI 会使用环境变量 `ANTHROPIC_MODEL` 作为默认值
+- **禁止硬编码模型 fallback**：`config/orchestrator/route.ts`、`app-config.ts` 中 model 为空时返回空字符串，不 fallback 到 `'claude-sonnet-4-20250514'`
 - **CLI 自动检测**：`detectCLIPlatform()` 按优先级检测 claude-code → opencode，结果持久化到 Orchestrator Agent 记录
-- **chunk 累加过滤**：所有 adapter chunk 累加（callLLM/callLLMForAnalysis/executeSingleAgent/executeTaskBatch/runDiscussion）必须过滤 `type === 'text'`，不累加 status chunk；**error chunk 不拼入 result**（callLLM 中 throw、executeSingleAgent 中仅通过 onChunk 发送给前端）；claude-code-adapter 的 result 事件只发 status，增量文本已通过 assistant 事件输出
+- **chunk 累加过滤**：所有 adapter chunk 累加（callLLM/callLLMForAnalysis/executeSingleAgent/executeTaskBatch/runDiscussion）必须过滤 `type === 'text'`，不累加 status chunk；**error chunk 不拼入 result**（callLLM 中 throw、executeSingleAgent 中仅通过 onChunk 发送给前端）；ACP 的 result/status 事件只发状态，增量文本走 ACP 流式 chunk
 - **SSE 错误处理**：`use-chat.ts` fetch 后必须检查 `res.ok`，4xx/5xx 时解析错误信息显示给用户，不静默失败
-- **MCP 协作**：两个适配器都支持 MCP Server，给 Agent 提供共享工具（`read_artifact`、`list_files`、`list_tasks`、`post_message`、`read_messages`）
-  - **ClaudeCodeAdapter**：通过 `--mcp-config` 参数传递，MCP 配置写入临时文件避免 shell 转义问题
-  - **OpenCodeAdapter**：通过 `XDG_CONFIG_HOME` 注入按会话/权限/配置指纹隔离的目录，避免 default/auto 与并发任务互相覆盖；配置格式从 Claude Code MCP 格式自动转换为 OpenCode MCP 格式（`type: 'local'`, `command: [cmd, ...args]`, `environment: {}`）
+- **MCP 协作**：AcpAdapter 通过 `toAcpMcpServers()` 把 `buildMCPConfig()` 转成 ACP stdio 数组，给 Agent 提供共享工具（`read_artifact`、`list_files`、`list_tasks`、`post_message`、`read_messages`）
+  - stdio command 必须是绝对路径；Windows `.cmd` shim 用绝对 `cmd.exe` 包装，避免 shell 转义
   - **路径安全**：`isPathSafe()` 用 `realpathSync` 解析后比较 `REAL_WORK_DIR + sep`，防 symlink 和前缀目录绕过；文件不存在时 fallback 到 `resolve + startsWith(WORK_DIR + sep)`
-- **LLM fallback 已移除**：CLI 不可用时直接报错，不静默降级到 LLM API
-- **附件支持**：两个适配器都支持文件附件
-  - **ClaudeCodeAdapter**：图片读取转 base64，通过 stream-json 的 `type: 'image'` content block 传给 CLI（需视觉模型）。非图片附件在 prompt 中加路径引用，CLI 的 Read 工具自行读取
-  - **OpenCodeAdapter**：通过 `--file` 参数传递附件路径（图片和非图片都走 `--file`），需视觉模型（如 `opencode/mimo-v2.5-free`）才能识别图片内容
+- **LLM fallback 已移除**：ACP 转接程序不可用时直接报错，不静默降级到 LLM API
+- **附件支持**：AcpAdapter 把附件路径/内容注入 prompt；图片需视觉模型才能识别
 
 ### 多供应商配置
 
 - Agent 表有 `model`/`baseUrl`/`apiKey` 字段，支持不同 Agent 使用不同供应商
 - **Provider 表**：已保存的服务商配置模板，创建 Agent 时选中后复制到 Agent 自身字段（不是 FK，运行时不引用）
-- **ClaudeCodeAdapter provider 配置走受管 settings.json 通道（ISSUE-027，2026-09-28）**：claude.exe v2.1.270 `-p` 模式**无视进程 env 的 `ANTHROPIC_BASE_URL`**（env 通道对路由死亡），spawn 时经 `ensureClaudeConfigDir`（`src/lib/adapter/claude-code-env.ts`）写 `~/.agenthub/claude-cfg/<sha256(baseUrl+apiKey+model)[:12]>/settings.json` 并以 `CLAUDE_CONFIG_DIR` 注入；envScrub 剥除继承的 `ANTHROPIC_*`/`CLAUDE_*` 后按受管配置重建。**配置变更（key/model 轮换）= 新目录**，旧目录由 sweep 出清（12-hex + `.agenthub-managed` 哨兵双护栏；触发点 GET /api/agents 全量视图 + 启动 instrumentation 兜底，helper `src/lib/services/claude-cfg-maintenance.ts`）——**手工清理位置即 `~/.agenthub/claude-cfg/`**。同配置同目录保 `--resume`；resume 落空（目录迁移）自动丢 sessionId fresh 重试。baseUrl 必须 https（http 仅回环）。**providerEnv env 注入保留但仅作 x-api-key 冗余头（仅无凭据 agent 的旧路径仍用 env 通道），不得当 claude 路径的有效通道**。CLI 合成错误/认证死相文本由 `looksLikeCliSyntheticError` 在 orchestrator 三堆积点拦截（错误不当回复消费），isPermanentError 含认证签名快速失败
-- **OpenCodeAdapter**：有 apiKey+baseUrl 的 agent 走生成的 XDG 配置文件（commit 3，见上）；**仅无凭据 agent 兜底**才用 env 传递 `ANTHROPIC_API_KEY`/`ANTHROPIC_BASE_URL`
-- **当前线路（2026-09-30 混合形态）**：**前端工程师 = platform: claude-code** + 火山方舟 ark plan（baseUrl 裸域名，模型 `glm-5.3-flash`，key 只在 DB）；**其余 7 agent = platform: opencode** + tokenrhythm（baseUrl **必须带 /v1**）+ `mimo-v2.6-flash`。**红线：tokenrhythm 网关拒收 `anthropic-beta: interleaved-thinking` 头（claude adapter 与 opencode env 注入路径都死，只有配置文件 provider options 可通）；ark plan 网关不拒该头（2026-09-30 实测，claude adapter 可用）**——切平台必须同步改 baseUrl 语义（opencode 带 /v1 / claude-code 裸域名），混编协作已实测通过。细节见 `issues/ISSUE-027`
-- **决策/拆解走快模型直连（ISSUE-028，2026-09-30）**：`getOrchestratorDecision` 与 `callLLM`（拆解/角色/场景）优先走 `decision-llm.ts` 的 OpenAI 兼容直连（**不走 CLI adapter**）；设 env `AGENTHUB_DECISION_MODEL` 启用（当前 `qwen3.8-flash`，凭据复用 Orchestrator Agent 的 DB 配置，`AGENTHUB_DECISION_BASE_URL/API_KEY` 可覆盖），未设则回落原 CLI 路径。**请求体固定 `enable_thinking:false`**——tokenrhythm 的 qwen3.8-flash 是混合思考模型，思考耗尽 max_tokens 会 content 空（finish_reason=length）。快通道失败原样上抛不静默回落；决策失败回退在 chat-router 显性化（console.error + 用户告知 + decision-fallback trace），**回退 trace 条目与 self 决策同构，勿改回静默**
+- **Provider 路由（ACP）**：Claude 通过 `_meta.claudeCode.options.settings.env` 注入（避免用户 `~/.claude/settings.json` 的 env 覆盖）；OpenCode 通过 inline provider config 注入 baseURL/apiKey/model；Codex 通过 `CODEX_CONFIG` 控制 shell/web。baseUrl 必须 https（http 仅回环），密钥不写盘。
+- **历史 ISSUE-027 线路说明已归档**：旧 CLI/XDG 配置目录、`--settings`、`ANTHROPIC_*` env 注入均属已删除的旧接法，不再适用于当前 ACP；历史细节见 `issues/ISSUE-027`。
+- **决策/拆解走快模型直连（ISSUE-028，2026-09-30）**：`getOrchestratorDecision` 与 `callLLM`（拆解/角色/场景）优先走 `decision-llm.ts` 的 OpenAI 兼容直连（**不走 ACP adapter**）；设 env `AGENTHUB_DECISION_MODEL` 启用（当前 `qwen3.8-flash`，凭据复用 Orchestrator Agent 的 DB 配置，`AGENTHUB_DECISION_BASE_URL/API_KEY` 可覆盖），未设则回落 ACP 路径。**请求体固定 `enable_thinking:false`**——tokenrhythm 的 qwen3.8-flash 是混合思考模型，思考耗尽 max_tokens 会 content 空（finish_reason=length）。快通道失败原样上抛不静默回落；决策失败回退在 chat-router 显性化（console.error + 用户告知 + decision-fallback trace），**回退 trace 条目与 self 决策同构，勿改回静默**
 - **4 个 Provider 数据源**（GET `/api/providers` 合并返回，按 baseUrl 去重，高优先级覆盖低优先级）：
   1. `database` — Provider 表（apiKey 完整返回）
   2. `cc-switch-db` — CC-Switch SQLite DB `~/.cc-switch/cc-switch.db`（apiKey 完整返回，支持 Claude 和 OpenCode 类型）
@@ -288,16 +254,13 @@ Orchestrator 自主决定流程，支持 9 种 action：
 - **创建会话必须透传 projectDir**（前端 `create` 第 4 参；实测「私聊」曾漏传 → 私聊 agent workDir 回落 process.cwd() 仓库根，误报仓库根文件，commit 0adb713）
 - 最近打开的目录存储在 `RecentDir` 表，API：`/api/recent-dirs`
 - 聊天命令 `/permission auto` 或 `/permission default` 切换权限模式
-- **双维度**：`agent.tools` = 可用性（Claude `--tools` / OpenCode frontmatter `tools`）；
-  `permissionMode` = 审批（Claude `default` + ProcessRegistry auto / OpenCode frontmatter
-  `permission` + `--auto`）。不要把 `--allowedTools` 当可用性白名单
-- ClaudeCodeAdapter 传 `--settings`（provider）+ `--setting-sources user` +
-  `--permission-mode default` + `--permission-prompt-tool stdio`；`--tools` 控制可用性
-- **default 模式权限流程**：CLI `control_request` → SSE `permission_request` → 前端横幅 → POST `/api/sessions/{id}/permission` → CLI `control_response`
-- **旧 CLI 接法 OpenCode default 只读**：headless `ask` 被 CLI 自动拒绝；写/执行需切 auto（UI 已提示）。ACP 接法 default 会弹权限请求，不再自动拒绝。
+- **双维度**：`agent.tools` = 平台可用性策略（Claude `_meta...tools`、OpenCode permission config；Codex 仅策略提示）；`permissionMode` = ACP 审批（default ask / auto allow_once）
+- Claude 通过 `_meta.claudeCode.options` 注入 settings/provider、tools/disallowedTools 与 MDS 隔离；OpenCode 通过 `OPENCODE_CONFIG_CONTENT` 注入 inline provider/primary agent/permission；Codex 通过 `CODEX_CONFIG` 控制 shell/web
+- **权限流程**：ACP `session/request_permission` → SSE `permission_request` → 前端横幅 → POST `/api/sessions/{id}/permission` → ACP `allow_once` / `reject_once`
+- **default 模式**：写入/执行前弹确认；后台未显式传 `permissionMode` 的调用自动拒绝，避免挂起
 - **禁止修改 ProcessRegistry key 格式** — chat route 和 permission route 必须用相同的 `${sessionId}:${agentId}:${workDir}`
 - **ProcessRegistry 内部禁止直接调 `killEntry(key)`** — 内部已持有 entry 的路径必须用私有 `killEntryIfCurrent(key, expectedEntry)`,它会校验 `registry.get(key) === expectedEntry`。公开 `killEntry(key)` 仅作外部兼容入口。违反会让旧进程的 exit handler 误删同 key 新 entry(僵尸进程泄漏)
-- **杀进程必须走 adapter 套路,不准自拼 key/config** — orchestrator 调 `gracefulKillEntry` 时必须用 `adapter.getRegistryKey()` + `adapter.getSpawnConfig()` 拿权威值,**不准**自己 `buildRegistryKey` 或自拼 partial config。原因:`toEffectiveKey` 含 `configHash`(apiKey/baseUrl/model/permissionMode/mcpConfig 等指纹),partial config 算出来的 effectiveKey 跟 spawn 时不一致,`registry.get` 返回 undefined,函数静默 no-op,超时杀进程失效。adapter 接口契约见 `src/lib/adapter/types.ts`,两个 adapter 在 `send()` 真正 spawn 后才缓存 `lastSpawnConfig`(send 前调 `getSpawnConfig()` 返回 null)
+- **杀进程必须走 adapter 套路,不准自拼 key/config** — orchestrator 调 `gracefulKillEntry` 时必须用 `adapter.getRegistryKey()` + `adapter.getSpawnConfig()` 拿权威值,**不准**自己 `buildRegistryKey` 或自拼 partial config。原因:`toEffectiveKey` 含 `configHash`(apiKey/baseUrl/model/permissionMode/mcpConfig 等指纹),partial config 算出来的 effectiveKey 跟 spawn 时不一致,`registry.get` 返回 undefined,函数静默 no-op,超时杀进程失效。adapter 接口契约见 `src/lib/adapter/types.ts`,AcpAdapter 在 `send()` 真正 spawn 后才缓存 `lastSpawnConfig`(send 前调 `getSpawnConfig()` 返回 null)
 - **同 effectiveKey 并发 send 必须经 `acquireLock`/`releaseLock`** — ProcessRegistry 的 entry 互斥锁用 FIFO baton-passing(`entry.busy` + `entry.busyWaiters`),保护 stdin.write + readRound 临界区。绕过会让两路 send 的 stdin/stdout 交错 → Claude CLI 收到乱码 JSON。release 必须在 `finally`,同步 throw 路径也要释放。retry iteration 独立 acquire/release,不跨 retry
 - **`toEffectiveKey` 的指纹字段不能漏** — 改 apiKey/model/baseUrl/mcpConfig/permissionMode/command/args/format/disallowedTools/settingsPath 必须触发新进程(进 `buildConfigHash`),否则旧 entry 用老配置继续跑(review #13:配置改了 10 分钟不生效)。`env`/`sessionId`/`workDir`/`allowedTools` 不进 config hash(env 开放容器可能含动态值,进指纹会破坏进程复用)
 - **executeTaskBatch 的 agents 数组必须包含 `id` 字段** — 缺少 `id` 会导致所有 Agent 的 registry key 变成 `sessionId:default:workDir`,共享同一个 CLI 进程,并行执行时输出完全相同

@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest'
 // 故 adapter 改为生成 opencode 配置文件（XDG_CONFIG_HOME/opencode/opencode.json），
 // baseUrl 必须带 /v1（SDK 追加 /messages）。
 
-import { buildOpencodeProviderConfig } from '@/lib/adapter/opencode-adapter'
+import { buildOpencodeProviderConfig } from '@/lib/adapter/opencode-config'
 
 describe('buildOpencodeProviderConfig（opencode 配置文件生成）', () => {
   it('生成 provider/model/small_model 三键，provider 固定 anthropic id，model 括号后缀剥离', () => {

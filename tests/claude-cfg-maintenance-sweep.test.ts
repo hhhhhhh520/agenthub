@@ -31,7 +31,7 @@ vi.mock('@/lib/adapter/claude-code-env', () => ({
   claudeConfigDir: h.claudeConfigDir,
 }))
 
-vi.mock('@/lib/adapter/opencode-adapter', () => ({
+vi.mock('@/lib/adapter/opencode-config', () => ({
   opencodeCfgDirName: (id: string) => 'agenthub-oc-' + id,
   OPENCODE_OWNER_FILE: '.agenthub-owner.json',
 }))
@@ -43,7 +43,7 @@ vi.mock('@/lib/adapter/process-registry', () => ({
 }))
 
 import { sweepWithCurrentConfigs } from '@/lib/services/claude-cfg-maintenance'
-import { opencodeCfgDirName, OPENCODE_OWNER_FILE } from '@/lib/adapter/opencode-adapter'
+import { opencodeCfgDirName, OPENCODE_OWNER_FILE } from '@/lib/adapter/opencode-config'
 
 describe('sweepWithCurrentConfigs — OpenCode XDG 目录出清', () => {
   beforeEach(() => {

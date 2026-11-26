@@ -1,18 +1,18 @@
 # ACP 三助手统一接入（OpenCode / Claude Code / Codex）
 
-> 状态：**实验接法，默认关闭；三个助手已接通。普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论、供应商路由、Claude/OpenCode 工具限制均已验收；Codex 任意工具白名单按用户决定采用 C（接受差异，仅文档记录）**。`AGENTHUB_AGENT_TRANSPORT=acp` 才启用。旧 Claude Code / OpenCode 接法保留；U14 继续默认关闭。
+> 状态：**唯一接法；三个助手已接通，旧 Claude/OpenCode CLI adapter 已删除。普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论、供应商路由、Claude/OpenCode 工具限制均已验收；Codex 任意工具白名单按用户决定采用 C（接受差异，仅文档记录）**。U14 继续默认关闭。
 >
 > 验收证据：[`docs/reports/2026-11-22-acp-three-agent-acceptance`](../reports/2026-11-22-acp-three-agent-acceptance/README.md)
 
-## 1. 目标与开关
+## 1. 目标与启动
 
-- 一个服务端开关：`AGENTHUB_AGENT_TRANSPORT=acp`。不设置/其他值 = 旧 CLI 接法。
-- 平台值继续使用 `claude-code` / `opencode`，新增 `codex`；`Agent.platform` 仍为字符串，无 schema 变更。
+- 所有平台统一走 ACP v1；`createAdapter()` 固定返回 `AcpAdapter`，不再有 transport 开关。
+- 平台值继续使用 `claude-code` / `opencode` / `codex`；`Agent.platform` 仍为字符串，无 schema 变更。
 - AgentHub **启动时不会下载任何东西**：
   - `@agentclientprotocol/sdk@2.9.1` 是项目依赖；
   - 两个转接包安装在 `AGENTHUB_ACP_HOME`（默认 `D:\agenthub-acp`）；
   - 复用本机 `claude.exe`（`CLAUDE_CODE_EXECUTABLE`）与 `codex.exe`（`CODEX_PATH`）。
-- 关闭开关时，`codex` 明确报“目前只有 ACP 接法”，不会回落 Claude。
+- 转接程序缺失时显式报错，不回落旧 CLI 或其他平台。
 
 ## 2. 进程与协议生命周期
 
@@ -33,8 +33,7 @@ acp:v1:<platform>:<sha256(platform + cwd)[0:16]>:<acp sessionId>
 ```
 
 - 平台或工作目录变化 → 新会话；
-- 旧 Claude/OpenCode 标识原样保留，ACP 不消费；
-- 旧接法通过 `normalizeLegacySessionId()` 忽略 `acp:` 前缀，避免把 ACP id 传给 CLI；
+- 历史 `cli:` 标识可能仍留在 DB，但旧 CLI adapter 已删除，不再产生或消费；
 - redo/纠偏/角色或平台变更继续走 `invalidateCliSession` 统一入口。
 
 批量任务由 `ScheduledTask.sessionId` 按任务传入 `connect()`；修复了旧批次只传 agent 级
@@ -94,8 +93,8 @@ sessionId、任务级恢复标识丢失的问题。
 
 ## 7. 回滚
 
-- 不设置 `AGENTHUB_AGENT_TRANSPORT=acp`：现有 Claude/OpenCode 接法完全不变；Codex 明确不可用。
-- 已写入的 `acp:` 恢复标识会被旧接法忽略，不会传给 CLI。
+- 旧 CLI adapter 已删除，没有运行时开关可切回；需要回退时使用存档 tag `archive/pre-acp-only-2026-11-25`（或该 tag 对应的 commit）恢复代码，再重新构建。
+- 历史 `cli:` 恢复标识不会传给 ACP；需要恢复的任务走 redo/新会话。
 - 不需要 Prisma migration；没有新增 `Agent.platform` 枚举约束。
 - 两个转接包在项目外，删除 `D:\agenthub-acp` 即可撤回外部程序，不影响项目构建。
 

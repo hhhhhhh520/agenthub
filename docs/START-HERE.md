@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-11-22）：**194 个测试文件 / 1862 passed / 5 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）实验接法已接通，**`AGENTHUB_AGENT_TRANSPORT=acp` 才启用**；普通与 U14 混合任务已验证，未测项见 ACP 验收报告。
+> 当前基线（2026-11-25）：**187 个测试文件 / 1778 passed / 5 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除；验收证据见 ACP 验收报告。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -202,5 +202,5 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 
 1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.7 U14** 与 **Phase 2.8 ACP 三助手**。
 2. U14 核心与收尾批次代码已实现，但 **flag 默认 off**；固定输入真实 CLI Run11/24/25 3/3 PASS。
-3. ACP 三助手实验接法默认 off；`AGENTHUB_AGENT_TRANSPORT=acp` 启用。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
-4. 是否把 U14 或 ACP 接法改为默认由用户明确决定；在决定前保持 off。仍不做 P2–P6 独立重构。
+3. ACP 三助手是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
+4. U14 是否改为默认 on 由用户明确决定；在决定前保持 off。仍不做 P2–P6 独立重构。

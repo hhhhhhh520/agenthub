@@ -7,7 +7,7 @@ import {
   resolveOpenCodeExecutable,
 } from '@/lib/cli-detect'
 import { buildOpenCodePermissionConfig } from './opencode-permissions'
-import { buildOpencodeProviderConfig } from './opencode-adapter'
+import { buildOpencodeProviderConfig } from './opencode-config'
 import { claudeSettingsEnv } from './claude-code-env'
 
 export class AcpUnavailableError extends Error {

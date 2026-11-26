@@ -3,14 +3,10 @@ import { createAdapter } from '../src/lib/adapter'
 import { LLMAdapter } from '../src/lib/adapter/llm-adapter'
 
 describe('createAdapter', () => {
-  it('should create ClaudeCodeAdapter for claude-code platform', () => {
-    const adapter = createAdapter({ platform: 'claude-code' })
-    expect(adapter.constructor.name).toBe('ClaudeCodeAdapter')
-  })
-
-  it('should create OpenCodeAdapter for opencode platform', () => {
-    const adapter = createAdapter({ platform: 'opencode' })
-    expect(adapter.constructor.name).toBe('OpenCodeAdapter')
+  it('creates AcpAdapter for all three platforms', () => {
+    for (const platform of ['claude-code', 'opencode', 'codex'] as const) {
+      expect(createAdapter({ platform }).constructor.name).toBe('AcpAdapter')
+    }
   })
 
   it('throws for an unknown platform instead of silently falling back to Claude', () => {
@@ -21,14 +17,8 @@ describe('createAdapter', () => {
     expect(() => createAdapter({ platform: undefined as any })).toThrow(/未知的 Agent 平台/)
   })
 
-  it('throws a clear error for Codex when the ACP transport is off', () => {
-    expect(() => createAdapter({ platform: 'codex' })).toThrow(/Codex.*ACP/)
-  })
-
-  it('creates AcpAdapter for all three platforms when ACP is selected', () => {
-    for (const platform of ['claude-code', 'opencode', 'codex'] as const) {
-      expect(createAdapter({ platform, transport: 'acp' }).constructor.name).toBe('AcpAdapter')
-    }
+  it('ignores retired transport overrides', () => {
+    expect(createAdapter({ platform: 'codex', transport: 'cli' } as any).constructor.name).toBe('AcpAdapter')
   })
 })
 
@@ -66,23 +56,5 @@ describe('LLMAdapter (retained, not exposed via createAdapter)', () => {
     }
     // 无 API key 时可能返回空或 error chunk，两种都可接受
     expect(chunks.every(c => c.type === 'text' || c.type === 'error')).toBe(true)
-  })
-})
-
-describe('createAdapter — config passthrough', () => {
-  it('should create ClaudeCodeAdapter with workDir', () => {
-    const adapter = createAdapter({ platform: 'claude-code', workDir: '/project' })
-    expect(adapter.constructor.name).toBe('ClaudeCodeAdapter')
-  })
-
-  it('should create adapter regardless of extra config fields', () => {
-    const adapter = createAdapter({
-      platform: 'claude-code',
-      apiKey: 'sk-test',
-      model: 'claude-sonnet-4-20250514',
-      baseUrl: 'https://api.example.com',
-      workDir: '/tmp',
-    })
-    expect(adapter.constructor.name).toBe('ClaudeCodeAdapter')
   })
 })

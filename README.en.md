@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1862%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1778%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -42,8 +42,8 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Contract v1** — `<authoritative_input>`, `declaredFiles`, and `outputSchema` make agent-to-agent handoffs explicit instead of prompt-only.
 - **File-boundary audits** — a shadow-git diff after each batch. Undeclared sensitive paths fail the whole batch; ordinary out-of-scope changes are warnings, and shared files are never auto-deleted.
 - **Task-level isolation & review (experimental, off by default)** — with `AGENTHUB_U14_ISOLATION=on`, tasks run in private git worktrees; Accept writes back to `projectDir`, with task-level Diff / Reject / Rollback. Fixed-input real-CLI acceptance is 3/3 PASS; the flag remains off pending an explicit decision.
-- **Three assistant adapters (experimental, off by default)** — Claude Code, OpenCode and Codex behind one interface. `AGENTHUB_AGENT_TRANSPORT=acp` enables the shared ACP v1 transport; unset keeps the legacy Claude/OpenCode path. Codex has ACP only. Adapters live outside the project and are never downloaded at startup.
-- **Role identity & permission guardrails** — agents speak as their role instead of the CLI; ACP supports per-write confirmation, while legacy headless OpenCode still runs in `auto`. Identity/platform changes reset stale CLI sessions.
+- **Three assistants over ACP (the only transport)** — Claude Code, OpenCode and Codex share one ACP v1 interface. The legacy Claude/OpenCode CLI adapters and the `AGENTHUB_AGENT_TRANSPORT` switch were removed. Adapters live outside the project and are never downloaded at startup.
+- **Role identity & permission guardrails** — agents speak as their role instead of the CLI; ACP supports per-write confirmation with default/auto modes. Identity/platform changes reset stale sessions.
 - **Session management** — search, project/time grouping, rename, auto-title from the first request, and bulk archive/delete.
 - **Readable tasks & system events** — batched task progress with system checks separated, warnings consolidated into a system-event drawer, and downloadable traces. Legacy system copy is marked as historical while the raw record stays intact.
 - **Guided onboarding** — a setup checklist, example prompts in an empty workspace, alignment-flow explanation, and a first-deliverable hint.
@@ -72,7 +72,7 @@ Open http://localhost:3000. The first run opens a Setup Wizard for the CLI and a
 ## Security model
 
 - **No API authentication by design.** The app is single-user and local. `npm run dev` binds to `127.0.0.1`; do not expose it with `npm start`, a LAN address, or a tunnel before adding authentication.
-- **Agents have real file and command access.** They read and write files and run commands in the project directory you select. Claude Code can start in `default` mode; ACP OpenCode/Codex also support per-write confirmation. Legacy headless OpenCode cannot present per-action prompts, so its group sessions are forced to `auto` with an explicit warning. Only use trusted repositories.
+- **Agents have real file and command access.** They read and write files and run commands in the project directory you select; Claude Code, OpenCode and Codex all support `default` per-write confirmation or `auto`. Only use trusted repositories.
 - **Do not post secrets.** Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue with API keys or exploit details. See the [threat model](docs/security/threat-model.md) for trust boundaries and accepted risks.
 
 ## How it works
@@ -114,7 +114,7 @@ Baseline (2026-11-16): **162 test files, 1,687 passed / 3 skipped**. CI runs on 
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)
-- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP three-assistant transport connected (experimental, off by default)
+- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP is the only transport
 - [ACP three-assistant acceptance](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) (Chinese) — normal/U14 mixed, per-write approval, failure/redo, stop, refresh recovery, Chinese paths, rename, discussion; Codex arbitrary tool whitelist accepted as a documented difference (option C)
 - [ACP three-assistant transport](docs/design/acp-agent-transport.md) (Chinese) — shared ACP v1, resume ids, permissions/stop/MCP, capability differences
 - [U14 isolated workspace](docs/design/u14-isolated-workspace.md) (Chinese) — implemented and accepted 3/3, default `AGENTHUB_U14_ISOLATION=off`

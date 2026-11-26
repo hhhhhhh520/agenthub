@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-22）：**194 个测试文件 / 1862 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-25）：**187 个测试文件 / 1778 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -53,14 +53,13 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 代表文件：
 
 - `adapter.test.ts`
-- `claude-code-adapter.test.ts`、`claude-code-adapter-extended.test.ts`
-- `claude-code-env.test.ts`、`claude-code-env-wiring.test.ts`、`claude-cfg-maintenance-sweep.test.ts`
-- `opencode-adapter.test.ts`、`opencode-permissions.test.ts`、`opencode-provider-config.test.ts`
+- `claude-code-env.test.ts`、`claude-cfg-maintenance-sweep.test.ts`
+- `opencode-permissions.test.ts`、`opencode-provider-config.test.ts`
 - `process-registry.test.ts`、`process-registry-extended.test.ts`、`process-registry-ndjson.test.ts`
 - `process-registry-retry.test.ts`、`process-registry-cancel.test.ts`、`process-registry-graceful-kill.test.ts`
 - `process-registry-tree-races.test.ts`、`process-registry-provider.test.ts`、`process-registry-refactor.test.ts`
 - `spawn-arg-safety.test.ts`、`tool-restriction.test.ts`
-- `multi-platform-integration.test.ts`、`multi-provider-isolation.test.ts`
+- `multi-provider-isolation.test.ts`
 - `cli-detect.test.ts`、`cli-session-*.test.ts`
 
 ### audit（文件边界 / 质量门）

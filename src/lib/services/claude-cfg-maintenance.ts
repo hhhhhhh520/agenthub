@@ -15,7 +15,7 @@ import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { prisma } from '@/lib/db'
 import { sweepAgentClaudeConfigDirs, claudeConfigDir } from '@/lib/adapter/claude-code-env'
-import { opencodeCfgDirName, OPENCODE_OWNER_FILE } from '@/lib/adapter/opencode-adapter'
+import { opencodeCfgDirName, OPENCODE_OWNER_FILE } from '@/lib/adapter/opencode-config'
 import { processRegistry } from '@/lib/adapter/process-registry'
 import { getOrchestratorAgent } from '@/lib/orchestrator'
 

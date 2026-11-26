@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1862%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1778%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -40,8 +40,8 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **Contract v1** — `<authoritative_input>`、`declaredFiles`、`outputSchema` 把 Agent 间的数据流和产物写成契约，而不是靠 prompt 自觉。
 - **文件边界审计** — 每批任务后做影子 git diff；未声明的敏感路径让整批失败，普通越界只告警，共享目录文件不自动删除。
 - **任务级隔离与审查（实验，默认关闭）** — `AGENTHUB_U14_ISOLATION=on` 时任务在私有 git worktree 执行，Accept 才写回 `projectDir`；支持任务级 Diff / Reject / Rollback。固定输入真实 CLI Run6/7/8 3/3 PASS；默认仍 off，是否打开由用户决定。
-- **三助手适配（实验，默认关闭）** — Claude Code + OpenCode + Codex 统一抽象；设置 `AGENTHUB_AGENT_TRANSPORT=acp` 时走 ACP v1，未设置时保留旧 Claude/OpenCode 接法。Codex 只有 ACP 接法；转接程序安装在项目外，启动时不自动下载。
-- **角色身份与权限护栏** — Agent 以角色名发言，不复述 CLI 身份；ACP 模式支持逐次确认，旧 headless OpenCode 仍以 auto 运行，身份/平台变更会清旧 CLI 会话。
+- **三助手统一 ACP（唯一接法）** — Claude Code + OpenCode + Codex 统一走 ACP v1；旧 Claude/OpenCode CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。转接程序安装在项目外，启动时不自动下载。
+- **角色身份与权限护栏** — Agent 以角色名发言，不复述 CLI 身份；ACP 支持逐次确认与 default/auto，身份/平台变更会清旧会话。
 - **会话管理** — 搜索、按项目/时间分组、重命名、首条消息自动标题、批量归档/删除。
 - **可读的任务与系统事件** — 任务按批次/进度/系统校验分层，告警合并进右侧系统事件抽屉，trace 可下载；旧规则文案会标记为历史记录，原始内容保留。
 - **新手引导** — Setup Wizard 完成后的 3 步 checklist、空工作区示例需求、对齐三拍说明和首次产物提示。
@@ -57,7 +57,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - [OpenCode CLI](https://open-code.ai)（`npm install -g opencode`）
 - Codex（可选；仅 ACP 接法使用，桌面版自带 `codex.exe` 即可复用）
 
-> ACP 三助手接法是实验功能，默认关闭；两个 ACP 转接程序需单独安装到 `AGENTHUB_ACP_HOME`，
+> ACP 三助手是唯一接法；两个 ACP 转接程序需单独安装到 `AGENTHUB_ACP_HOME`，
 > AgentHub 启动时不会自动下载。详见 [ACP 设计](docs/design/acp-agent-transport.md)。
 
 ```bash
@@ -74,7 +74,7 @@ npm run dev
 ## 安全模型
 
 - **无认证，按本机单用户设计。** `npm run dev` 绑定 `127.0.0.1`；不要用 `npm start` 把服务暴露到局域网/公网，除非先补认证。
-- **Agent 有真实文件/命令权限。** 它会在你指定的项目目录里读写文件并执行命令；Claude Code 可从 `default` 模式开始；ACP OpenCode/Codex 也支持逐次确认。旧 headless OpenCode 无法呈现逐次确认，群聊会强制 `auto` 并明确提示风险。只对可信仓库使用。
+- **Agent 有真实文件/命令权限。** 它会在你指定的项目目录里读写文件并执行命令；Claude Code / OpenCode / Codex 均支持 `default` 逐次确认或 `auto`。只对可信仓库使用。
 - **不要公开贴密钥。** 请通过 [SECURITY.md](SECURITY.md) 的私密渠道报告，不要公开贴 API Key 或可直接利用的细节。完整威胁模型见 [docs/security/threat-model.md](docs/security/threat-model.md)。
 
 ## 架构
@@ -116,7 +116,7 @@ npm run test:e2e  # Playwright UI E2E
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3 分钟演示视频](docs/demo/agenthub-demo-3min.mp4)（2:03，中文旁白）
 - [3 分钟 Demo 脚本](docs/demo-3min.md)
-- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 U14 3/3 PASS；Phase 2.8 ACP 三助手已接通（实验，默认关闭）
+- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 U14 3/3 PASS；Phase 2.8 ACP 三助手已是唯一接法
 - [ACP 三助手接入设计](docs/design/acp-agent-transport.md) — 统一 ACP v1、恢复标识、权限/停止/MCP 差异
 - [ACP 三助手真实验收（2026-11-22）](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论；Codex 任意工具白名单已按 C 接受差异
 - [U14 隔离工作区设计](docs/design/u14-isolated-workspace.md) — 已实现并验收 3/3，默认 `AGENTHUB_U14_ISOLATION=off`

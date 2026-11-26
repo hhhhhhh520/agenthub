@@ -197,7 +197,7 @@ done + ""                     → done
 
 | 名字 | 含义 |
 |---|---|
-| **agent transport** | 服务端开关 `AGENTHUB_AGENT_TRANSPORT=acp`；未设置时旧 Claude/OpenCode CLI 接法，Codex 仅 ACP |
+| **agent transport** | 统一 ACP v1；三助手共用，旧 Claude/OpenCode CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已移除 |
 | **ACP resume id** | `acp:v1:<platform>:<cwdScope>:<sessionId>`，复用 `Task.cliSessionId` / `SessionMember.cliSessionId`；平台或目录变化即新会话 |
 | **stopReason** | ACP `session/prompt` 的结束原因；只有 `end_turn` 算完整，`max_tokens` / `max_turn_requests` / `refusal` 必须失败 |
 | **external ProcessRegistry entry** | 适配器自己读 stdout 的 ACP 进程登记项：只用于会话归属、stop/delete、`session/cancel` 和权限 requestId 路由 |

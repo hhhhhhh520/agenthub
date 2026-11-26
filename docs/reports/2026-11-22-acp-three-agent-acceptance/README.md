@@ -2,7 +2,7 @@
 
 > 结论：**OpenCode / Claude Code / Codex 三者已通过同一 ACP v1 接法进入 AgentHub 主流程；普通/U14 混合、逐次确认、真实失败/重做、停止收尾、刷新恢复、中文+空格路径、角色改名、供应商路由、Claude 工具白名单、OpenCode 真 system prompt、安全重试均通过。**
 > **Codex 任意工具白名单已按用户决定采用 C（接受差异，仅文档记录）**：Codex 侧仅是策略级提示，不作为安全边界；U14 固定输入已 3/3 PASS。
-> ACP 与 U14 仍继续默认关闭，尚未删除旧接法。
+> **2026-11-25 后续**：ACP 已成为唯一接法，旧 Claude/OpenCode CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除；本报告保留验收时的运行配置作为历史证据。U14 仍默认关闭。
 
 ## 1. 环境
 

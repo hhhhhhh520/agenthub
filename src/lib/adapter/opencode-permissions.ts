@@ -13,7 +13,8 @@
  *   读/搜索放行，写/执行/联网 ask（实际被 CLI 拒绝）；需要写操作请切 auto；
  * - `--auto` 只自动批准非 deny 的请求，deny 仍生效（工具级硬边界）。
  *
- * 本模块是纯函数，输出 agent md frontmatter；不写盘、不碰进程。
+ * 本模块是纯函数，输出 ACP `OPENCODE_CONFIG_CONTENT` 的 permission 对象；
+ * 不写盘、不碰进程。
  */
 
 /** AgentHub 工具名 → OpenCode 权限/工具键（OpenCode edit 同时覆盖 write/apply_patch） */
@@ -94,43 +95,10 @@ export function buildOpenCodeGrants(
   return { available, permission, restricted }
 }
 
-/** agent frontmatter tools 块；空列表不写（不限制） */
-export function buildOpenCodeToolsYaml(allowedTools: string[] | undefined): string {
-  if (!allowedTools || allowedTools.length === 0) return ''
-  const allowed = expandAllowedTools(allowedTools)
-  const lines = ['tools:']
-  for (const tool of OPENCODE_ALL_TOOLS) {
-    lines.push(`  ${tool}: ${allowed.has(tool)}`)
-  }
-  return lines.join('\n') + '\n'
-}
-
-/** agent frontmatter permission 块；始终写，default = 只读，auto = 全放行（deny 仍保留） */
-export function buildOpenCodePermissionYaml(
-  allowedTools: string[] | undefined,
-  permissionMode: string | undefined,
-): string {
-  const { permission } = buildOpenCodeGrants(allowedTools, permissionMode)
-  const lines = ['permission:']
-  for (const tool of OPENCODE_ALL_TOOLS) {
-    if (tool === 'read' && permission[tool] === 'allow') {
-      // 保留 OpenCode 默认的敏感文件读取审批；宽泛的 read allow 不能覆盖 .env ask。
-      lines.push('  read:')
-      lines.push('    "*": allow')
-      lines.push('    "*.env": ask')
-      lines.push('    "*.env.*": ask')
-      lines.push('    "*.env.example": allow')
-      continue
-    }
-    lines.push(`  ${tool}: ${permission[tool]}`)
-  }
-  return lines.join('\n') + '\n'
-}
-
 /**
  * OpenCode config `permission` object for the ACP runtime (injected through
- * OPENCODE_CONFIG_CONTENT). Shares buildOpenCodeGrants with the legacy agent
- * frontmatter so both transports enforce the same allow/ask/deny boundaries.
+ * OPENCODE_CONFIG_CONTENT). Shares buildOpenCodeGrants with the permission
+ * model so allow/ask/deny boundaries stay in one place.
  */
 export function buildOpenCodePermissionConfig(
   allowedTools: string[] | undefined,
