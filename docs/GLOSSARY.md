@@ -187,7 +187,7 @@ done + ""                     → done
 
 关键规则：
 
-- `Session.projectDir` 是 Agent 的工作目录；默认所有 Agent 直接写它。`AGENTHUB_U14_ISOLATION=on` 时，任务型会话改为写 task worktree，Accept 才回写 `projectDir`。
+- `Session.projectDir` 是 Agent 的工作目录；任务型会话默认写 task worktree，Accept 才回写 `projectDir`。显式 `AGENTHUB_U14_ISOLATION=off` 时回退为直接写 `projectDir`。
 - 执行时优先用 `Task.cliSessionId`；没有则 fallback 到 `SessionMember.cliSessionId`（对齐阶段的 CLI 历史）。
 - CLI session 失效/切换必须走 `invalidateCliSession()` 统一入口；不要手写两表 `cliSessionId: null`。
 - `SessionMember.status` 不是 `Agent.status`；`Agent.status` 已弃用。

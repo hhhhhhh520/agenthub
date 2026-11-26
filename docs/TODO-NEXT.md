@@ -1,10 +1,10 @@
 # AgentHub 下一阶段 TODO（2026-11-17）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；U14 仍默认 off，等待用户决定是否翻 on** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**187 files / 1771 passed / 5 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**188 files / 1774 passed / 5 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
-> 红线：**U14 默认 `AGENTHUB_U14_ISOLATION=off`，是否翻 on 等用户明确决定**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
+> 红线：**U14 默认开启，`AGENTHUB_U14_ISOLATION=off` 是逃生门**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
 
 ## 原则
 
@@ -81,7 +81,7 @@
 - Diff 由服务端从 task commit 生成；Accept 按文件写回 + 基线 hash 冲突检查 + `meta.operation` 崩溃日志；Reject/Rollback 失效下游。
 - 按任务自身 `declaredFiles` 过滤；普通越界 `quarantineUndeclared`（移出 + 可恢复），敏感路径整批失败并保留证据。
 - `node_modules` 默认 per-task 复制；`executeTaskBatch` 增加 `workDirByTaskId`；同批默认并行上限 3。
-- 4 个待拍板事项：direct/private 是否纳入、`node_modules` 策略、已 accept rollback 是否 v1、flag 默认值（设计 §16）。
+- 待拍板事项：direct/private 是否纳入、`node_modules` 策略、已 accept rollback 是否 v1；flag 默认值已定为 `on`（2026-11-26）。
 
 ## Phase 2 — U14 实施（进行中：核心已实现，验收未全部完成）
 
@@ -160,7 +160,7 @@
 - [x] 工作树目录已删但分支残留时，redo 清理先 prune 再删分支（`6e16840`）
 - [x] analytics DFG/conformance 基线已保存（state sequence/conformance 与 U13 一致；边权受本次重试影响，不能直接比计数）
 - [x] `npm test` / `npm run build` / UI 3100 检查（UI 截图已存档；发现系统验证任务 no-file pending 显示缺口）
-- [x] 更新 README / docs 索引 / `legacy-inventory`（U14 现状与 flag 默认 off 已同步）
+- [x] 更新 README / docs 索引 / `legacy-inventory`（U14 现状与默认 on 已同步）
 - [ ] 提交并推送（已提交本地分支，未推送）
 
 **Phase 2 当前结果（2026-11-19）**：
@@ -169,16 +169,16 @@
 - 行为：flag on 时任务在私有 git worktree 执行，`projectDir` 只在 Accept 写入；任务级 Diff / Accept / Reject / Rollback，操作日志绑定 `projectDir`，启动恢复负责 prepared/applied 收尾。
 - 已完成的硬化：暂存/删除/重命名/大小写 Diff、二进制字节保真、依赖拓扑、级联回滚状态、operation 崩溃恢复、项目绑定、目录 PUT 锁、缩短目录识别、未完成 operation 阻止续跑/redo/删除。DELETE 在停止前与等锁后各检查一次未完成 operation，且该保护不依赖 U14 开关；删除期间持有会话锁并让 accept/reject/rollback 直接返回 `SESSION_DELETING`，排队请求拿锁后再复查一次，在附件清理前完成最后一次保护检查；启动恢复不依赖 U14 开关，关闭后仍能收尾已有日志；`removeSessionWorkspace` 自身拒绝删除带日志的工作区，关闭开关后仍会清理无日志旧工作区；启动扫描隔离单条 `lstat` 失败，且不可读 `meta.json` 的工作区一律保留、等待下次启动重试。
 - 真实 CLI 机制链路（2026-11-19）：3 个代码任务 + 系统验证任务真实完成；Accept 前项目仅 baseline；Accept index 写回、Reject styles 不变、Accept app 写回；Rollback app/index 全部恢复 baseline；UI 标签与 review 一致。**但系统验证任务结论为“未通过”**（index 未引用 CSS/JS、选择器不匹配），U14 仍把任务标 completed；功能 golden path 未通过。报告：[`reports/2026-11-19-u14-golden-path/README.md`](reports/2026-11-19-u14-golden-path/README.md)。
-- 当前验证：**187 files / 1771 passed / 5 skipped**；build ✓；docs:check 见下；UI 3100 Run8 已截图。
+- 当前验证：**188 files / 1774 passed / 5 skipped**；build ✓；docs:check 见下；UI 3100 Run8 已截图。
 - 后续修复：`4c5a14f` 无文件任务改 `not_applicable` 并跳过 ancestor/empty dependency commit；系统验证失败把验证任务标 failed、阻止 done。`e57006f` Accept 检查传递文件依赖；验证门读取最终结论；redo 清理旧 worktree 并开放失败系统任务重做。`6e16840` 改用稳定 `verify-` ID 识别验证任务、接受合法「验证通过」结论、清理只有分支残留的旧工作树。收尾批次已实现 `VERIFY_RESULT` 行尾标记、U14/legacy 共用完成门禁、redo 目录+注册项+分支三段清理、质量门 parity（structured correction / LLM review / preflight / 纠偏重试 / `start` trace）。
-- 未完成：并行上限 semaphore、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送；是否把 U14 默认翻 on 由用户决定。
-- 已知结构风险：U14 是实验路径，默认 off；固定输入真实 CLI 3/3 PASS，但不要在没有用户明确决定时翻 on。
+- 未完成：并行上限 semaphore、补声明重做按钮、三项既有 UI 问题（工作圆点/会话切换迟到回调/私聊缺 `agentIds`）、推送。
+- 已知结构风险：U14 现在默认开启；固定输入真实 CLI 3/3 PASS，但真实使用仍需观察 worktree 复制/清理与文件锁；出问题用 `AGENTHUB_U14_ISOLATION=off` 回退，不要删隔离代码。
 
-## Phase 2.7 — U14 收尾批次（固定输入真实 CLI 3/3 PASS；U14 仍默认 off）
+## Phase 2.7 — U14 收尾批次（固定输入真实 CLI 3/3 PASS；已默认开启）
 
-> 状态：**代码已实现，确定性 parity harness 已通过；固定输入 Run6/7/8 三次真实 CLI 全部 `VERIFY_RESULT: PASS`**。隔离、Accept/Reject/Rollback、验证门、analytics 状态序列一致；跨 Agent 接口通过依赖链读取实际 id/class，以及验证失败上游纠偏兜底。U14 仍默认 `AGENTHUB_U14_ISOLATION=off`，三次 PASS 只满足“评估翻 on”的门，是否翻 on 等待用户明确决定。
+> 状态：**代码已实现，确定性 parity harness 已通过；固定输入 Run6/7/8 三次真实 CLI 全部 `VERIFY_RESULT: PASS`**。隔离、Accept/Reject/Rollback、验证门、analytics 状态序列一致；跨 Agent 接口通过依赖链读取实际 id/class，以及验证失败上游纠偏兜底。2026-11-26 用户决定默认开启，`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。
 >
-> 基线：`187 files / 1771 passed / 5 skipped`；`npm run build` ✓；确定性 harness 见 `tests/quality-gate-parity.test.ts`、`tests/u14-correction-retry.test.ts`、`tests/legacy-verification-gate.test.ts`、`tests/u14-workspace.test.ts`；真实验收见 [`reports/2026-11-20-u14-fixed-input-acceptance`](reports/2026-11-20-u14-fixed-input-acceptance/README.md)。
+> 基线：`188 files / 1774 passed / 5 skipped`；`npm run build` ✓；确定性 harness 见 `tests/quality-gate-parity.test.ts`、`tests/u14-correction-retry.test.ts`、`tests/legacy-verification-gate.test.ts`、`tests/u14-workspace.test.ts`；真实验收见 [`reports/2026-11-20-u14-fixed-input-acceptance`](reports/2026-11-20-u14-fixed-input-acceptance/README.md)。
 
 ### 2.7.1 验证结果字段
 
@@ -227,7 +227,7 @@
 ### 2.7.7 交付门
 
 - [x] 代码、定向/全量测试、build、docs:check 全过；parity harness 通过；三次真实 CLI 全部满足上述条件。
-- [ ] **是否把 `AGENTHUB_U14_ISOLATION` 默认改为 `on`：等待用户明确决定。** 当前仍保持 `off`。
+- [x] **`AGENTHUB_U14_ISOLATION` 默认改为 `on`（2026-11-26 用户决定）；`off` 保留为逃生门。**
 
 ## Phase 2.8 — ACP 三助手统一接入（唯一接法）
 
@@ -256,7 +256,7 @@
 - [x] Codex 任意内置工具白名单：用户 2026-11-25 决定采用 **C（接受差异，仅文档记录）**。`CODEX_CONFIG` 只强制 shell/web 开关；`apply_patch` 无法彻底关闭，Read/搜索依赖 shell，任意子集不作为安全边界。预设组合可用，严格工具限制请选 Claude/OpenCode；受管 MCP 工具层（B）未实施。
 - [x] ACP-only 收口：删除 `ClaudeCodeAdapter` / `OpenCodeAdapter`、`AgentTransport` 与 `AGENTHUB_AGENT_TRANSPORT`；`createAdapter()` 固定返回 `AcpAdapter`；共享 `opencode-config.ts` 保留 provider/owner 辅助。
 
-**门**：Codex 工具白名单差异已按 C 接受，ACP 已是唯一接法；仍不宣称“三家工具限制完全等价”。仅剩 U14 是否默认 on 由用户决定。
+**门**：Codex 工具白名单差异已按 C 接受，ACP 已是唯一接法；仍不宣称“三家工具限制完全等价”。U14 已默认开启，保留 `off` 逃生门。
 
 ## Phase 3 — LATER（触发式，不主动做）
 
@@ -286,6 +286,6 @@
 - [ ] `git status` clean
 - [ ] 更新“当前基线”文档，不改历史快照
 
-## 如果 U14 验收不通过
+## 如果需要临时回退 U14
 
-**保持 `AGENTHUB_U14_ISOLATION=off`，继续收尾验收项；不要为了“看起来完成”翻 on。** 旧路径能跑、测试全绿、demo 可用；U14 的实验代码保留在分支，不阻塞默认使用。
+**设置 `AGENTHUB_U14_ISOLATION=off` 即回到直接写 `projectDir` 的旧路径；不要删除隔离代码。** 旧路径能跑、测试全绿；回退只用于排查 worktree/文件锁/清理问题，问题修复后应恢复默认开启。

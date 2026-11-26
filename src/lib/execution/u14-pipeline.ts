@@ -2,8 +2,8 @@
  * U14 execution path: tasks run in isolated git worktrees; the shared
  * projectDir is never written before Accept.
  *
- * This module is only used when AGENTHUB_U14_ISOLATION=on. The legacy
- * pipeline remains untouched so flag=off keeps U1–U13 behavior byte-for-byte.
+ * This module is used by default; set AGENTHUB_U14_ISOLATION=off to fall back
+ * to the legacy pipeline, which keeps U1–U13 behavior byte-for-byte.
  */
 import { prisma } from '@/lib/db'
 import { executeTaskBatch, type PriorTaskMeta } from '@/lib/orchestrator'

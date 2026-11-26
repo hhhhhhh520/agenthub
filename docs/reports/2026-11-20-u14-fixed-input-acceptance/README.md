@@ -1,6 +1,8 @@
 # U14 固定输入真实 CLI 验收（2026-11-20）
 
 > 结论：**Run 6 / Run 7 / Run 8 三次固定输入真实 CLI 全部 `VERIFY_RESULT: PASS`；隔离、Accept、Reject、Rollback 和 analytics 状态序列一致。U14 仍默认 `AGENTHUB_U14_ISOLATION=off`，是否翻 on 由用户明确决定。**
+>
+> 2026-11-26 后续：用户已决定默认开启；本报告保留验收时状态。
 
 ## 1. 固定输入与运行配置
 

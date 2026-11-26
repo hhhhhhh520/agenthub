@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
+// Legacy execution path: this file asserts the pre-U14 pipeline.
+beforeEach(() => { vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off') })
+
 // ── §3.4 monitoring 结构化——execution.ts 接线（roadmap；三梯队第 1 项 A/B 实验的触发层）──
 //
 // 门控语义（EXPERIMENT_STRUCTURED_MONITOR，2026-09-27 转正后默认反转：未设=on，'off'=唯一关闭值）：

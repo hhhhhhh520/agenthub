@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+// Legacy execution path: this file asserts the pre-U14 pipeline.
+beforeEach(() => { vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off') })
+
 // Mock prisma
 const { mockTaskFindMany, mockTaskUpdate, mockTaskUpdateMany, mockSessionFindUnique, mockSessionUpdate, mockSessionUpdateMany, mockMessageFindMany, mockMessageCreate, mockSessionMemberFindMany, mockSessionMemberUpdateMany } = vi.hoisted(() => ({
   mockTaskFindMany: vi.fn(),

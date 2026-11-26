@@ -80,7 +80,7 @@ prisma/
                                #    schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢 dev.db 数据）
 ```
 
-> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7（U14）与 Phase 2.8（ACP）；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)。ACP 三助手是唯一接法，见 [`docs/design/acp-agent-transport.md`](docs/design/acp-agent-transport.md)：SDK 随项目，转接包在 `D:\agenthub-acp`，启动不下载。U14 实现见 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)，固定输入真实 CLI Run11/24/25 3/3 PASS；默认 `AGENTHUB_U14_ISOLATION=off`，是否 on 等用户决定。
+> 下一阶段路线见 [`docs/TODO-NEXT.md`](docs/TODO-NEXT.md) Phase 2.7（U14）与 Phase 2.8（ACP）；新接手先读 [`docs/START-HERE.md`](docs/START-HERE.md)。ACP 三助手是唯一接法，见 [`docs/design/acp-agent-transport.md`](docs/design/acp-agent-transport.md)：SDK 随项目，转接包在 `D:\agenthub-acp`，启动不下载。U14 实现见 [`src/lib/u14/`](src/lib/u14/) + [`src/lib/execution/u14-pipeline.ts`](src/lib/execution/u14-pipeline.ts)，固定输入真实 CLI Run11/24/25 3/3 PASS；默认开启，`AGENTHUB_U14_ISOLATION=off` 可回退。
 
 ## 关键规则
 
@@ -136,7 +136,7 @@ prisma/
 - Claude Code / OpenCode / Codex 全部通过 ACP v1；旧 CLI adapter 已删除，`AGENTHUB_AGENT_TRANSPORT` 开关已移除。`createAdapter()` 固定返回 `AcpAdapter`。
 - Claude：provider/工具白名单/MDS 隔离走 `_meta.claudeCode.options`；OpenCode：inline provider + primary agent `system/default_agent`；Codex：常见 shell/web 策略，任意内置工具子集不等价。用户 2026-11-25 已按方案 C 接受该差异：Codex 的 `Agent.tools` 只是策略提示，不是安全边界；不要加 fail-closed，也不要宣称三家工具限制完全等价。
 - 未显式传 `permissionMode` 的后台调用 ask 自动拒绝；initialize/session/prompt 在 tool call 前最多重试 2 次，出现副作用后不重放。
-- 共享配置辅助在 `src/lib/adapter/opencode-config.ts`；不要重新引入旧 adapter 或 CLI 分支。U14 仍默认 off。
+- 共享配置辅助在 `src/lib/adapter/opencode-config.ts`；不要重新引入旧 adapter 或 CLI 分支。U14 默认开启，显式 `off` 才回退旧路径。
 
 ### 安全红线
 

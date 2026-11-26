@@ -2,7 +2,7 @@
 
 > 创建时间: 2026-11-03 | 状态: 🟢 完成（U1–U13）| 范围: 体验层，不含架构重构
 > 来源: 本地 dev server 实测 30 个会话 + 1 个 14 条消息 / 3 个任务的真实执行会话 + 创建群聊与智能体页走查
-> 下一阶段见 [TODO-NEXT](TODO-NEXT.md)：U14 已实现（flag 默认 off），固定输入真实 CLI 3/3 PASS；ACP 三助手是唯一接法，旧 CLI adapter 已删除。
+> 下一阶段见 [TODO-NEXT](TODO-NEXT.md)：U14 已默认开启（`off` 可回退），固定输入真实 CLI 3/3 PASS；ACP 三助手是唯一接法，旧 CLI adapter 已删除。
 
 ## 0. 使用原则
 

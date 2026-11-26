@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-25）：**187 个测试文件 / 1771 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-11-26）：**188 个测试文件 / 1774 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -112,8 +112,9 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 
 ### u14（隔离工作区 / 审查恢复）
 
-U14 默认关闭；这些测试用临时目录 + 真实 git，不启动真实 CLI。
+U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CLI。需要旧路径时显式 `AGENTHUB_U14_ISOLATION=off`。
 
+- `u14-config.test.ts` — U14 默认开启、显式 `off`/`on` 开关
 - `u14-workspace.test.ts` — workspace 复制、私有 git、task worktree、依赖 cherry-pick、node_modules 模式、redo 三段严格清理
 - `u14-reject-orphan-cleanup.test.ts` — 孤儿后代 worktree 严格清理后不假报 `recoveryPending`，删除前终止 task 级残留进程
 - `u14-review.test.ts` — review 状态解析与 Accept 前置条件

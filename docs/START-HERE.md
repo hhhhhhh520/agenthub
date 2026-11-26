@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-11-25）：**187 个测试文件 / 1771 passed / 5 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现，**flag `AGENTHUB_U14_ISOLATION=off` 默认关闭**。Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除；验收证据见 ACP 验收报告。
+> 当前基线（2026-11-26）：**188 个测试文件 / 1774 passed / 5 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现并**默认开启**，`AGENTHUB_U14_ISOLATION=off` 可回退。Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除；验收证据见 ACP 验收报告。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -12,7 +12,7 @@
 
 AgentHub 是一个**本地优先的 IM 风格多 Agent 工作区**：用户在聊天里描述任务，Orchestrator 决定“自己回答 / 委派 / 讨论 / 对齐 / 执行 / 验证 / 结束”，架构师把需求拆成带依赖的任务，执行层按 DAG 分批调用 Claude Code 或 OpenCode CLI，在**用户指定的 `Session.projectDir`** 里真实读写文件，最后用影子 git 做批次级文件边界审计。
 
-当前默认仍没有隔离工作区：所有 Agent 直接写共享 `projectDir`。设置 `AGENTHUB_U14_ISOLATION=on` 后，任务型会话才走 `src/lib/u14/` 的隔离 worktree + 任务级 Accept/Reject/Rollback；固定输入真实 CLI 3/3 PASS，默认仍关闭，是否翻 on 等用户明确决定。
+任务型会话默认走 `src/lib/u14/` 的隔离 worktree + 任务级 Accept/Reject/Rollback；固定输入真实 CLI 3/3 PASS。显式设置 `AGENTHUB_U14_ISOLATION=off` 才回退到所有 Agent 直接写共享 `projectDir` 的旧路径。
 
 ### 一条消息的完整路径
 
@@ -102,7 +102,7 @@ handleExecution
 | [`src/components/agent-panel.tsx`](../src/components/agent-panel.tsx) | Agent 面板 + 任务看板 |
 | [`src/components/task-card.tsx`](../src/components/task-card.tsx) | 任务状态/批次/trace/redo 入口 |
 
-### U14（仅在 `AGENTHUB_U14_ISOLATION=on` 时）
+### U14（默认开启；`AGENTHUB_U14_ISOLATION=off` 时回退）
 
 | 文件 | 作用 |
 |---|---|
@@ -144,10 +144,10 @@ handleExecution
 | 能力 | 状态 | 证据 / 说明 |
 |---|---|---|
 | 多 Agent 编排、对齐、DAG 执行、批次审计 | ✅ 可用 | 3 次 golden path + 测试；见 [FEATURE-TRUTH.md](FEATURE-TRUTH.md) |
-| 双 CLI（Claude Code / OpenCode） | ✅ 可用 | 单元测试覆盖两条适配器；run3 golden path 同一会话混合 Claude Code（前端）+ OpenCode（后端/测试） |
+| 三助手 ACP（Claude Code / OpenCode / Codex） | ✅ 可用 | 统一 ACP v1；普通/U14 混合、逐次确认、失败重做、中文路径、角色改名均验收；旧 CLI adapter 已删除 |
 | 停止 / 删除时杀真实 CLI 进程 | ✅ 已验证 | 真实 stop 测试：`total=1, exited=1, unconfirmed=[]`；私聊停止会先显示一条“执行失败: ... cancelled”再结束（UX 小缺口，未修） |
-| Diff Accept / Reject | ✅ 任务级可用（flag on；默认 off） | 任务级 diff/accept/reject/rollback 已实现；固定输入真实 CLI 3/3 PASS；artifact diff 仍未接线。见 [FEATURE-TRUTH](FEATURE-TRUTH.md) |
-| 隔离工作区 / 任务级回滚 | ✅ 已验收（flag 默认 off） | 代码见 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；固定输入真实 CLI 3/3 PASS；默认 off，是否翻 on 等用户决定 |
+| Diff Accept / Reject | ✅ 任务级默认启用 | 任务级 diff/accept/reject/rollback 已实现；固定输入真实 CLI 3/3 PASS；artifact diff 仍未接线。见 [FEATURE-TRUTH](FEATURE-TRUTH.md) |
+| 隔离工作区 / 任务级回滚 | ✅ 已验收并默认开启 | 代码见 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；固定输入真实 CLI 3/3 PASS；`AGENTHUB_U14_ISOLATION=off` 可回退 |
 | outputSchema | ⚠️ 软校验 | 缺字段/缺 JSON 只告警；结构化监控会把它当纠偏信号，产生“警告 + 纠偏”两条消息 |
 | preflight 命令 | ⚠️ 默认关闭 | `EXPERIMENT_PREFLIGHT_VERIFY=on` 才执行；只记 trace，不纠偏 |
 | 认证 / 多用户 | ❌ 无 | 只在本机运行；不要公网暴露 |
@@ -201,6 +201,6 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 ## 7. 下一步
 
 1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.7 U14** 与 **Phase 2.8 ACP 三助手**。
-2. U14 核心与收尾批次代码已实现，但 **flag 默认 off**；固定输入真实 CLI Run11/24/25 3/3 PASS。
+2. U14 核心与收尾批次代码已实现，**默认开启**；固定输入真实 CLI Run11/24/25 3/3 PASS。`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。
 3. ACP 三助手是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
-4. U14 是否改为默认 on 由用户明确决定；在决定前保持 off。仍不做 P2–P6 独立重构。
+4. U14 已默认开启；仍需观察真实使用中的 worktree/清理问题，必要时用 `off` 回退。仍不做 P2–P6 独立重构。

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
+// Legacy execution path: this file asserts the pre-U14 pipeline.
+beforeEach(() => { vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off') })
+
 // ── §3.2 B1-B7: Task 批次状态前置条件写（roadmap "generation CAS 统一状态写入" 批次侧）──
 //
 // 竞态窗口（docs/design/phase2-3.2-write-points.md §2）：

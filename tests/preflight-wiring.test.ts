@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// Legacy execution path: this file asserts the pre-U14 pipeline.
+beforeEach(() => { vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off') })
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

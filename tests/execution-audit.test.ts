@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+// Legacy execution path: this file asserts the pre-U14 pipeline.
+beforeEach(() => { vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off') })
+
 // ── Batch 1: 审计三态 + 批次级归责 + 审计通过前禁止成功 ──
 //
 // 核心契约：

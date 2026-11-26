@@ -1,6 +1,6 @@
 # ACP 三助手统一接入（OpenCode / Claude Code / Codex）
 
-> 状态：**唯一接法；三个助手已接通，旧 Claude/OpenCode CLI adapter 已删除。普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论、供应商路由、Claude/OpenCode 工具限制均已验收；Codex 任意工具白名单按用户决定采用 C（接受差异，仅文档记录）**。U14 继续默认关闭。
+> 状态：**唯一接法；三个助手已接通，旧 Claude/OpenCode CLI adapter 已删除。普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论、供应商路由、Claude/OpenCode 工具限制均已验收；Codex 任意工具白名单按用户决定采用 C（接受差异，仅文档记录）**。U14 默认开启，`off` 为逃生门。
 >
 > 验收证据：[`docs/reports/2026-11-22-acp-three-agent-acceptance`](../reports/2026-11-22-acp-three-agent-acceptance/README.md)
 

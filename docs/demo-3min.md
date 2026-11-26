@@ -79,6 +79,6 @@
 
 ## 5. 已知边界（被问到再答）
 
-- **Diff Accept/Reject**：任务级 Accept/Reject 已实现（U14，`AGENTHUB_U14_ISOLATION=off` 默认关闭），本次 demo 未使用；旧 artifact diff 仍未接线。
+- **Diff Accept/Reject**：任务级 Accept/Reject 默认启用（U14），本次 demo 未使用；旧 artifact diff 仍未接线。
 - **Schema 纠偏**：部分 Agent 首次不输出声明字段，系统会纠偏重试；任务最终完成，记录收进系统事件抽屉。已给任务 prompt 增加产出格式提示，但未完全清零。
 - **耗时**：单次 golden path 约 16–18 分钟，主要耗时在 CLI 执行和 schema 纠偏；3 分钟演示使用已完成会话。

@@ -2,7 +2,7 @@
 
 > 创建时间: 2026-05-22 | 最后更新: 2026-11-17 | 状态: 已完成（双维度权限，2026-10-20 修订；U14 隔离设计见 u14-isolated-workspace.md）
 >
-> 2026-11-18 注：U14 隔离工作区/任务级回滚已实现于 `src/lib/u14/`，但默认 `AGENTHUB_U14_ISOLATION=off`；默认路径仍是直接写 `projectDir`，验收完成前不要翻 on。见 [`u14-isolated-workspace.md`](u14-isolated-workspace.md)。
+> 2026-11-26 注：U14 隔离工作区/任务级回滚已实现于 `src/lib/u14/`，并已默认开启；`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。见 [`u14-isolated-workspace.md`](u14-isolated-workspace.md)。
 
 ---
 

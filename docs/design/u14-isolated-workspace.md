@@ -1,8 +1,8 @@
 # U14：隔离工作区、任务级回滚与真实 Diff Accept
 
-> 状态：**已实现（flag 默认 off；固定输入真实 CLI Run6/7/8 3/3 `VERIFY_RESULT: PASS`；收尾批次、三处 P1、Accept 文件锁重试与证据目录权限已实现）** | 日期：2026-11-25 | 代码基线：ACP-only 收口后 / 187 files / 1771 passed
+> 状态：**已实现并默认开启（`AGENTHUB_U14_ISOLATION=off` 为逃生门；固定输入真实 CLI Run6/7/8 3/3 `VERIFY_RESULT: PASS`；收尾批次、三处 P1、Accept 文件锁重试与证据目录权限已实现）** | 日期：2026-11-26 | 代码基线：ACP-only 收口后 / 188 files / 1774 passed
 >
-> 设计已落入代码；`AGENTHUB_U14_ISOLATION=off` 时仍走旧路径。固定输入验收：[`reports/2026-11-20-u14-fixed-input-acceptance/README.md`](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)。三次验收已过；默认仍 off，是否翻 on 等用户决定。
+> 设计已落入代码；任务型会话默认走隔离 worktree，显式 `AGENTHUB_U14_ISOLATION=off` 时才回退直接写 `projectDir`。固定输入验收：[`reports/2026-11-20-u14-fixed-input-acceptance/README.md`](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)。三次验收已过；2026-11-26 用户决定默认开启。
 >
 > 实现入口：`src/lib/u14/`（workspace/review/actions/reconcile）、`src/lib/execution/u14-pipeline.ts`、任务审查 API、`TaskDiffDialog`。剩余非阻塞项见 [TODO-NEXT](../TODO-NEXT.md) Phase 2。
 >
@@ -27,7 +27,7 @@
 | Reject | 未 accept 的任务：删除分支/worktree，失效下游；`projectDir` 不变 |
 | Rollback | 已 accept 的任务：全量预检/备份后反向 patch，重建 accepted；下游 accepted 必须显式 cascade |
 | 审计 | 批次级三态审计；每个任务先按**自身 declaredFiles** 过滤，普通越界 quarantine |
-| 开关 | 实现期 `AGENTHUB_U14_ISOLATION=off`，验收通过后翻 `on`，保留一个版本逃生门 |
+| 开关 | 默认 `AGENTHUB_U14_ISOLATION=on`（未设置即 on）；`off` 保留为逃生门 |
 
 **U14 v1 的隔离承诺只覆盖“任务型会话”**（group/orchestrator → alignment → task）。`private` / 1v1 / @mention / regenerate 仍是现状，不在本承诺内（见 §16.1）；U14 v1 至少修掉“`projectDir` 为空回落 `process.cwd()`”的应用源码风险。
 
@@ -371,7 +371,7 @@ workDirByTaskId?: Map<string, string>
 - **保留现有审计例外**（U1–U13 / contract §1.2b）：本批所有任务 `declaredFiles` 都为空时，仍跳过声明边界/敏感判定，结果 pass。**但 U14 在 Accept 层加护栏**：任务有实际改动且自身 declared 为空 → review 仍 pending，但 `canAccept=false`（`no_declared_files`），不自动 failed；用户补计划后 redo。这样旧完成语义不回归，又不会把未声明产出合入 projectDir。
 - audit unavailable → 整批 failed；不写 result/completed。
 
-> U14 路径不再用 `shadow-git` 作为审计数据源：task commit diff + manifest 已覆盖 tracked/untracked/ignored，且不往 `projectDir` 落 `.agenthub`。`shadow-git` 保留给 `AGENTHUB_U14_ISOLATION=off` 的旧路径与旧会话；U14 默认 on 后按 legacy-inventory 退役。
+> U14 路径不再用 `shadow-git` 作为审计数据源：task commit diff + manifest 已覆盖 tracked/untracked/ignored，且不往 `projectDir` 落 `.agenthub`。`shadow-git` 仅保留给 `AGENTHUB_U14_ISOLATION=off` 的旧路径与旧会话；U14 已默认 on，后续按 legacy-inventory 退役。
 
 实现上把纯判定抽成 `auditChangedFiles(files, taskDeclared, batchTasks)`，`auditBatchChanges` 和 U14 路径共用；这是 Phase 2.2 的 `audit.ts` 拆分内容之一。
 
@@ -725,7 +725,7 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 
 ### 回归
 
-- [x] 162+ 测试文件全绿；新增 U14 测试。当前 187 files / 1771 passed / 5 skipped。
+- [x] 162+ 测试文件全绿；新增 U14 测试。当前 188 files / 1774 passed / 5 skipped。
 - [x] `npm run build` 通过；改动文件 ESLint 0 error（仅既有 warning）。
 - [x] UI 3100 已打开并截图；页面无可见错误，发现系统验证任务 no-file pending 的显示缺口。
 - [x] U1–U13 的 UX/TODO 行为不回归（flag off 旧路径 + flag on 任务路径）。
@@ -771,7 +771,7 @@ Accept 了 `package.json`/锁文件时不自动安装依赖；UI 提示在 `proj
 
 ### 16.4 开关默认值
 
-**建议：实现期默认 `off`，验收通过后翻 `on`，保留 `off` 一个版本。** 这样 U14 代码可以先合并、跑对照，不阻塞现有使用；翻默认前必须完成 golden path + analytics 基线。
+**已执行：实现期默认 `off`，验收通过后翻 `on`，保留 `off` 逃生门。** 2026-11-26 用户决定默认 `on`；golden path + analytics 基线已完成。
 
 ---
 
@@ -796,7 +796,7 @@ Accept 了 `package.json`/锁文件时不自动安装依赖；UI 提示在 `proj
 
 ## 18. 收尾批次契约（2026-11-19 冻结；代码已实现；固定输入真实 CLI 3/3 PASS）
 
-> 代码与确定性 harness 已完成。2026-11-20 固定输入 Run6/7/8：三次全新 DB/项目，3 个代码任务 + 验证任务，依赖链 `index → styles → app → verify`，均 `VERIFY_RESULT: PASS`；隔离/Accept/Reject/Rollback/analytics 一致。U14 仍默认 off，是否翻 on 由用户明确决定。实现映射：`verification.ts` / `verification-gate.ts` / `quality-gates.ts` / `u14-pipeline.ts` / `workspace.ts` / `retry-input.ts`。
+> 代码与确定性 harness 已完成。2026-11-20 固定输入 Run6/7/8：三次全新 DB/项目，3 个代码任务 + 验证任务，依赖链 `index → styles → app → verify`，均 `VERIFY_RESULT: PASS`；隔离/Accept/Reject/Rollback/analytics 一致。2026-11-26 用户决定默认开启，`off` 保留为逃生门。实现映射：`verification.ts` / `verification-gate.ts` / `quality-gates.ts` / `u14-pipeline.ts` / `workspace.ts` / `retry-input.ts`。
 
 ### 18.1 验证结果
 
@@ -822,7 +822,7 @@ Accept 了 `package.json`/锁文件时不自动安装依赖；UI 提示在 `proj
 
 - 顺序 schema → monitor → correction / LLM review → preflight；纠偏重置任务、invalidate CLI、删旧 worktree、从 accepted + 依赖闭包重建，最多 3 次。两者共用 `runCompletionQualityGates`，U14 补 `start` trace。
 - 确定性 parity harness 已通过（验证标记矩阵、redo 三段清理、gate 顺序、U14 纠偏事务）。
-- 固定输入真实 CLI Run6/7/8 全部 PASS：隔离/审查/回滚机制通过、`VERIFY_RESULT: PASS`、执行后 Accept 前项目不变、最终回 baseline、analytics 状态序列与基线一致；详见 [验收报告](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)。U14 仍默认 off。
+- 固定输入真实 CLI Run6/7/8 全部 PASS：隔离/审查/回滚机制通过、`VERIFY_RESULT: PASS`、执行后 Accept 前项目不变、最终回 baseline、analytics 状态序列与基线一致；详见 [验收报告](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)。U14 已默认开启。
 
 ## 19. 一句话总结
 
