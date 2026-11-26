@@ -1,29 +1,23 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync, readFileSync, existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// ── ISSUE-027 根治：claude CLI provider 配置走 settings.json 通道 ──
+// ── Claude provider env + 历史 CLI 配置目录清理 ──
 //
-// 根因（2026-09-28 八组活体实验，详见 issues/ISSUE-027）：
-// claude.exe v2.1.270 -p 模式无视进程 env 的 ANTHROPIC_BASE_URL（本地 HTTP 服务器
-// 零请求实锤），请求落到用户级 ~/.claude/settings.json 的端点——spawn env 注入的
-// provider 配置对路由完全无效。唯一可靠通道 = CLAUDE_CONFIG_DIR 下的 settings.json
-// env 块（p5 装置 40/40 有效 run 先例 + F/F2 探针验证）。
+// ACP 通过 claudeSettingsEnv() 把 provider 路由注入
+// `_meta.claudeCode.options.settings.env`，不写盘。claudeConfigDir/sweep 仅用于
+// 清理旧 CLI adapter 留下的历史目录（ISSUE-027）。
 //
 // 变异锚点：
-//   - 去掉 ensureClaudeConfigDir 的写入逻辑 → 落盘/幂等/并发用例红
-//   - sweep 误删 active/无哨兵目录 → sweep 用例红（评审 #1 + 攻击者审查哨兵方案）
-//   - 去掉 baseUrl scheme 校验 → scheme 用例红（攻击者审查 🟡）
-//   - rename-EPERM 容忍分支无自动化覆盖（同步函数单线程测不到竞态），见工单遗留段
+//   - sweep 误删 active/无哨兵目录 → sweep 用例红
+//   - 去掉 baseUrl scheme 校验 → scheme 用例红
 
 import {
   claudeSettingsEnv,
   claudeConfigDir,
-  ensureClaudeConfigDir,
   sweepAgentClaudeConfigDirs,
-  SCRUB_ENV_PREFIXES,
-  SCRUB_ENV_EXACT,
+  SENTINEL_FILE,
   type ClaudeProviderConfig,
 } from '@/lib/adapter/claude-code-env'
 import { composeSpawnEnv, isSessionNotFoundError, isPermanentError } from '@/lib/adapter/process-registry'
@@ -43,6 +37,15 @@ const CFG: ClaudeProviderConfig = {
 
 function makeRoot(): string {
   return mkdtempSync(join(tmpdir(), 'ah-claude-cfg-'))
+}
+
+/** 模拟旧 CLI adapter 留下的受管目录（sweep 只清带哨兵的 12-hex 目录）。 */
+function makeManagedDir(cfg: ClaudeProviderConfig, root: string): string {
+  const dir = claudeConfigDir(cfg, { root })!
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ env: claudeSettingsEnv(cfg) }, null, 2))
+  writeFileSync(join(dir, SENTINEL_FILE), 'ISSUE-027 managed by agenthub\n')
+  return dir
 }
 
 describe('claudeSettingsEnv（settings.json env 块内容）', () => {
@@ -103,81 +106,13 @@ describe('claudeConfigDir（目录派生，纯路径无 fs）', () => {
   })
 })
 
-describe('ensureClaudeConfigDir（mkdir + 原子写 settings.json）', () => {
-  it('创建目录并写入合法 settings.json', () => {
-    const root = makeRoot()
-    try {
-      const dir = ensureClaudeConfigDir(CFG, { root })!
-      expect(existsSync(join(dir, 'settings.json'))).toBe(true)
-      const parsed = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf-8'))
-      expect(parsed.env.ANTHROPIC_BASE_URL).toBe(CFG.baseUrl)
-      expect(parsed.env.ANTHROPIC_AUTH_TOKEN).toBe(CFG.apiKey)
-      expect(parsed.env.ANTHROPIC_MODEL).toBe(CFG.model)
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-  it('幂等：重复调用内容稳定（读同跳过写）', () => {
-    const root = makeRoot()
-    try {
-      const d1 = ensureClaudeConfigDir(CFG, { root })!
-      const before = readFileSync(join(d1, 'settings.json'), 'utf-8')
-      const d2 = ensureClaudeConfigDir(CFG, { root })!
-      expect(d2).toBe(d1)
-      expect(readFileSync(join(d2, 'settings.json'), 'utf-8')).toBe(before)
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-  it('配置变更 → 同 root 下内容被更新为新配置', () => {
-    const root = makeRoot()
-    try {
-      ensureClaudeConfigDir(CFG, { root })
-      const dir = ensureClaudeConfigDir({ ...CFG, model: 'glm-5.3-flashx' }, { root })!
-      expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf-8')).env.ANTHROPIC_MODEL).toBe('glm-5.3-flashx')
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-  it('重复调用幂等且结果合法（同线程下 Promise.all 串行执行，等价幂等路径）', async () => {
-    // 注（设计审查 🟡5）：ensure 是全同步函数，单线程 Promise.all 无交错——本用例证明幂等，
-    // 不覆盖 rename EPERM 容忍分支（claude-code-env.ts 的 catch 容忍路径）。该分支靠
-    // 「rename 失败 && 现内容===目标」三段条件推演 + 真实并发首启场景守护；为此扭曲产线
-    // 签名做注入不值得，见工单 ISSUE-027 遗留段。
-    const root = makeRoot()
-    try {
-      const [a, b] = await Promise.all([
-        ensureClaudeConfigDir(CFG, { root }),
-        ensureClaudeConfigDir(CFG, { root }),
-      ])
-      expect(a).toBeTruthy()
-      expect(b).toBeTruthy()
-      expect(a).toBe(b)
-      const parsed = JSON.parse(readFileSync(join(a!, 'settings.json'), 'utf-8'))
-      expect(parsed.env.ANTHROPIC_AUTH_TOKEN).toBe(CFG.apiKey)
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-  it('baseUrl/apiKey 缺失 → null 且不建任何子目录', () => {
-    const base = makeRoot()
-    try {
-      const root = join(base, 'nested')
-      expect(ensureClaudeConfigDir({ apiKey: 'k' }, { root })).toBeNull()
-      expect(existsSync(root)).toBe(false)
-    } finally {
-      rmSync(base, { recursive: true, force: true })
-    }
-  })
-})
-
 describe('sweepAgentClaudeConfigDirs（生命周期出清，评审 #1 + 安全审查 🔴 护栏）', () => {
   it('删除不在 active 集合内的 12-hex 目录，保留 active；返回被删清单', () => {
     const root = makeRoot()
     try {
-      const keep = ensureClaudeConfigDir(CFG, { root })!
-      const staleA = ensureClaudeConfigDir({ ...CFG, apiKey: 'sk_tr_old-a' }, { root })!
-      const staleB = ensureClaudeConfigDir({ ...CFG, apiKey: 'sk_tr_old-b' }, { root })!
+      const keep = makeManagedDir(CFG, root)
+      const staleA = makeManagedDir({ ...CFG, apiKey: 'sk_tr_old-a' }, root)
+      const staleB = makeManagedDir({ ...CFG, apiKey: 'sk_tr_old-b' }, root)
       // 干扰项：root 下的普通文件不删
       const strayFile = join(root, 'README.txt')
       writeFileSync(strayFile, 'keep me', 'utf-8')
@@ -196,7 +131,7 @@ describe('sweepAgentClaudeConfigDirs（生命周期出清，评审 #1 + 安全�
   it('🔴 非 12-hex 名形态的目录一律不删（root 误配/用户手工目录零删除面）', () => {
     const root = makeRoot()
     try {
-      const keep = ensureClaudeConfigDir(CFG, { root })!
+      const keep = makeManagedDir(CFG, root)
       const human = join(root, 'my-important-notes')
       const docs = join(root, 'a-very-long-directory-name-here')
       mkdirSync(human, { recursive: true })
@@ -213,7 +148,7 @@ describe('sweepAgentClaudeConfigDirs（生命周期出清，评审 #1 + 安全�
   it('🔴 哨兵护栏（攻击者审查 🟡）：同形 12-hex 但无哨兵的目录不删；空 active 只清带哨兵的自建目录', () => {
     const root = makeRoot()
     try {
-      const own = ensureClaudeConfigDir(CFG, { root })! // ensure 写入哨兵
+      const own = makeManagedDir(CFG, root) // 写入哨兵
       const foreign = join(root, 'aaaaaaaaaaaa') // 12-hex 同形但无哨兵（第三方/手工）
       mkdirSync(foreign, { recursive: true })
       const removed = sweepAgentClaudeConfigDirs([], { root })
@@ -233,18 +168,6 @@ describe('sweepAgentClaudeConfigDirs（生命周期出清，评审 #1 + 安全�
     } finally {
       rmSync(a, { recursive: true, force: true })
       rmSync(b, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('SCRUB 清单（spawn env 清洗，防用户级 settings/会话 env 泄漏进子 CLI）', () => {
-  it('前缀含 ANTHROPIC_ 与 CLAUDE_（对齐 p5 整段剥除；CLAUDE_CONFIG_DIR 由 config.env 后置覆盖）', () => {
-    expect(SCRUB_ENV_PREFIXES).toContain('ANTHROPIC_')
-    expect(SCRUB_ENV_PREFIXES).toContain('CLAUDE_')
-  })
-  it('精确键兜底 CLAUDECODE（无下划线不匹配前缀）与会话标识', () => {
-    for (const k of ['CLAUDECODE', 'AI_AGENT', 'CLAUDE_PID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN']) {
-      expect(SCRUB_ENV_EXACT).toContain(k)
     }
   })
 })
