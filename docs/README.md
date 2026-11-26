@@ -5,7 +5,7 @@
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
 - [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS；Phase 2.8 ACP 三助手已接通（实验，默认关闭）；`AGENTHUB_U14_ISOLATION=off`
-- [ACP 三助手真实验收（2026-11-22）](reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、刷新恢复、中文路径、角色改名、讨论；唯一剩余 Codex 任意工具白名单（用户后置）
+- [ACP 三助手真实验收（2026-11-22）](reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、刷新恢复、中文路径、角色改名、讨论；Codex 任意工具白名单已按 C 接受差异（仅策略提示）
 - [U14 固定输入真实 CLI 验收（2026-11-20）](reports/2026-11-20-u14-fixed-input-acceptance/README.md) — 三次全新 DB/项目、依赖链、`VERIFY_RESULT: PASS`、Accept/Reject/Rollback、analytics
 - [U14 收尾批次实现与 harness（2026-11-19）](reports/2026-11-19-u14-closeout/README.md) — `VERIFY_RESULT`、双路径门禁、redo 三段清理、质量门 parity；修复前 0/3 记录
 - [U14 真实 CLI golden path 报告（2026-11-19）](reports/2026-11-19-u14-golden-path/README.md) — 隔离/审查/回滚机制通过；本次系统验证未通过；analytics 基线已存；后续修复记录见报告 §8

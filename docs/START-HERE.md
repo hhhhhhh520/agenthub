@@ -202,5 +202,5 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 
 1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.7 U14** 与 **Phase 2.8 ACP 三助手**。
 2. U14 核心与收尾批次代码已实现，但 **flag 默认 off**；固定输入真实 CLI Run11/24/25 3/3 PASS。
-3. ACP 三助手实验接法默认 off；`AGENTHUB_AGENT_TRANSPORT=acp` 启用。除 Codex 任意工具白名单（用户后置）外，验收项已通过；证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
+3. ACP 三助手实验接法默认 off；`AGENTHUB_AGENT_TRANSPORT=acp` 启用。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
 4. 是否把 U14 或 ACP 接法改为默认由用户明确决定；在决定前保持 off。仍不做 P2–P6 独立重构。

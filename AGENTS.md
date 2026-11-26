@@ -10,7 +10,7 @@
 
 ## 下一阶段（2026-11-25）
 
-- ACP 三助手（OpenCode / Claude Code / Codex）实验接法已接入：`AGENTHUB_AGENT_TRANSPORT=acp` 启用，默认关闭；SDK 随项目，两个转接包在 `D:\agenthub-acp`，启动时不联网下载。除 Codex 任意内置工具白名单（用户决定后置）外，验收项已通过；证据见 `docs/reports/2026-11-22-acp-three-agent-acceptance/`。
+- ACP 三助手（OpenCode / Claude Code / Codex）实验接法已接入：`AGENTHUB_AGENT_TRANSPORT=acp` 启用，默认关闭；SDK 随项目，两个转接包在 `D:\agenthub-acp`，启动时不联网下载。验收项已通过；Codex 任意工具白名单按用户决定采用 C（接受差异，仅策略提示，不宣称等价）；证据见 `docs/reports/2026-11-22-acp-three-agent-acceptance/`。
 - U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）在 `feature/acp-agent-transport` 实现；固定输入 Run11/24/25 3/3 PASS；**默认 `AGENTHUB_U14_ISOLATION=off`，是否翻 on 等用户明确决定**。删除 worktree 前按路径/task ID 清理后台残留进程。
 - 接手先读 `docs/TODO-NEXT.md` Phase 2.7（U14）与 Phase 2.8（ACP）；默认路径仍是直接写 `Session.projectDir`，只有 U14 flag on 的任务型会话走隔离 worktree。ACP 硬规则见 `CLAUDE.md`「ACP 接法」。
 

@@ -1,6 +1,6 @@
 # ACP 三助手统一接入（OpenCode / Claude Code / Codex）
 
-> 状态：**实验接法，默认关闭；三个助手已接通。除 Codex 任意内置工具白名单（用户决定后置）外，普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论、供应商路由、工具限制均已验收**。`AGENTHUB_AGENT_TRANSPORT=acp` 才启用。旧 Claude Code / OpenCode 接法保留；U14 继续默认关闭。
+> 状态：**实验接法，默认关闭；三个助手已接通。普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论、供应商路由、Claude/OpenCode 工具限制均已验收；Codex 任意工具白名单按用户决定采用 C（接受差异，仅文档记录）**。`AGENTHUB_AGENT_TRANSPORT=acp` 才启用。旧 Claude Code / OpenCode 接法保留；U14 继续默认关闭。
 >
 > 验收证据：[`docs/reports/2026-11-22-acp-three-agent-acceptance`](../reports/2026-11-22-acp-three-agent-acceptance/README.md)
 
@@ -101,13 +101,13 @@ sessionId、任务级恢复标识丢失的问题。
 
 ## 8. 已知差异 / 未完成
 
-- **唯一剩余差异**：Codex 任意内置工具白名单（用户决定后置）；中文+空格路径、角色改名、U14 连续三次均已通过。
+- **已接受差异（2026-11-25，方案 C）**：Codex 没有 ACP 字段表达任意内置工具白名单。`CODEX_CONFIG` 只能强制 shell/web 开关；`apply_patch` 无法彻底关闭，Read/搜索依赖 shell。因此 `Agent.tools` 对 Codex 只是策略级提示，**不是安全边界**；不 fail-closed，也不做受管 MCP 工具层。需要严格工具限制时选 Claude 或 OpenCode。中文+空格路径、角色改名、U14 连续三次均已通过。
 - 讨论入口：`runDiscussion` 必须带 workDir（ACP cwd）；讨论 prompt 已带 topic。2026-11-25 三助手真实讨论通过，无跳过。
 - 截断：只有 `end_turn` 算成功；`max_tokens` / `max_turn_requests` / `refusal` 失败，半截内容不落 completed。
 - 停止：未确认终止保留 registry entry，二次 stop 可重试；真实 Claude 首次确认退出、二次 `total=0`，unconfirmed 路径由单测覆盖。
 - OpenCode ACP：inline primary agent 提供真 system prompt；inline provider 提供按 agent 供应商路由；permission 控制逐次确认。
 - Claude ACP：`_meta.claudeCode.options.settings` 提供供应商路由与 MDS 隔离，`tools` / `disallowedTools` 提供内置工具白名单。
 - Codex ACP：default 映射 `read-only`（编辑/命令前询问，允许后仍可写）；`auto` 映射 `agent`。
-  常见 shell/web 工具可用 `CODEX_CONFIG` 关闭；任意内置工具子集仍不等价（`apply_patch` 无法彻底关闭，Read/搜索依赖 shell）。
+  常见 shell/web 工具可用 `CODEX_CONFIG` 关闭；任意内置工具子集不等价（`apply_patch` 无法彻底关闭，Read/搜索依赖 shell）。按方案 C，此差异已接受为产品限制：不要在 UI/文档宣称 Codex 工具白名单被强制执行，也不要为此加 fail-closed。
 - 真实失败/重做、刷新恢复、中文+空格路径、角色改名、三助手讨论、U14 三次均已通过；刷新后需重新选择会话，选中态不自动恢复。
 - 不要把本接法当作安全沙箱；ACP 适配器仍是本机进程，系统提示与权限遵循各助手自身策略。

@@ -231,7 +231,7 @@
 
 ## Phase 2.8 — ACP 三助手统一接入（实验，默认关闭）
 
-> 状态：**OpenCode / Claude Code / Codex 已用同一 ACP v1 接法接入主流程**；`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，未设置时旧接法不变。普通/U14 混合、逐次确认、真实失败/重做、停止收尾、刷新恢复、中文+空格路径、角色改名、三助手讨论、供应商路由、Claude 工具白名单、OpenCode 真 system prompt、安全重试均通过；U14 固定输入已 3/3 PASS。**唯一剩余差异**：Codex 任意内置工具白名单，按用户决定后置。证据见 [`reports/2026-11-22-acp-three-agent-acceptance`](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
+> 状态：**OpenCode / Claude Code / Codex 已用同一 ACP v1 接法接入主流程**；`AGENTHUB_AGENT_TRANSPORT=acp` 才启用，未设置时旧接法不变。普通/U14 混合、逐次确认、真实失败/重做、停止收尾、刷新恢复、中文+空格路径、角色改名、三助手讨论、供应商路由、Claude 工具白名单、OpenCode 真 system prompt、安全重试均通过；U14 固定输入已 3/3 PASS。Codex 任意工具白名单按用户决定采用 **C：接受差异，仅文档记录**——`Agent.tools` 对 Codex 是策略级提示，不是安全边界。证据见 [`reports/2026-11-22-acp-three-agent-acceptance`](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
 
 - [x] SDK 作为项目依赖；两个转接包与缓存放 D 盘，AgentHub 启动不联网下载。
 - [x] 公共 ACP 客户端 + 三家启动/能力差异；只调用已声明能力。
@@ -253,9 +253,9 @@
 - [x] 角色改名：三家通过真实 Agent PUT 路由失效旧会话，下一轮使用新名字。
 - [x] U14 混合任务三次：Run11 / Run24 / Run25 均 `VERIFY_RESULT: PASS`，Accept/Reject/Accept/Rollback/Rollback 全 200，最终 baseline。
 - [x] U14 cleanup：严格清理结果作为权威；删除前按 worktree/task ID 清后台残留；ACP close 清理根进程退出后的 Windows 后代进程。
-- [ ] Codex 任意内置工具白名单等价（用户决定后置：`apply_patch` 无法彻底关闭，Read/搜索依赖 shell；需受管 MCP 工具层或接受策略级差异）。
+- [x] Codex 任意内置工具白名单：用户 2026-11-25 决定采用 **C（接受差异，仅文档记录）**。`CODEX_CONFIG` 只强制 shell/web 开关；`apply_patch` 无法彻底关闭，Read/搜索依赖 shell，任意子集不作为安全边界。预设组合可用，严格工具限制请选 Claude/OpenCode；受管 MCP 工具层（B）未实施。
 
-**门**：Codex 任意工具白名单是唯一剩余产品决策；未决定前不宣称“三家完全等价”，不默认开启 ACP/U14，不删除旧接法。
+**门**：Codex 工具白名单差异已按 C 接受，不再阻塞验收；仍不宣称“三家工具限制完全等价”。是否默认开启 ACP/U14、是否删除旧接法仍等用户单独决定。
 
 ## Phase 3 — LATER（触发式，不主动做）
 

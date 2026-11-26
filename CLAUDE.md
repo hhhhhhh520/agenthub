@@ -150,7 +150,7 @@ prisma/
 ### ACP 接法（实验，默认关闭）
 
 - `AGENTHUB_AGENT_TRANSPORT=acp` 才启用；未设置时旧 Claude/OpenCode 接法完全不变。Codex 只有 ACP。
-- Claude：provider/工具白名单/MDS 隔离走 `_meta.claudeCode.options`；OpenCode：inline provider + primary agent `system/default_agent`；Codex：常见 shell/web 策略，任意内置工具子集仍不等价。
+- Claude：provider/工具白名单/MDS 隔离走 `_meta.claudeCode.options`；OpenCode：inline provider + primary agent `system/default_agent`；Codex：常见 shell/web 策略，任意内置工具子集不等价。用户 2026-11-25 已按方案 C 接受该差异：Codex 的 `Agent.tools` 只是策略提示，不是安全边界；不要加 fail-closed，也不要宣称三家工具限制完全等价。
 - 未显式传 `permissionMode` 的后台调用 ask 自动拒绝；initialize/session/prompt 在 tool call 前最多重试 2 次，出现副作用后不重放。
 - 是否默认开启 ACP、是否删除旧接法由用户决定；未决定前不要翻开关或删旧路径。
 
