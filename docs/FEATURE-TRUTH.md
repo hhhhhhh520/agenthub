@@ -1,6 +1,6 @@
 # 功能真相对齐（Phase 0.2）
 
-> 日期：2026-11-25 | 基线：ACP 三助手唯一接法 + 等价化补强 + U14 收尾批次 | 方法：代码阅读、测试文件、真实 CLI 三助手混合任务、独立复核、真实供应商/工具探针。
+> 日期：2026-12-06 | 基线：ACP 三助手唯一接法 + U14 默认开启 + 三模型自主评测基线 | 方法：代码阅读、测试文件、真实 CLI 三助手混合任务、独立复核、真实供应商/工具探针、独立评测 DB 的三模型复刻评测。
 >
 > 目的：README 不再包含“代码里没有、demo 里也没发生”的功能。以后新增功能声明，先在这里补证据。
 
@@ -23,6 +23,8 @@
 | 可停止、可恢复：同会话串行；stop/delete 等真实退出；失败/阻塞可 redo | `session-lock.ts`、`cancellation.ts`、`stop/route.ts`；`session-stop-delete.test.ts`；**本轮真实 stop 测试** | ✅ 可用，有 1 个 UX 小缺口（见 §2） |
 | 流式与回放：SSE；过程事件落库；断线/刷新按 seq 补发 | `event-log.ts`、`events-replay.ts`、`use-chat.ts`；`event-log-*.test.ts`、`events-replay.test.ts` | ✅ 可用（未做真实断网演练） |
 | 内联产物：代码块、Web 预览、文件卡片、Diff（Accept/Reject）、Monaco 编辑器 | 解析器/组件/旧 accept API 存在；任务级 U14 路径见 §3 | ⚠️ **部分**：任务级 Accept/Reject 默认启用；artifact diff 未接线；Monaco 实际是 Diff 预览，不是通用编辑器 |
+| 复杂任务自主执行（三模型评测） | 2026-11-26 独立评测：11 任务中 1 个名义完成但无文件、1 个失败、9 个 pending；计划回退丢失 FastAPI 后端与 Codex；纠偏清理 `EPERM`；未进入编码 | ❌ **未达成**；证据见 [评测报告](reports/2026-11-26-three-model-autonomous-eval/README.md) |
+| 任务完成语义 | `u14-pipeline.ts` 先写 completed 再跑质量门；`structured-monitor.ts` 空 diff 跳过 S1；产品经理无文件仍 completed | ⚠️ **未证明完成**；Phase 2.9 设计见 [任务执行契约](design/task-execution-contract.md) |
 
 ---
 

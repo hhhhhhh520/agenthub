@@ -200,7 +200,8 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 
 ## 7. 下一步
 
-1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.7 U14** 与 **Phase 2.8 ACP 三助手**。
+1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.7 U14**、**Phase 2.8 ACP 三助手**、**Phase 2.9 任务执行可信化**。
 2. U14 核心与收尾批次代码已实现，**默认开启**；固定输入真实 CLI Run11/24/25 3/3 PASS。`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。
 3. ACP 三助手是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
-4. U14 已默认开启；仍需观察真实使用中的 worktree/清理问题，必要时用 `off` 回退。仍不做 P2–P6 独立重构。
+4. 2026-11-26 三模型自主复刻评测失败在编排与恢复层，未进入编码；当前先补 TaskContract / Proof of Done / Resource Ownership。设计见 [任务执行契约](design/task-execution-contract.md)，证据见 [评测报告](reports/2026-11-26-three-model-autonomous-eval/README.md)。
+5. U14 已默认开启；仍需观察真实使用中的 worktree/清理问题，必要时用 `off` 回退。Phase 2.9 完成前，不宣称“可自主完成大型复杂项目”。仍不做 P2–P6 独立重构。

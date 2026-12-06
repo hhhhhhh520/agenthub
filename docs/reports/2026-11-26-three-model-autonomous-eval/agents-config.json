@@ -1,0 +1,73 @@
+[
+  {
+    "name": "产品经理",
+    "id": "f3e8c55a-cc6c-46e2-920a-de274629bb1f",
+    "platform": "opencode",
+    "model": "opencode-go/hungerg-free",
+    "tools": [
+      "Read",
+      "Glob",
+      "Grep"
+    ]
+  },
+  {
+    "name": "架构师",
+    "id": "47fbcca3-280a-4751-9cdc-0868dd761b63",
+    "platform": "claude-code",
+    "model": "",
+    "tools": [
+      "Read",
+      "Glob",
+      "Grep"
+    ]
+  },
+  {
+    "name": "前端工程师",
+    "id": "c358307c-746c-4946-a581-19ab8dbdc387",
+    "platform": "opencode",
+    "model": "opencode-go/hungerg-free",
+    "tools": [
+      "Read",
+      "Write",
+      "Edit",
+      "Bash",
+      "Glob",
+      "Grep"
+    ]
+  },
+  {
+    "name": "后端工程师",
+    "id": "b4c96d63-5ca8-47f6-a489-e9bbe338543d",
+    "platform": "codex",
+    "model": "gpt-6-luna",
+    "tools": [
+      "Read",
+      "Write",
+      "Edit",
+      "Bash",
+      "Glob",
+      "Grep"
+    ]
+  },
+  {
+    "name": "测试工程师",
+    "id": "1a830bf6-a141-4d12-9705-4c8ebc21b602",
+    "platform": "claude-code",
+    "model": "",
+    "tools": [
+      "Read",
+      "Write",
+      "Edit",
+      "Bash",
+      "Glob",
+      "Grep"
+    ]
+  },
+  {
+    "name": "Orchestrator",
+    "id": "27606b12-dbc0-43d6-920e-dad0288255ac",
+    "platform": "opencode",
+    "model": "opencode-go/hungerg-free",
+    "tools": []
+  }
+]

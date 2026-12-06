@@ -4,8 +4,9 @@
 
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
-- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手已是唯一接法
+- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化待做
 - [ACP 三助手真实验收（2026-11-22）](reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、刷新恢复、中文路径、角色改名、讨论；Codex 任意工具白名单已按 C 接受差异（仅策略提示）
+- [三模型自主复刻评测（2026-11-26）](reports/2026-11-26-three-model-autonomous-eval/README.md) — **失败基线**：计划回退丢失后端/Codex、只读角色接写文件、无文件 completed、纠偏 `EPERM`；未进入编码
 - [U14 固定输入真实 CLI 验收（2026-11-20）](reports/2026-11-20-u14-fixed-input-acceptance/README.md) — 三次全新 DB/项目、依赖链、`VERIFY_RESULT: PASS`、Accept/Reject/Rollback、analytics
 - [U14 收尾批次实现与 harness（2026-11-19）](reports/2026-11-19-u14-closeout/README.md) — `VERIFY_RESULT`、双路径门禁、redo 三段清理、质量门 parity；修复前 0/3 记录
 - [U14 真实 CLI golden path 报告（2026-11-19）](reports/2026-11-19-u14-golden-path/README.md) — 隔离/审查/回滚机制通过；本次系统验证未通过；analytics 基线已存；后续修复记录见报告 §8
@@ -16,6 +17,7 @@
 ## 设计文档
 
 - [ACP 三助手统一接入](design/acp-agent-transport.md) — **唯一接法**；OpenCode/Claude/Codex 共用 ACP v1、恢复标识、权限/停止、MCP 转换与差异
+- [任务执行契约（提案）](design/task-execution-contract.md) — **Phase 2.9**：TaskContract / Proof of Done / Resource Ownership，修复计划回退、假完成、清理 EPERM
 - [U14 隔离工作区与任务级回滚](design/u14-isolated-workspace.md) — **已实现并验收 3/3，默认开启（`AGENTHUB_U14_ISOLATION=off` 可回退；固定输入真实 CLI Run6/7/8 PASS；收尾批次/质量门 parity 已完成）**：session 私有 git + task worktree、任务级 Diff/Accept/Reject/Rollback、恢复日志
 - [v2 设计决策](design/agenthub-v2-design-decisions.md) — 22 项历史架构决策；#12「Orchestrator 固定 LLM API」已被 CLI-first 取代（见 CLAUDE.md）
 - [卓越路线图](design/roadmap-to-excellence.md) — 对标 Codeg 的工程质量路线图（v59：CI 门禁/coverage、架构守卫、SSE 重放/取消安全、锁队列/取消、批次审计、双维度权限、MCP 最新消息分页、v2 migration 回填、P5 路径隔离、parser CRLF/行号/metadata；Round 7 三项补修待复核）

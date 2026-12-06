@@ -1,6 +1,6 @@
-# AgentHub 下一阶段 TODO（2026-11-17）
+# AgentHub 下一阶段 TODO（2026-12-06）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**188 files / 1774 passed / 5 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化待做（三模型评测失败，未进入编码）** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**188 files / 1774 passed / 5 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -257,6 +257,19 @@
 - [x] ACP-only 收口：删除 `ClaudeCodeAdapter` / `OpenCodeAdapter`、`AgentTransport` 与 `AGENTHUB_AGENT_TRANSPORT`；`createAdapter()` 固定返回 `AcpAdapter`；共享 `opencode-config.ts` 保留 provider/owner 辅助。
 
 **门**：Codex 工具白名单差异已按 C 接受，ACP 已是唯一接法；仍不宣称“三家工具限制完全等价”。U14 已默认开启，保留 `off` 逃生门。
+
+## Phase 2.9 — 任务执行可信化（P0，设计已出，未实现）
+
+> 背景：2026-11-26 三模型自主复刻评测失败在编排与恢复层，未进入编码。11 个任务中 1 个“名义完成但无文件”、1 个失败、9 个 pending；Codex 未获任务。证据见 [`reports/2026-11-26-three-model-autonomous-eval`](reports/2026-11-26-three-model-autonomous-eval/README.md)，设计见 [`design/task-execution-contract.md`](design/task-execution-contract.md)。
+
+- [ ] **TaskContract + Plan Compiler**：新增 `src/lib/contracts/task-contract.ts`、`src/lib/services/plan-compiler.ts`；校验需求覆盖、能力匹配、文件重叠、验收命令、技术栈一致。删除 `alignment.ts` 中 `parseJSON` 失败后调用 `decomposeTasks(originalRequest, 角色名)` 的有损回退，改为同一架构师带完整上下文做 JSON repair，仍失败则 `PLAN_INVALID`。
+- [ ] **Proof of Done**：新增 `src/lib/services/task-proof.ts`；`in_progress → reviewing → completed`，proof 全绿才 completed；检查交付文件存在、`mustChange` 真实变化、`blocked_reason` 为空、schema、验收命令退出码、文件边界。空 diff 改三态 `audit_unavailable / no_change / changed`。
+- [ ] **Resource Ownership**：新增 `src/lib/u14/lifecycle.ts` 统一清理；先杀 task 级进程再删 worktree；`actions.ts`、纠偏、redo、reconcile、session delete、启动恢复全部走同一入口；清理失败进入 `cleanup_pending`，不得把内容任务标 failed。
+- [ ] **能力调度**：派发前校验 `contract.capabilities.requiredTools ⊆ agent.allowedTools`；只读角色不得接写文件任务；文档角色给 `Write/Edit` 或由服务端落盘。
+- [ ] **回归测试**：TaskContract 拒绝后端缺失/能力不匹配；Proof 拒绝无文件与 `blocked_reason`；cleanup 模拟残留进程进入 `cleanup_pending` 并重试；`创建可运行代码 + 助手` 不误路由。
+- [ ] **重跑评测**：同一份 `EVAL_SPEC.md`，计划必须含 FastAPI 后端、React 前端、Codex 任务；所有 completed 有 `proof.json` 和真实命令退出码。
+
+**门**：Phase 2.9 未完成前，不宣称“可自主完成大型复杂项目”；复杂项目评测只作为能力基线，不作为交付承诺。
 
 ## Phase 3 — LATER（触发式，不主动做）
 

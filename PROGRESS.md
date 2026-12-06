@@ -357,6 +357,7 @@
 | ACP 三助手统一接入（实验，默认关闭） | 新增 `@agentclientprotocol/sdk@2.9.1`（项目依赖）；`claude-agent-acp@0.109.1` / `codex-acp@2.9.0` 安装到 `D:\agenthub-acp`，cache 到 `D:\opencode-cache\npm`。新增 `acp-adapter.ts` / `acp-agents.ts` / `resume-id.ts`；ProcessRegistry 外部 entry（stop/delete/权限 requestId）；`AGENTHUB_AGENT_TRANSPORT=acp` 统一开关，旧接法保留。修复批次 `executeTaskBatch` 丢任务级 `sessionId`；`buildMCPConfig` 在 `next start` 未编译 MCP 时回退 `npx tsx`；Claude 插件 `Notice:` 不再污染结果；U14 Reject 复用严格 worktree 清理。真实 Run9 普通混合 + Run11 U14 混合均 `VERIFY_RESULT: PASS`，三家工具均参与；Run11 Accept/Reject/Accept/Rollback/Rollback 全 200，最终 baseline。Claude 允许/拒绝/停止实测；OpenCode/Codex 默认工作区内写入不逐次确认。停止边界：已取消会话 spawn 前 fail-fast；登记失败先收养为 external entry 再终止，检查 Windows taskkill 退出码，失败保留 unconfirmed 供 Stop 重试；三条回归含反向验证。逐次确认：OpenCode 注入 `OPENCODE_CONFIG_CONTENT`（default ask / auto allow），Codex default 改 `read-only`（写入前询问）；真实探针各 1 次 permission_request 且允许后写入。停止/失败重做/恢复：Claude 真实停止二次确认，三家杀进程后 redo 200 完成，刷新重开可选回结果（选中态不自动恢复）。等价化补强：Claude `_meta` 供应商路由/工具白名单/MDS 隔离，OpenCode inline provider + 真 system prompt，Codex 常见工具策略，后台 ask 自动拒绝，initialize/session/new/prompt 在副作用前最多重试 2 次。剩余验收：中文+空格路径、角色改名三家通过；三助手讨论通过；U14 Run11/24/25 三次 PASS；修复 U14 粘滞 cleanup 标志与 task 级后台进程残留。全量 194 files / 1862 passed / 5 skipped，build ✓。2026-11-25 用户决定 C：Codex 任意工具白名单接受差异，仅文档记录（`Agent.tools` 对 Codex 仅是策略提示）。U14 与 ACP 均默认 off | 2026-11-22 |
 | ACP-only 收口（唯一接法） | 删除 `ClaudeCodeAdapter` / `OpenCodeAdapter` / `AgentTransport` / `AGENTHUB_AGENT_TRANSPORT`；`createAdapter()` 固定返回 `AcpAdapter`；共享 `opencode-config.ts` 保留 provider/owner 辅助，`opencode-permissions.ts` 只保留 ACP permission 模型。删除 7 个旧 adapter/集成测试，改写工厂、opencode-provider、ProcessRegistry、multi-provider 与权限用例；`claude-cfg-maintenance-sweep` 改指向新配置模块。全量 187 files / 1771 passed / 5 skipped，build ✓，改动文件 ESLint 0 error。U14 仍默认 off；回退点 tag `archive/pre-acp-only-2026-11-25` | 2026-11-25 |
 | U14 默认开启 | `isU14Enabled()` 改为未设置即开启，显式 `AGENTHUB_U14_ISOLATION=off` 才回退旧路径；新增 `tests/u14-config.test.ts` 覆盖默认/off/on；8 个 legacy execution 测试显式 stub off，保持旧流水线断言。全量 188 files / 1774 passed / 5 skipped，build ✓，改动文件 ESLint 0 error | 2026-11-26 |
+| 三模型自主复刻评测（失败基线） | 独立 DB/项目；OpenCode HungerG Free + Claude 本地 DeepSeek v4.1flash + Codex gpt-6-luna。11 任务中 1 个名义完成但 `docs/requirements.md` 不存在、1 个 failed、9 个 pending；计划回退丢失 FastAPI/Codex；纠偏清理遇 `EPERM`，task 级 mempalace 残留进程持有 worktree；未进入编码。根因归类为 TaskContract / Proof of Done / Resource Ownership 缺失；设计见 `docs/design/task-execution-contract.md` | 2026-11-26 |
 
 ### ⏳ 进行中
 
@@ -364,6 +365,7 @@
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
 | U14 隔离工作区 / 任务级回滚 / Diff Accept | **核心与收尾批次实现完成；2026-11-26 起默认开启（`off` 为逃生门）；确定性 parity harness 已过；固定输入真实 CLI 3/3 PASS** |
+| Phase 2.9 任务执行可信化 | **设计已出，未实现**：TaskContract + Plan Compiler、Proof of Done、Resource Ownership；完成前不宣称可自主完成大型复杂项目 |
 
 ### 📋 待办（2026-09-20 更新）
 

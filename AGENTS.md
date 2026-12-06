@@ -8,11 +8,12 @@
 4. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14 已默认开启，`AGENTHUB_U14_ISOLATION=off` 可回退；U15 待做）
 5. Prisma 操作前确认 v7 API（不是 v5/v6）；schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢数据）
 
-## 下一阶段（2026-11-25）
+## 下一阶段（2026-12-06）
 
 - ACP 三助手（OpenCode / Claude Code / Codex）是**唯一接法**：SDK 随项目，两个转接包在 `D:\agenthub-acp`，启动时不联网下载。验收项通过；Codex 任意工具白名单按用户决定采用 C（接受差异，仅策略提示，不宣称等价）；证据见 `docs/reports/2026-11-22-acp-three-agent-acceptance/`。旧 Claude/OpenCode CLI adapter 已删除，`AGENTHUB_AGENT_TRANSPORT` 开关已移除。
 - U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）在 `feature/acp-agent-transport` 实现；固定输入 Run11/24/25 3/3 PASS；**2026-11-26 起默认开启，`AGENTHUB_U14_ISOLATION=off` 是逃生门**。删除 worktree 前按路径/task ID 清理后台残留进程。
-- 接手先读 `docs/TODO-NEXT.md` Phase 2.7（U14）与 Phase 2.8（ACP）；任务型会话默认走隔离 worktree，只有显式 `AGENTHUB_U14_ISOLATION=off` 才直接写 `Session.projectDir`。ACP 硬规则见 `CLAUDE.md`「ACP 接法」。
+- 接手先读 `docs/TODO-NEXT.md` Phase 2.7（U14）、Phase 2.8（ACP）与 **Phase 2.9（任务执行可信化）**；任务型会话默认走隔离 worktree，只有显式 `AGENTHUB_U14_ISOLATION=off` 才直接写 `Session.projectDir`。ACP 硬规则见 `CLAUDE.md`「ACP 接法」。
+- **Phase 2.9 未完成前，不要把 `completed` 当交付证明，也不要宣称可自主完成大型复杂项目。** 任务契约/Proof of Done/Resource Ownership 设计见 `docs/design/task-execution-contract.md`，失败基线见 `docs/reports/2026-11-26-three-model-autonomous-eval/`。
 
 ## UX 身份与权限红线
 

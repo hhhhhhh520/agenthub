@@ -1,0 +1,12 @@
+Residual processes observed after architect task failure (2026-11-26):
+
+PID 15992, parent 26108, python.exe
+D:\python\project\.venv\Scripts\python.exe -m mempalace mine C:\Users\18387\.claude\projects\D--agenthub-eval-phone-pick-20261126-workspaces-5af3affd-d553-4bd2-9936-00bf2c3c0895-tasks-6e36a35d-3a08-4b1b-b16d-d24d3a1024d7 --mode convos --wing sessions
+
+PID 20692, parent 15992, python.exe
+"D:\python\3.12.10\python.exe" -m mempalace mine C:\Users\18387\.claude\projects\D--agenthub-eval-phone-pick-20261126-workspaces-5af3affd-d553-4bd2-9936-00bf2c3c0895-tasks-6e36a35d-3a08-4b1b-b16d-d24d3a1024d7 --mode convos --wing sessions
+
+Cleanup error:
+EPERM, Permission denied: \\?\D:\agenthub-eval-phone-pick-20261126\workspaces\5af3affd-d553-4bd2-9936-00bf2c3c0895\tasks\6e36a35d-3a08-4b1b-b16d-d24d3a1024d7
+
+Both task-scoped processes were terminated manually after evidence capture. The evaluation server was then stopped.

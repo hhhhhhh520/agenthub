@@ -1,0 +1,298 @@
+# 任务执行契约：TaskContract / Proof of Done / Resource Ownership
+
+> 状态：**设计提案，未实现** | 日期：2026-12-06 | 依据：[三模型自主复刻评测](../reports/2026-11-26-three-model-autonomous-eval/README.md)
+
+## 1. 要解决的问题
+
+2026-11-26 的三模型评测暴露了五个现象：
+
+1. “创建代码 + 助手”被误判为创建 Agent。
+2. 架构师详细方案在计划解析失败后被有损回退，丢失 FastAPI 后端与 Codex 任务。
+3. 只读产品经理被分配写文档任务。
+4. 没有落盘 `docs/requirements.md` 的任务仍被标记 `completed`。
+5. 纠偏清理 worktree 时遇到 `EPERM`，task 级残留进程持有目录，整条依赖链堵死。
+
+共同根因不是模型能力，而是缺少三组跨阶段不变量：
+
+- **任务契约**：意图、能力、交付物、验收、资源策略没有一份权威定义。
+- **完成证明**：系统把“Agent 回复结束”当成“任务完成”。
+- **资源所有权**：文件、进程、状态没有统一生命周期。
+
+## 2. 总原则
+
+任务不是一次 LLM 调用，而是一笔事务：
+
+```text
+需求清单
+  → Plan Compiler（编译与校验）
+  → TaskContract（权威契约）
+  → Capability Scheduler（能力匹配派发）
+  → Executor（隔离执行）
+  → Proof Verifier（证明完成）
+  → completed
+
+Resource Lifecycle 贯穿：
+spawn → 跟踪 → 停止 → 清进程 → 删 worktree → 验证清理
+```
+
+## 3. TaskContract
+
+### 3.1 类型
+
+新增 `src/lib/contracts/task-contract.ts`：
+
+```ts
+export interface TaskContract {
+  version: 1
+  taskId: string
+  requirementIds: string[]
+
+  intent: {
+    goal: string
+    nonGoals: string[]
+  }
+
+  capabilities: {
+    requiredTools: string[]
+    allowedPaths: string[]
+    allowNetwork: boolean
+    allowBackgroundProcesses: boolean
+  }
+
+  deliverables: Array<{
+    path: string
+    kind: 'file' | 'test' | 'command-result'
+    required: boolean
+    mustChange: boolean
+  }>
+
+  acceptance: {
+    commands: Array<{
+      cwd: string
+      command: string
+      args: string[]
+      timeoutMs: number
+      required: boolean
+    }>
+    schemaMode: 'hard' | 'soft' | 'none'
+    allowNoChange: boolean
+  }
+
+  budget: {
+    maxCorrections: number
+    deadlineMs: number
+  }
+
+  cleanup: {
+    worktree: boolean
+    terminateProcesses: boolean
+  }
+}
+```
+
+### 3.2 计划编译
+
+新增 `src/lib/services/plan-compiler.ts`。职责：
+
+1. 接收需求清单、架构方案、可用 Agent/能力。
+2. 产出 `Plan { requirements, tasks: TaskContract[] }`。
+3. 在创建 Task 前做硬校验。
+
+必须校验：
+
+- 每个 `requirementId` 至少被一个任务覆盖。
+- 每个任务都有 `assignedAgent`。
+- `contract.capabilities.requiredTools ⊆ agent.allowedTools`。
+- 文件重叠任务必须有依赖关系。
+- 代码任务必须有验收命令，或显式 `tests: not-required` 理由。
+- 技术栈、`declaredFiles` 后缀、验收命令一致。
+- 禁止“规格要求后端，计划只有前端”这类覆盖缺口。
+
+### 3.3 禁止有损回退
+
+当前 `alignment.ts:379-394`：
+
+```text
+架构师自由文本 → parseJSON 失败 → decomposeTasks(原始需求 + 角色名)
+```
+
+改为：
+
+```text
+架构师输出 architecture.md + plan.json
+→ 解析 plan.json
+→ 失败：把 architecture.md + 需求清单 + 角色能力交给同一架构师做严格 JSON repair
+→ 仍失败：停止，报 PLAN_INVALID
+```
+
+不再调用信息更少的 `decomposeTasks()` 兜底。
+
+### 3.4 持久化（v1 不改 Prisma）
+
+- 契约文件：`<AGENTHUB_WORKSPACE_ROOT>/contracts/<sessionId>/<taskId>.json`
+- `Task.trace` 追加 `contract` 事件：`contractId`、`hash`、`version`、路径。
+- 每次执行前校验 hash；契约被改写则拒绝运行。
+- `Task.declaredFiles` 仍保留，用于现有审计兼容；契约是权威来源。
+
+## 4. Proof of Done
+
+### 4.1 状态顺序
+
+```text
+pending → in_progress → reviewing → completed
+              ↑             ↓
+              └── correction
+```
+
+- `Task.status` 是 String，可直接扩展 `reviewing`，不需要 migration。
+- 在 `reviewing` 期间跑质量门；全绿才写 `completed`。
+- 现有 `u14-pipeline.ts:533-543` 先 completed、`635-650` 后质量门的顺序必须反过来。
+
+### 4.2 证明器
+
+新增 `src/lib/services/task-proof.ts`：
+
+```ts
+verifyTaskProof({
+  contract,
+  worktree,
+  baseSha,
+  commitSha,
+  result,
+  changedFiles,
+}): Promise<TaskProof>
+```
+
+检查：
+
+1. `required` 交付物存在。
+2. `mustChange` 文件出现在 task diff；无变化必须 `allowNoChange: true`。
+3. result JSON 的 `blocked_reason` 为空。
+4. `schemaMode` 按契约执行，`hard` 不通过即失败。
+5. 验收命令在 worktree 真实执行，记录退出码/耗时/输出摘要。
+6. 文件边界与 sensitive path 审计通过。
+7. 独立测试/审查是第二道，不能替代文件、diff、退出码。
+
+### 4.3 空 diff 三态
+
+当前 `structured-monitor.ts:56-65` 在 `changedFiles.length === 0` 时跳过 S1，导致零产出可完成。改为：
+
+```text
+audit_unavailable → 重试测量，不判任务失败
+no_change         → 契约不允许无变化时失败
+changed           → 正常检查 declaredFiles
+```
+
+### 4.4 Proof 落盘
+
+`<AGENTHUB_WORKSPACE_ROOT>/proofs/<sessionId>/<taskId>.json`：
+
+```json
+{
+  "contractHash": "...",
+  "deliverables": [{ "path": "docs/requirements.md", "exists": true, "changed": true }],
+  "commands": [{ "command": "pytest -q", "exitCode": 0, "durationMs": 1234 }],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "verifiedAt": "..."
+}
+```
+
+`Task.trace` 记录 `proof` 事件和 hash。
+
+## 5. Resource Ownership
+
+### 5.1 唯一清理入口
+
+新增 `src/lib/u14/lifecycle.ts`：
+
+```ts
+destroyTaskWorkspace({ sessionId, taskId, workspaceRoot }): Promise<WorkspaceCleanupResult>
+```
+
+顺序：
+
+1. workspace 标 `cleanup_pending`。
+2. 取消 ACP session。
+3. 杀任务进程树。
+4. 全系统扫描 task ID、worktree 路径、Claude 编码路径，杀残留。
+5. 等待进程退出与文件句柄释放。
+6. `git worktree remove`。
+7. 删除 `task/<taskId>` 分支。
+8. 验证目录/注册项/分支均不存在。
+9. 标 `clean`，记录证据。
+
+所有入口必须使用它：`actions.ts`、`u14-pipeline.ts` 纠偏、redo route、`reconcile.ts`、session delete、启动恢复。禁止在 lifecycle 外直接调用 `removeTaskWorktreeStrict()`。
+
+### 5.2 清理状态与内容状态分离
+
+- `Task.status`：`pending / in_progress / reviewing / completed / failed / blocked`
+- workspace 状态放 U14 `meta.json`：`active / cleanup_pending / clean`
+
+清理失败不能把内容任务标 `failed`；应保留 proof/result，进入 `cleanup_pending` 并重试。redo 先确保 workspace clean，再重置内容状态。
+
+### 5.3 进程 containment
+
+- **v1**：统一 reaper + 三重匹配 + 1s/3s/9s 重试。
+- **v2**：Windows Job Object，每 task 一个 Job，ACP 根进程及后代加入，禁止 breakaway，关闭 Job 强杀全部。Job Object 或容器才是真正的资源边界。
+
+## 6. 能力调度
+
+新增 `validateTaskAssignment(contract, agent)`：
+
+```text
+contract.capabilities.requiredTools ⊆ agent.allowedTools
+```
+
+不满足则拒绝计划。
+
+文档角色有两种处理：
+
+1. 给产品经理/架构师增加 `Write/Edit`，用 U14 worktree + `declaredFiles` 限制到 `docs/**`。
+2. 保持只读，由服务端把结构化返回落盘。
+
+推荐 1；派发前校验比 prompt 可靠。
+
+## 7. 落地顺序
+
+### Phase 0：回归测试
+
+- `tests/task-contract.test.ts`：后端缺失、能力不匹配时拒绝计划。
+- `tests/task-proof.test.ts`：无文件/`blocked_reason` 不能 completed；显式 `allowNoChange` 才允许零变更。
+- `tests/u14-cleanup.test.ts`：纠偏先回收进程；模拟残留进程进入 `cleanup_pending`；重试成功。
+- `tests/chat-router.test.ts`：“创建可运行代码 + 助手”不误路由。
+
+### Phase 1：TaskContract + Plan Compiler
+
+计划正确、能力匹配、契约落盘。
+
+### Phase 2：Proof of Done
+
+completed 后移，所有任务先 reviewing，proof 通过才 completed。
+
+### Phase 3：Resource Lifecycle
+
+统一清理入口，补 Job Object，清理失败可重试。
+
+### Phase 4：自主批准
+
+新增 `autonomy: supervised | auto`。`auto` 只自动批准通过契约、能力、预算校验的计划。
+
+## 8. 验收标准
+
+用同一份 `EVAL_SPEC.md` 重跑，必须同时满足：
+
+- 计划包含 FastAPI 后端、React 前端、Codex 后端任务。
+- 只读角色不会接到写文件任务。
+- 没落盘的任务不可能 completed。
+- 纠偏清理先杀残留进程，不再 `EPERM`。
+- 清理失败不会把内容任务误标 failed。
+- 所有 completed 任务都有 `proof.json` 和真实命令退出码。
+
+## 9. 明确不做
+
+- 不为了通过评测放宽 `blocked_reason`、schema 或文件检查。
+- 不把 LLM 审查当作唯一完成证明。
+- 不在没有 Job Object/容器时宣称“安全沙箱”。
+- 不新增永久双写兼容；v1 用现有字段与 workspace 文件，后续如加 DB 字段需单独决策。
