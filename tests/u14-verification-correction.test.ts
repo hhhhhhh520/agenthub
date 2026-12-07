@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 /**
  * Verification-failure → upstream correction → verification rerun → PASS.
@@ -12,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  */
 
 const state = vi.hoisted(() => ({
+  tempRoot: '',
   rows: new Map<string, Record<string, unknown>>(),
   codeRuns: 0,
   verifyRuns: 0,
@@ -91,9 +95,12 @@ vi.mock('@/lib/u14/workspace', () => ({
     tasksDir: '/ws/tasks', backupsDir: '/ws/backups',
     metaPath: '/ws/meta.json', manifestPath: '/ws/manifest.json', emptyHooksDir: '/ws/hooks',
   }),
-  createTaskWorktree: async ({ taskId }: { taskId: string }) => ({
-    sessionId: 's1', taskId, path: `/wt/${taskId}`, branch: `task/${taskId}`, baseSha: 'base',
-  }),
+  createTaskWorktree: async ({ taskId }: { taskId: string }) => {
+    const wt = join(state.tempRoot, 'wt', taskId)
+    mkdirSync(wt, { recursive: true })
+    if (taskId === 'code') writeFileSync(join(wt, 'a.ts'), 'export const a = 1\n', 'utf8')
+    return { sessionId: 's1', taskId, path: wt, branch: `task/${taskId}`, baseSha: 'base' }
+  },
   commitTaskChanges: async () => 'base',
   getTaskDiff: async ({ taskId }: { taskId: string }) => (
     taskId === 'verify-1' ? { files: [], diff: '' } : { files: ['a.ts'], diff: 'diff --git a/a.ts b/a.ts' }
@@ -156,6 +163,8 @@ vi.mock('@/lib/execution/quality-gates', () => ({
 import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
 
 beforeEach(() => {
+  state.tempRoot = mkdtempSync(join(tmpdir(), 'u14-ver-corr-'))
+  vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', join(state.tempRoot, 'workspaces'))
   state.rows.clear()
   state.codeRuns = 0
   state.verifyRuns = 0
@@ -165,6 +174,11 @@ beforeEach(() => {
   state.cleanupCalls.length = 0
   state.rows.set('code', task('code', '创建代码文件', '["a.ts"]'))
   state.rows.set('verify-1', task('verify-1', '[系统验证任务] 验证产出物', '[]', '["code"]'))
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  if (state.tempRoot) rmSync(state.tempRoot, { recursive: true, force: true })
 })
 
 describe('U14 verification-failure upstream correction', () => {

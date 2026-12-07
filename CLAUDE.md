@@ -153,11 +153,10 @@ prisma/
 - **中文乱码检测**：`POST /api/sessions` 检测 `hasLoneSurrogates(title)` 拒绝 GBK 误编 UTF-8 的请求，返回 400
 - **附件上传安全**：10MB 文件大小限制 + mimeType 白名单 + UUID 文件名防路径遍历 + 路径遍历防护（resolved path 必须在 uploads/ 内）
 
-### 任务完成语义（Phase 2.9 前）
+### 任务完成语义（Phase 2.9）
 
-- `Task.status=completed` 当前只表示执行流结束，不等于交付已验证；不要对外宣称任务已完成。
-- `u14-pipeline.ts` 先写 completed 再跑质量门；`structured-monitor.ts` 在空 diff 时跳过 S1，存在“无文件 completed”盲区。Phase 2.9 改为 proof 通过才 completed。
-- 纠偏/redo/reconcile 直接调用 `removeTaskWorktreeStrict()`，未统一回收 task 级残留进程；清理必须走 `u14/lifecycle.ts`（待实现）。
+- 单任务状态顺序为 `pending → in_progress → reviewing → completed`；必须通过 `task-proof.ts`（交付文件存在、三态 diff、`blocked_reason` 为空、schema、验收命令真实退出码、文件边界）并落盘 `proofs/<sessionId>/<taskId>.json` 后才写 `completed`。
+- 所有 worktree 清理（Accept/Reject/Rollback、纠偏、redo、reconcile、session delete、启动恢复）统一走 `src/lib/u14/lifecycle.ts`（先回收进程树再删 worktree，失败进 `cleanup_pending` 不把内容任务标 `failed`）；仍不宣称可零人工介入自主完成大型复杂项目。
 
 ### 适配器层
 

@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
+let tempRoot = ''
 const rows = new Map<string, Record<string, unknown>>()
 const transitionCalls: string[] = []
 const events: Array<{ type?: string; content?: string }> = []
@@ -56,11 +60,16 @@ vi.mock('@/lib/u14/workspace', () => ({
     tasksDir: '/ws/tasks', backupsDir: '/ws/backups',
     metaPath: '/ws/meta.json', manifestPath: '/ws/manifest.json', emptyHooksDir: '/ws/hooks',
   }),
-  createTaskWorktree: async ({ taskId }: { taskId: string }) => ({
-    sessionId: 's1', taskId, path: `/wt/${taskId}`, branch: `task/${taskId}`, baseSha: 'base',
-  }),
+  createTaskWorktree: async ({ taskId }: { taskId: string }) => {
+    const wt = join(tempRoot, 'wt', taskId)
+    mkdirSync(wt, { recursive: true })
+    if (taskId === 'code') writeFileSync(join(wt, 'a.ts'), 'export const a = 1\n', 'utf8')
+    return { sessionId: 's1', taskId, path: wt, branch: `task/${taskId}`, baseSha: 'base' }
+  },
   commitTaskChanges: async () => 'base',
-  getTaskDiff: async () => ({ files: [], diff: '' }),
+  getTaskDiff: async ({ taskId }: { taskId: string }) => (
+    taskId === 'verify-1' ? { files: [], diff: '' } : { files: ['a.ts'], diff: '+export const a = 1' }
+  ),
   quarantineUndeclared: () => {},
   copySensitiveEvidence: () => {},
   readMeta: () => ({ operation: null, activeBatch: null, acceptedSha: 'base', acceptedOrder: [] }),
@@ -102,6 +111,8 @@ vi.mock('@/lib/execution/quality-gates', () => ({
 import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
 
 beforeEach(() => {
+  tempRoot = mkdtempSync(join(tmpdir(), 'u14-ver-gate-'))
+  vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', join(tempRoot, 'workspaces'))
   rows.clear()
   rows.set('code', task('code', '创建代码文件', '["a.ts"]'))
   rows.set('verify-1', task('verify-1', '[系统验证任务] 验证产出物是否真实可用', '[]', '["code"]'))
@@ -109,6 +120,11 @@ beforeEach(() => {
   events.length = 0
   batchResult = 'VERIFY_RESULT: FAIL'
   batchFailedIds = []
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  if (tempRoot) rmSync(tempRoot, { recursive: true, force: true })
 })
 
 describe('U14 system verification completion gate', () => {

@@ -7,6 +7,7 @@ import {
   structuredMonitorVerdict,
   describeSignal,
   isStructuredMonitorOn,
+  type DiffAuditTriState,
   type MonitorSignal,
   type StructuredMonitorVerdict,
 } from '@/lib/services/structured-monitor'
@@ -65,26 +66,32 @@ export interface StructuredGateInput {
   /** Batch declared union — used for S1 so other tasks' files are not misattributed. */
   batchDeclared: string[]
   schemaCheck: SchemaValidationResult
+  /** Phase 2.9 tri-state diff classification. */
+  diffState?: DiffAuditTriState
+  /** Phase 2.9 contract allowNoChange flag. */
+  allowNoChange?: boolean
 }
 
-/** Pure verdict wrapper: preserves the "task declared nothing -> skip S1" rule. */
+/** Pure verdict wrapper: preserves the "task declared nothing -> skip S1" rule while honoring tri-state diff. */
 export function evaluateStructuredMonitor(input: StructuredGateInput): StructuredMonitorVerdict {
   return structuredMonitorVerdict({
     declaredFiles: input.taskDeclaredFiles.length > 0 ? input.batchDeclared : [],
     changedFiles: input.changedFiles,
     schemaCheck: input.schemaCheck,
+    diffState: input.diffState,
+    allowNoChange: input.allowNoChange,
   })
 }
 
 export interface MonitorTraceInput {
   taskId: string
-  /** successTrace (the value persisted by the completed conditional write). */
+  /** successTrace (the value persisted by the reviewing/completed conditional write). */
   successTrace: string
   signals: MonitorSignal[]
   taskForTrace?: GateTask
 }
 
-/** Low-frequency monitor埋点: append trace, conditional write on status=completed, then sync memory. */
+/** Low-frequency monitor埋点: append trace, conditional write on active status (reviewing/completed), then sync memory. */
 export async function recordMonitorSignals(input: MonitorTraceInput): Promise<void> {
   if (input.signals.length === 0) return
 
@@ -93,8 +100,9 @@ export async function recordMonitorSignals(input: MonitorTraceInput): Promise<vo
     event: 'monitor',
     message: input.signals.map(describeSignal).join('；'),
   })
-  // §3.2 B2 纪律：trace 追加仅当 completed 写仍成立（他人已转移则弃权埋点）
-  const traced = await prisma.task.updateMany({ where: { id: input.taskId, status: 'completed' }, data: { trace: monitorTrace } })
+  const expectedStatus = input.taskForTrace?.status === 'reviewing' ? 'reviewing' : 'completed'
+  // §3.2 B2 纪律：trace 追加仅当当前状态仍成立（他人已转移则弃权埋点）
+  const traced = await prisma.task.updateMany({ where: { id: input.taskId, status: expectedStatus }, data: { trace: monitorTrace } })
   if (traced.count === 0) {
     console.warn(`[execution] 任务 ${input.taskId} monitor 埋点被条件写拦下（状态已被其他写者转移），弃权`)
   } else if (input.taskForTrace) {
@@ -203,7 +211,8 @@ export async function recordPreflightOutcome(input: PreflightInput): Promise<voi
         event: 'preflight',
         message: outcomes.map(o => `npm run ${o.key} → ${o.status}${o.exitCode !== undefined ? ` (exit ${o.exitCode})` : ''} (${o.durationMs}ms)`).join('；'),
       })
-      const tracedPf = await prisma.task.updateMany({ where: { id: input.taskId, status: 'completed' }, data: { trace: pfTrace } })
+      const expectedStatus = input.taskForTrace.status === 'reviewing' ? 'reviewing' : 'completed'
+      const tracedPf = await prisma.task.updateMany({ where: { id: input.taskId, status: expectedStatus }, data: { trace: pfTrace } })
       if (tracedPf.count === 0) {
         console.warn(`[execution] 任务 ${input.taskId} preflight 埋点被条件写拦下（状态已被其他写者转移），弃权`)
       } else {
@@ -240,6 +249,10 @@ export interface CompletionQualityGateInput {
   applyCorrection: ApplyCorrection
   /** In-memory task row; trace/status are kept in sync by the gate helpers. */
   taskForTrace: GateTask
+  /** Phase 2.9 tri-state diff classification. */
+  diffState?: DiffAuditTriState
+  /** Phase 2.9 contract allowNoChange flag. */
+  allowNoChange?: boolean
 }
 
 export interface CompletionQualityGateResult {
@@ -269,6 +282,8 @@ export async function runCompletionQualityGates(
     changedFiles: input.changedFiles,
     batchDeclared: input.batchDeclared,
     schemaCheck,
+    diffState: input.diffState,
+    allowNoChange: input.allowNoChange,
   })
 
   await recordMonitorSignals({
@@ -283,6 +298,8 @@ export async function runCompletionQualityGates(
     // enforceSystemVerification after the execution loop. Running correction /
     // LLM review on the verification report would only redo the read-only
     // check without fixing the code tasks it reported.
+  } else if (structured.verdict === 'audit_unavailable') {
+    // Audit unavailable is a measurement fault, not an agent content defect.
   } else if (isStructuredMonitorOn() && structured.verdict === 'correction') {
     await applyStructuredCorrection({
       taskId: input.taskId,
@@ -304,9 +321,9 @@ export async function runCompletionQualityGates(
     })
   }
 
-  // A correction resets the task to pending; preflight only samples the final
-  // completed attempt, exactly like legacy.
-  if (isPreflightVerifyOn() && input.taskForTrace.status === 'completed') {
+  // A correction resets the task to pending; preflight only samples an attempt
+  // that survived the quality gates (completed in legacy, reviewing in U14).
+  if (isPreflightVerifyOn() && (input.taskForTrace.status === 'completed' || input.taskForTrace.status === 'reviewing')) {
     await recordPreflightOutcome({
       taskId: input.taskId,
       projectRoot: input.projectRoot,

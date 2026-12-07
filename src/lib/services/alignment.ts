@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { prisma } from '@/lib/db'
 import { executeSingleAgent, callLLMForAnalysis, analyzeScene, generateRoles, decomposeTasks, parseJSON, formatArchitectPlan } from '@/lib/orchestrator'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
@@ -10,6 +12,19 @@ import type { AgentConfig } from '@/lib/adapter/types'
 import { stateFromSession, transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { VERIFY_RESULT_FAIL, VERIFY_RESULT_PASS } from '@/lib/execution/verification'
+import { appendTrace } from '@/lib/execution/trace'
+import {
+  deriveTaskContractFromTask,
+  saveTaskContract,
+  type TaskContract,
+} from '@/lib/contracts/task-contract'
+import {
+  buildArchitectPlanPrompt,
+  buildArchitectRepairPrompt,
+  compilePlan,
+  parseArchitectPlanOutput,
+  validateTaskAssignment,
+} from './plan-compiler'
 
 function sendStopped(sendEvent: SendEvent) {
   sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止' })
@@ -345,28 +360,50 @@ export async function handleArchitectPlan(
     ? [...history].reverse().find(m => m.role === 'user')?.rawContent || message
     : history.find(m => m.role === 'user')?.rawContent || message
 
+function readProjectSpecIfPresent(projectDir?: string | null): string | undefined {
+  const dir = projectDir?.trim()
+  if (!dir) return undefined
+  const candidates = ['EVAL_SPEC.md', 'SPEC.md', 'PRD.md', 'docs/EVAL_SPEC.md']
+  for (const name of candidates) {
+    try {
+      const full = join(/* turbopackIgnore: true */ dir, name)
+      if (existsSync(full) && statSync(full).isFile()) {
+        return readFileSync(full, 'utf8').slice(0, 12_000)
+      }
+    } catch {
+      // Ignore unreadable spec files
+    }
+  }
+  return undefined
+}
+
+const MAX_PLAN_REPAIR_ATTEMPTS = 2
+
   const archAgent = agents.find(a => a.name === '架构师')
-  let scheduledTasks: ScheduledTask[]
+  let scheduledTasks: ScheduledTask[] = []
+  const contractsByTaskId = new Map<string, TaskContract>()
+  let architectureSummary = ''
 
   if (archAgent) {
     const session = await prisma.session.findUnique({ where: { id: sessionId } })
     const workDir = session?.projectDir && session.projectDir.trim()
       ? session.projectDir.trim()
       : process.cwd()
-    const agentList = agents.map(a => `${a.name}（${a.expertise}）`).join('、')
-    // ISSUE-011 F4: 主路径(有架构师 Agent)也注入技术栈一致性约束——
-    // TASK_DECOMPOSITION_PROMPT 只在兜底/无架构师路径生效,主路径用架构师自己的
-    // systemPrompt,读不到该约束。此处显式注入确保拆解产出与 declared_files 技术栈一致。
-    const archPrompt = `任务描述：${originalRequest}\n可用角色：${agentList}\n\n技术栈一致性约束：技术方案(techStack)必须与各任务 declared_files 的文件后缀一致——声明 Node.js+TypeScript 则用 .ts/.tsx，不得写成其他技术栈（如 Python）。设计文档与实现不一致会让后续 Agent 困惑。`
+    const specText = readProjectSpecIfPresent(session?.projectDir)
+    const archPrompt = buildArchitectPlanPrompt({
+      requestText: originalRequest,
+      specText,
+      agents,
+    })
 
     // 从 SessionMember 读取 cliSessionId 用于会话恢复
     const member = await prisma.sessionMember.findUnique({
       where: { sessionId_agentId: { sessionId, agentId: archAgent.id } },
     })
 
-    sendEvent({ agentId: archAgent.name, type: 'status', content: '正在拆解任务...' })
+    sendEvent({ agentId: archAgent.name, type: 'status', content: '正在拆解任务与编译契约...' })
     try {
-      const { result } = await executeSingleAgent(
+      const { result: firstResult, sessionId: archCliSessionId } = await executeSingleAgent(
         { name: archAgent.name, systemPrompt: archAgent.systemPrompt, platform: archAgent.platform, model: archAgent.model, baseUrl: archAgent.baseUrl, apiKey: archAgent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: archAgent.id, tools: archAgent.tools, sessionId: member?.cliSessionId || undefined },
         archPrompt,
         '',  // 不传 context，CLI 通过 session 恢复管理历史
@@ -375,22 +412,74 @@ export async function handleArchitectPlan(
         workDir
       )
 
-      try {
-        const parsed = parseJSON<{ tasks: Array<{ id: number; description: string; assignedAgent: string; dependencies: number[]; declared_files?: string[]; output_schema?: string[] }> }>(result, ['tasks'])
-        const idMap = new Map<number, string>()
-        parsed.tasks.forEach(t => idMap.set(t.id, crypto.randomUUID()))
-        scheduledTasks = topologicalSort(parsed.tasks.map(t => ({
-          id: idMap.get(t.id)!,
-          description: t.description,
-          assignedAgent: t.assignedAgent,
-          dependencies: t.dependencies.map(d => idMap.get(d)!).filter(Boolean),
-          declaredFiles: t.declared_files || [],
-          outputSchema: t.output_schema ? JSON.stringify(t.output_schema) : undefined,
-          batch: 0,
-        })))
-      } catch {
-        sendEvent({ agentId: archAgent.name, type: 'status', content: '任务拆解格式异常，正在重新生成...' })
-        scheduledTasks = await decomposeTasks(originalRequest, agents.map(a => ({ name: a.name, expertise: a.expertise })), sessionId)
+      let currentSessionId = archCliSessionId || member?.cliSessionId || undefined
+      let candidateOutput = firstResult
+      let preservedArchText = firstResult
+      let compiledOk = false
+      let lastDiagnostics: string[] = []
+
+      for (let attempt = 0; attempt <= MAX_PLAN_REPAIR_ATTEMPTS; attempt++) {
+        try {
+          const { architectureMd, rawPlan } = parseArchitectPlanOutput(candidateOutput, parseJSON)
+          if (architectureMd) preservedArchText = architectureMd
+          const compiled = compilePlan({
+            rawPlan,
+            requestText: originalRequest,
+            specText,
+            agents,
+          })
+          if (compiled.ok) {
+            architectureSummary = architectureMd || (preservedArchText !== candidateOutput ? preservedArchText : '')
+            scheduledTasks = compiled.plan.tasks.map(t => t.scheduled)
+            for (const item of compiled.plan.tasks) {
+              contractsByTaskId.set(item.scheduled.id, item.contract)
+            }
+            compiledOk = true
+            break
+          }
+          lastDiagnostics = compiled.errors.map(e => `[${e.code}] ${e.message}`)
+        } catch (parseErr) {
+          lastDiagnostics = [`[JSON_PARSE_ERROR] ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`]
+        }
+
+        if (attempt >= MAX_PLAN_REPAIR_ATTEMPTS) break
+        if (isSessionCancelled(sessionId)) {
+          sendStopped(sendEvent)
+          return false
+        }
+
+        sendEvent({
+          agentId: archAgent.name,
+          type: 'status',
+          content: `任务计划未通过校验，正在由架构师修复 plan.json（${attempt + 1}/${MAX_PLAN_REPAIR_ATTEMPTS}）...`,
+        })
+        const repairPrompt = buildArchitectRepairPrompt({
+          requestText: originalRequest,
+          specText,
+          architectureText: preservedArchText,
+          agents,
+          diagnosticErrors: lastDiagnostics,
+        })
+        const repaired = await executeSingleAgent(
+          { name: archAgent.name, systemPrompt: archAgent.systemPrompt, platform: archAgent.platform, model: archAgent.model, baseUrl: archAgent.baseUrl, apiKey: archAgent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: archAgent.id, tools: archAgent.tools, sessionId: currentSessionId },
+          repairPrompt,
+          '',
+          (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),
+          sessionId,
+          workDir,
+        )
+        if (repaired.sessionId) currentSessionId = repaired.sessionId
+        candidateOutput = repaired.result
+      }
+
+      // Phase 2.9: 禁止回退 decomposeTasks() 有损降级！修复耗尽仍不合法必须 fail-closed 报 PLAN_INVALID。
+      if (!compiledOk) {
+        const reasonText = lastDiagnostics.join('；') || '架构师未输出有效 plan.json'
+        const planInvalidMsg = `PLAN_INVALID：任务计划校验未通过，已拒绝创建不完整计划（${reasonText}）`
+        await prisma.message.create({ data: { role: 'orchestrator', rawContent: `[REPLAN]${planInvalidMsg}`, sessionId } })
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: planInvalidMsg })
+        sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
+        return false
       }
     } catch (err) {
       if (isSessionCancelled(sessionId)) {
@@ -405,11 +494,36 @@ export async function handleArchitectPlan(
         sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
         return false
       }
-      scheduledTasks = await decomposeTasks(originalRequest, agents.map(a => ({ name: a.name, expertise: a.expertise })), sessionId)
+      const errReason = err instanceof Error ? err.message : String(err)
+      const planInvalidMsg = `PLAN_INVALID：架构师拆解失败（${errReason}）`
+      await prisma.message.create({ data: { role: 'orchestrator', rawContent: `[REPLAN]${planInvalidMsg}`, sessionId } })
+      sendEvent({ agentId: 'orchestrator', type: 'error', content: planInvalidMsg })
+      sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
+      return false
     }
   } else {
     sendEvent({ agentId: '架构师', type: 'status', content: '正在拆解任务...' })
     scheduledTasks = await decomposeTasks(originalRequest, agents.map(a => ({ name: a.name, expertise: a.expertise })), sessionId)
+    for (const task of scheduledTasks) {
+      const contract = deriveTaskContractFromTask({
+        id: task.id,
+        description: task.description,
+        declaredFiles: task.declaredFiles,
+        outputSchema: task.outputSchema ?? null,
+      })
+      const matchedAgent = agents.find(a => a.name === task.assignedAgent)
+      if (matchedAgent) {
+        const cap = validateTaskAssignment(contract, matchedAgent)
+        if (!cap.ok) {
+          const planInvalidMsg = `PLAN_INVALID：${cap.reason}`
+          await prisma.message.create({ data: { role: 'orchestrator', rawContent: `[REPLAN]${planInvalidMsg}`, sessionId } })
+          sendEvent({ agentId: 'orchestrator', type: 'error', content: planInvalidMsg })
+          sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
+          return false
+        }
+      }
+      contractsByTaskId.set(task.id, contract)
+    }
   }
 
   if (scheduledTasks.length === 0) {
@@ -442,8 +556,30 @@ export async function handleArchitectPlan(
   // 任务 + verify 必须同事务：中途失败要么全建、要么全不建，避免半套任务
   // （缺 verify 会让代码任务直接收尾，缺任务会让 phase 与任务板不一致）。
   try {
+    const contractTraces = new Map<string, string>()
+    for (const task of scheduledTasks) {
+      const contract = contractsByTaskId.get(task.id)
+      if (!contract) continue
+      const saved = saveTaskContract(sessionId, contract)
+      contractTraces.set(
+        task.id,
+        appendTrace('[]', {
+          ts: new Date().toISOString(),
+          event: 'contract',
+          message: `v1 sha256:${saved.hash.slice(0, 12)}`,
+          contract: {
+            contractId: task.id,
+            hash: saved.hash,
+            version: 1,
+            path: saved.path,
+          },
+        }),
+      )
+    }
+
     await prisma.$transaction(async (tx) => {
       for (const task of scheduledTasks) {
+        const initialTrace = contractTraces.get(task.id)
         await tx.task.create({
           data: {
             id: task.id,
@@ -454,6 +590,7 @@ export async function handleArchitectPlan(
             dependencies: JSON.stringify(task.dependencies),
             declaredFiles: JSON.stringify(task.declaredFiles),
             outputSchema: task.outputSchema ?? null,
+            ...(initialTrace ? { trace: initialTrace } : {}),
           },
         })
       }
@@ -555,7 +692,10 @@ export async function handleArchitectPlan(
   const planId = buildPlanId(planTasks.map(t => t.id))
   let planSummary: string
   try {
-    planSummary = formatArchitectPlan(topologicalSort(planTasks.map(t => toScheduledTask(t, agents))), agents)
+    const formattedTasks = formatArchitectPlan(topologicalSort(planTasks.map(t => toScheduledTask(t, agents))), agents)
+    planSummary = architectureSummary.trim()
+      ? `${architectureSummary.trim()}\n\n---\n\n${formattedTasks}`
+      : formattedTasks
   } catch (err) {
     const msg = `计划任务依赖异常，未进入执行：${err instanceof Error ? err.message : String(err)}`
     try {

@@ -243,7 +243,7 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
     ? (liveStep || sessionMeta?.phaseStep || '')
     : ''
 
-  const activeTask = tasks.find(t => t.status === 'in_progress' && !isSystemTask(t.description, t.id))
+  const activeTask = tasks.find(t => (t.status === 'in_progress' || t.status === 'reviewing') && !isSystemTask(t.description, t.id))
   const boardSummary = summarizeTaskBoard(tasks)
   const taskCounts: SessionHeaderTaskCounts = {
     total: boardSummary.total,

@@ -1723,6 +1723,31 @@ class ProcessRegistry {
     return { total: targets.length, exited: results.length - unconfirmed.length, unconfirmed }
   }
 
+  /** 按 (chat session, task worktree) 精确取消并回收任务级 ACP/CLI 进程树。 */
+  async cancelByTaskWorkDir(
+    sessionId: string,
+    workDir: string,
+    opts?: { graceMs?: number; forceMs?: number },
+  ): Promise<{ total: number; exited: number; unconfirmed: string[] }> {
+    const normalizeDir = (p: string) => {
+      const clean = p.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').replace(/\/+$/, '')
+      return process.platform === 'win32' ? clean.toLowerCase() : clean
+    }
+    const targetDir = normalizeDir(workDir)
+    if (!targetDir) return { total: 0, exited: 0, unconfirmed: [] }
+
+    const targets = [...this.registry.entries()].filter(([, entry]) => {
+      if (entry.ownerSessionId && entry.ownerSessionId !== sessionId) return false
+      return normalizeDir(entry.workDir || '') === targetDir
+    })
+    const results = await Promise.all(targets.map(async ([key, entry]) => {
+      const ok = await this.terminateEntry(key, entry, opts)
+      return { key, ok }
+    }))
+    const unconfirmed = results.filter(r => !r.ok).map(r => r.key)
+    return { total: targets.length, exited: results.length - unconfirmed.length, unconfirmed }
+  }
+
   killEntry(key: string, config?: SpawnConfig): void {
     if (config) {
       // 有 config 时用精确的 effectiveKey

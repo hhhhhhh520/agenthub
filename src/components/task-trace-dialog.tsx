@@ -62,6 +62,9 @@ export function formatTraceEntry(entry: TraceEntry): string {
       return `${prefix}🧪 ${who}系统验证${label}${marker}${v?.summary ? `: ${v.summary}` : ''}`
     }
     case 'audit_unavailable': return `${prefix}⚠ ${who}审计不可用: ${message}`
+    case 'contract': return `${prefix}📜 ${who}任务契约已锁定${message ? `: ${message}` : ''}`
+    case 'proof': return `${prefix}🛡 ${who}完成证明${message ? `: ${message}` : ''}`
+    case 'cleanup': return `${prefix}🧹 ${who}工作区清理: ${message}`
     default: return `${prefix}${who}${entry.event || 'event'}: ${message}`
   }
 }

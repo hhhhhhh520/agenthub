@@ -70,6 +70,12 @@ const EXCLUDED_DIRS = new Set([
   'test-results',
   '.agenthub',
   'workspaces',
+  '__pycache__',
+  '.pytest_cache',
+  '.pytest-tmp',
+  '.pytest_tmp',
+  '.mypy_cache',
+  '.ruff_cache',
 ])
 const EXCLUDED_FILE_RE = /(^|\/)(dev\.db[^/]*|[^/]+\.log)$/i
 
@@ -127,6 +133,13 @@ function writeGitExclude(integration: string): void {
     'test-results/',
     '.agenthub/',
     'workspaces/',
+    '__pycache__/',
+    '*.py[cod]',
+    '.pytest_cache/',
+    '.pytest-tmp/',
+    '.pytest_tmp/',
+    '.mypy_cache/',
+    '.ruff_cache/',
     'dev.db*',
     '*.log',
     '.env*',

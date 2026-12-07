@@ -16,6 +16,8 @@ import { reasonToString } from './reason'
 export { reasonToString } from './reason'
 import { readDecisionModelEnv, resolveDecisionLLMConfig, callDecisionLLM } from './decision-llm'
 import { isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
+import { deriveTaskContractFromTask } from '@/lib/contracts/task-contract'
+import { validateTaskAssignment, isReadOnlyAgent } from '@/lib/services/plan-compiler'
 
 /**
  * 决策/结构化调用使用独立临时目录，避免 OpenCode 加载项目 AGENTS.md/CLAUDE.md，
@@ -478,8 +480,26 @@ export async function executeTaskBatch(
       if (chatSessionId && isSessionCancelled(chatSessionId)) {
         throw new SessionCancelledError(chatSessionId)
       }
-      const agent = agentMap.get(task.assignedAgent) || findBestAgent(task.description, agents) || agents[index % agents.length]
+      const needsWrite = (task.declaredFiles?.length ?? 0) > 0 && !task.id.startsWith('verify-')
+      const capablePool = needsWrite ? agents.filter(a => !isReadOnlyAgent(a)) : agents
+      const fallbackPool = capablePool.length > 0 ? capablePool : agents
+      const agent = agentMap.get(task.assignedAgent)
+        || findBestAgent(task.description, fallbackPool)
+        || fallbackPool[index % fallbackPool.length]
       if (!agent) return { taskId: task.id, result: '', sessionId: undefined }
+
+      // Phase 2.9 能力调度硬门禁：派发前校验 contract.requiredTools ⊆ agent.allowedTools，
+      // 严禁把写文件任务实际派发给只读角色。
+      const dispatchContract = deriveTaskContractFromTask({
+        id: task.id,
+        description: task.description,
+        declaredFiles: task.declaredFiles,
+        outputSchema: task.outputSchema ?? null,
+      })
+      const capabilityCheck = validateTaskAssignment(dispatchContract, agent)
+      if (!capabilityCheck.ok) {
+        throw new Error(`CAPABILITY_MISMATCH: ${capabilityCheck.reason}`)
+      }
 
       // 依赖任务的文本结果以 <dependency> 块形式注入（见下方 depBlocks 构造）
       let result = ''

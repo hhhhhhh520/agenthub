@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-12-06）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化待做（三模型评测失败，未进入编码）** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**188 files / 1774 passed / 5 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化已实现并通过三模型复跑校验（单任务完成可证明、清理可恢复；跨栈验证失败仍按全量上游重跑，不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**191 files (189 passed / 2 skipped) / 1791 passed / 5 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -258,18 +258,18 @@
 
 **门**：Codex 工具白名单差异已按 C 接受，ACP 已是唯一接法；仍不宣称“三家工具限制完全等价”。U14 已默认开启，保留 `off` 逃生门。
 
-## Phase 2.9 — 任务执行可信化（P0，设计已出，未实现）
+## Phase 2.9 — 任务执行可信化（P0，已完成）
 
-> 背景：2026-11-26 三模型自主复刻评测失败在编排与恢复层，未进入编码。11 个任务中 1 个“名义完成但无文件”、1 个失败、9 个 pending；Codex 未获任务。证据见 [`reports/2026-11-26-three-model-autonomous-eval`](reports/2026-11-26-three-model-autonomous-eval/README.md)，设计见 [`design/task-execution-contract.md`](design/task-execution-contract.md)。
+> 背景：2026-11-26 三模型自主复刻评测失败在编排与恢复层，未进入编码（见 [`reports/2026-11-26-three-model-autonomous-eval`](reports/2026-11-26-three-model-autonomous-eval/README.md)）。设计见 [`design/task-execution-contract.md`](design/task-execution-contract.md)，复跑证据见 [`reports/2026-12-06-phase29-three-model-eval`](reports/2026-12-06-phase29-three-model-eval/README.md)。
 
-- [ ] **TaskContract + Plan Compiler**：新增 `src/lib/contracts/task-contract.ts`、`src/lib/services/plan-compiler.ts`；校验需求覆盖、能力匹配、文件重叠、验收命令、技术栈一致。删除 `alignment.ts` 中 `parseJSON` 失败后调用 `decomposeTasks(originalRequest, 角色名)` 的有损回退，改为同一架构师带完整上下文做 JSON repair，仍失败则 `PLAN_INVALID`。
-- [ ] **Proof of Done**：新增 `src/lib/services/task-proof.ts`；`in_progress → reviewing → completed`，proof 全绿才 completed；检查交付文件存在、`mustChange` 真实变化、`blocked_reason` 为空、schema、验收命令退出码、文件边界。空 diff 改三态 `audit_unavailable / no_change / changed`。
-- [ ] **Resource Ownership**：新增 `src/lib/u14/lifecycle.ts` 统一清理；先杀 task 级进程再删 worktree；`actions.ts`、纠偏、redo、reconcile、session delete、启动恢复全部走同一入口；清理失败进入 `cleanup_pending`，不得把内容任务标 failed。
-- [ ] **能力调度**：派发前校验 `contract.capabilities.requiredTools ⊆ agent.allowedTools`；只读角色不得接写文件任务；文档角色给 `Write/Edit` 或由服务端落盘。
-- [ ] **回归测试**：TaskContract 拒绝后端缺失/能力不匹配；Proof 拒绝无文件与 `blocked_reason`；cleanup 模拟残留进程进入 `cleanup_pending` 并重试；`创建可运行代码 + 助手` 不误路由。
-- [ ] **重跑评测**：同一份 `EVAL_SPEC.md`，计划必须含 FastAPI 后端、React 前端、Codex 任务；所有 completed 有 `proof.json` 和真实命令退出码。
+- [x] **TaskContract + Plan Compiler**：新增 `src/lib/contracts/task-contract.ts`、`src/lib/services/plan-compiler.ts`；校验需求覆盖、能力匹配、文件重叠、验收命令、技术栈一致。删除 `alignment.ts` 中 `parseJSON` 失败后调用 `decomposeTasks(originalRequest, 角色名)` 的有损回退，改为同一架构师带完整上下文做 JSON repair，仍失败则 `PLAN_INVALID`。
+- [x] **Proof of Done**：新增 `src/lib/services/task-proof.ts`；`in_progress → reviewing → completed`，proof 全绿才 completed；检查交付文件存在、`mustChange` 真实变化、`blocked_reason` 为空、schema、验收命令退出码、文件边界。空 diff 改三态 `audit_unavailable / no_change / changed`。
+- [x] **Resource Ownership**：新增 `src/lib/u14/lifecycle.ts` 统一清理；先杀 task 级进程（含 Claude 编码路径匹配）再删 worktree，受限缓存子目录支持同卷腾退 `cleanup-pending/`；`actions.ts`、纠偏、redo、reconcile、session delete、启动恢复全部走同一入口；清理失败进入 `cleanup_pending`，不把内容任务标 failed。
+- [x] **能力调度**：派发前校验 `contract.capabilities.requiredTools ⊆ agent.allowedTools`；只读角色不得接写文件任务；文档角色由具备 `Write/Edit` 的角色落盘。
+- [x] **回归测试**：`tests/task-contract.test.ts`、`tests/task-proof.test.ts`、`tests/u14-cleanup.test.ts`、`tests/chat-router.test.ts` 全绿（含静态架构守卫禁止外部直调 `removeTaskWorktree*`）。
+- [x] **重跑评测**：同一份 `EVAL_SPEC.md`，计划含 FastAPI 后端、React 前端、Codex 任务；只读角色 0 写任务；5/5 实现任务经 `reviewing → completed` 落盘 `proof.json`（31 项 `pytest`、7 个 `vitest` 文件、`vite build` 退出码全 `0`），10+ 次工作树清理 0 `EPERM` 阻塞；`verify-*` 进一步拦截并行前后端 `CompareResponse` 字段偏差。
 
-**门**：Phase 2.9 未完成前，不宣称“可自主完成大型复杂项目”；复杂项目评测只作为能力基线，不作为交付承诺。
+**门**：单任务 `completed` 已具备 `TaskContract + Proof of Done` 磁盘证据；但跨栈验证失败当前仍全量重置上游任务，**仍不宣称“可零人工介入自主完成大型复杂项目”或“三家工具限制完全等价”**。
 
 ## Phase 3 — LATER（触发式，不主动做）
 

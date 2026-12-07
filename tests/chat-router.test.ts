@@ -428,6 +428,13 @@ describe('isCreateAgentIntent', () => {
     expect(isCreateAgentIntent('创建 helloAgent.txt 文件')).toBe(false)
   })
 
+  it('Phase 2.9 回归守卫：“创建可运行代码 + 助手”及开发“XX助手”应用不误判为创建 Agent', () => {
+    expect(isCreateAgentIntent('从零实现一个中文“手机选购助手”Web 应用。实际创建可运行代码，不只输出设计文档')).toBe(false)
+    expect(isCreateAgentIntent('请阅读 EVAL_SPEC.md，创建可运行代码实现手机选购助手')).toBe(false)
+    expect(isCreateAgentIntent('创建一个手机选购助手 Web 应用（FastAPI + React）')).toBe(false)
+    expect(isCreateAgentIntent('帮我创建一个语音助手项目，包含前端和后端接口')).toBe(false)
+  })
+
   it('缺创建动词或缺 agent 关键词 → false', () => {
     expect(isCreateAgentIntent('分析一下这个项目')).toBe(false)
     expect(isCreateAgentIntent('agent 是什么？')).toBe(false) // 有关键词无创建动词

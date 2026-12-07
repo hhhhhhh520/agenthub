@@ -1,10 +1,13 @@
 /**
- * U14 execution path: tasks run in isolated git worktrees; the shared
- * projectDir is never written before Accept.
- *
- * This module is used by default; set AGENTHUB_U14_ISOLATION=off to fall back
- * to the legacy pipeline, which keeps U1–U13 behavior byte-for-byte.
+ * U14 execution path (Phase 2.9 hardened):
+ * - Tasks run in isolated git worktrees; shared projectDir is untouched before Accept.
+ * - Pre-dispatch verifies TaskContract hash integrity and agent tool capabilities.
+ * - Status order is strictly `pending -> in_progress -> reviewing -> completed`;
+ *   only tasks passing Proof of Done + quality gates enter `completed`.
+ * - All worktree teardowns go through `src/lib/u14/lifecycle.ts`; cleanup locks
+ *   enter `cleanup_pending` instead of marking content tasks `failed`.
  */
+import { join } from 'path'
 import { prisma } from '@/lib/db'
 import { executeTaskBatch, type PriorTaskMeta } from '@/lib/orchestrator'
 import { enforceFileOverlap } from '@/lib/orchestrator/scheduler'
@@ -24,10 +27,12 @@ import {
   copySensitiveEvidence,
   readMeta,
   writeMeta,
-  removeTaskWorktree,
-  removeTaskWorktreeStrict,
   git,
 } from '@/lib/u14/workspace'
+import {
+  destroyTaskWorkspace,
+  retryPendingWorkspaceCleanups,
+} from '@/lib/u14/lifecycle'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { normalizePath, auditChangedFiles } from '@/lib/execution/audit'
 import { appendTrace } from '@/lib/execution/trace'
@@ -36,7 +41,15 @@ import { runCompletionQualityGates } from '@/lib/execution/quality-gates'
 import { enforceSystemVerification } from '@/lib/execution/verification-gate'
 import { evaluateSystemVerification, isVerificationTaskId } from '@/lib/execution/verification'
 import { buildTaskAttemptDescription } from '@/lib/execution/retry-input'
-import { join } from 'path'
+import {
+  deriveTaskContractFromTask,
+  extractContractTrace,
+  loadTaskContract,
+  verifyStoredTaskContract,
+  type TaskContract,
+} from '@/lib/contracts/task-contract'
+import { validateTaskAssignment } from '@/lib/services/plan-compiler'
+import { saveTaskProof, verifyTaskProof } from '@/lib/services/task-proof'
 
 const MAX_ITERATIONS_FACTOR = MAX_CORRECTION_RETRIES + 1
 
@@ -52,6 +65,7 @@ export interface U14TaskRow {
   trace: string | null
   result: string | null
   outputSchema: string | null
+  workspacePath?: string | null
 }
 
 function parseList(raw: string | null | undefined): string[] {
@@ -63,11 +77,8 @@ function parseList(raw: string | null | undefined): string[] {
   }
 }
 
-/** Parse `git status --porcelain` into normalized relative paths. */
+/** Parse `git diff` + untracked files into normalized relative paths. */
 export function changedPaths(worktree: string, baseSha: string): string[] {
-  // Diff against the task baseline (not `git status`) so staged edits, deletions
-  // and renames are all captured relative to the task's starting commit.
-  // --no-renames keeps both the old and new path of a rename.
   const tracked = git(['-C', worktree, 'diff', '--name-only', '-z', '--no-renames', baseSha])
   const untracked = git(['-C', worktree, 'ls-files', '--others', '--exclude-standard', '-z'])
   const paths: string[] = []
@@ -93,7 +104,6 @@ export function dependencyClosure(deps: string[], tasks: U14TaskRow[]): string[]
       if (!seen.has(next)) queue.push(next)
     }
   }
-  // Topological order derived from dependency edges, independent of query order.
   const visited = new Set<string>()
   const visiting = new Set<string>()
   const ordered: string[] = []
@@ -118,10 +128,6 @@ function dependencyCommits(deps: string[], tasks: U14TaskRow[]): Array<{ taskId:
     const dep = tasks.find(t => t.id === depId)
     if (!dep || dep.status !== 'completed') continue
     const review = parseReviewState(dep.trace, { hasWorkspace: true })
-    // Accepted dependencies are already part of `accepted`; re-applying them
-    // would produce an empty/conflicting cherry-pick.
-    // No-file tasks have commitSha === baseSha; accepted/not_applicable tasks
-    // are already in accepted. Replaying either stops downstream cherry-pick.
     if (review?.status === 'pending' && review.commitSha && review.commitSha !== review.baseSha) {
       result.push({ taskId: depId, commitSha: review.commitSha })
     }
@@ -133,6 +139,39 @@ function reviewByTask(tasks: U14TaskRow[]): Map<string, ReviewEvent | null> {
   const map = new Map<string, ReviewEvent | null>()
   for (const t of tasks) map.set(t.id, parseReviewState(t.trace, { hasWorkspace: !!t.trace?.includes('review') }))
   return map
+}
+
+function resolveContractForTask(
+  sessionId: string,
+  task: U14TaskRow,
+  workspaceRoot: string,
+): { ok: true; contract: TaskContract } | { ok: false; reason: string } {
+  const traceRef = extractContractTrace(task.trace)
+  if (traceRef) {
+    const verified = verifyStoredTaskContract(sessionId, task.id, traceRef.hash, workspaceRoot)
+    if (!verified.ok) {
+      return { ok: false, reason: `[${verified.code}] ${verified.reason}` }
+    }
+    return { ok: true, contract: verified.contract }
+  }
+
+  try {
+    const stored = loadTaskContract(sessionId, task.id, workspaceRoot)
+    if (stored) return { ok: true, contract: stored }
+  } catch (err) {
+    return { ok: false, reason: `任务契约读取失败：${err instanceof Error ? err.message : String(err)}` }
+  }
+
+  return {
+    ok: true,
+    contract: deriveTaskContractFromTask({
+      id: task.id,
+      description: task.description,
+      declaredFiles: task.declaredFiles,
+      outputSchema: task.outputSchema,
+      maxCorrections: MAX_CORRECTION_RETRIES,
+    }),
+  }
 }
 
 export async function handleExecutionU14(
@@ -160,9 +199,6 @@ export async function handleExecutionU14(
     sendEvent({ agentId: 'orchestrator', type: 'error', content: '请先设置项目目录' })
     return
   }
-  // executeTaskBatch reads permissionMode from each agent (the Agent row itself
-  // has no such column). Legacy handleExecution injects the session policy here;
-  // U14 must do the same or OpenCode auto-rejects edit/write in default mode.
   const executionAgents = agents.map(a => ({
     ...a,
     permissionMode: session?.permissionMode || 'default',
@@ -211,6 +247,7 @@ export async function handleExecutionU14(
   let iteration = 0
   let cancelled = false
   const reviews = reviewByTask(tasks)
+  const cleanupDeferredTaskIds = new Set<string>()
 
   const refreshTasks = async () => {
     tasks = await prisma.task.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' } }) as U14TaskRow[]
@@ -220,23 +257,17 @@ export async function handleExecutionU14(
   const resetBatch = async (ids: string[]) => {
     for (const id of ids) {
       await prisma.task.updateMany({
-        where: { id, status: { in: ['in_progress', 'failed'] } },
+        where: { id, status: { in: ['in_progress', 'reviewing', 'failed'] } },
         data: { status: 'pending' },
       })
       sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId: id, status: 'pending' }) })
-      try { await removeTaskWorktree({ sessionId, taskId: id, workspaceRoot }) } catch { /* best effort */ }
+      try { await destroyTaskWorkspace({ sessionId, taskId: id, workspaceRoot }) } catch { /* best effort */ }
     }
     const meta = readMeta(sessionId, workspaceRoot)
     meta.activeBatch = null
     writeMeta(sessionId, meta, workspaceRoot)
   }
 
-  /**
-   * Verification-failure correction: feed the failed verification report back
-   * to the code tasks in its dependency closure, then let the next round rerun
-   * them and the verification task. This is the "upstream correction" half of
-   * the cross-file contract.
-   */
   const resetUpstreamForVerificationFailure = async (
     verification: ReturnType<typeof evaluateSystemVerification>,
   ): Promise<boolean> => {
@@ -275,9 +306,9 @@ export async function handleExecutionU14(
         },
       })
       if (!inv.applied) return false
-      try {
-        await removeTaskWorktreeStrict({ sessionId, taskId: task.id, workspaceRoot })
-      } catch {
+      const cleanup = await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot })
+      if (!cleanup.ok && !cleanup.slotFreed) {
+        cleanupDeferredTaskIds.add(task.id)
         return false
       }
       allResults.delete(task.id)
@@ -314,9 +345,9 @@ export async function handleExecutionU14(
       },
     })
     if (!verifyInv.applied) return false
-    try {
-      await removeTaskWorktreeStrict({ sessionId, taskId: verifyTask.id, workspaceRoot })
-    } catch {
+    const verifyCleanup = await destroyTaskWorkspace({ sessionId, taskId: verifyTask.id, workspaceRoot })
+    if (!verifyCleanup.ok && !verifyCleanup.slotFreed) {
+      cleanupDeferredTaskIds.add(verifyTask.id)
       return false
     }
     verifyTask.status = 'pending'
@@ -333,381 +364,563 @@ export async function handleExecutionU14(
     return true
   }
 
-  const MAX_VERIFICATION_ROUNDS = MAX_CORRECTION_RETRIES
+  const MAX_VERIFICATION_ROUNDS = Math.max(1, MAX_CORRECTION_RETRIES)
   for (let verificationRound = 0; verificationRound < MAX_VERIFICATION_ROUNDS; verificationRound++) {
     iteration = 0
     while (iteration < maxIterations) {
-    if (isSessionCancelled(sessionId)) { cancelled = true; break }
-    if (Date.now() > deadline) {
-      sendEvent({ agentId: 'orchestrator', type: 'error', content: '执行阶段超时，部分任务未完成' })
-      break
-    }
-    iteration++
-
-    const ready = tasks.filter(t => {
-      if (t.status !== 'pending') return false
-      return parseList(t.dependencies).every(dep => tasks.find(x => x.id === dep)?.status === 'completed')
-    })
-    if (ready.length === 0) break
-
-    const meta = readMeta(sessionId, workspaceRoot)
-    meta.activeBatch = JSON.stringify({ acceptedSha: meta.acceptedSha, taskIds: ready.map(t => t.id) })
-    writeMeta(sessionId, meta, workspaceRoot)
-
-    const workDirByTaskId = new Map<string, string>()
-    const worktreeInfo = new Map<string, { path: string; baseSha: string; branch: string }>()
-    try {
-      for (const task of ready) {
-        const info = await createTaskWorktree({
-          sessionId,
-          taskId: task.id,
-          dependencies: dependencyCommits(parseList(task.dependencies), tasks),
-          projectDir,
-          workspaceRoot,
-        })
-        workDirByTaskId.set(task.id, info.path)
-        worktreeInfo.set(task.id, info)
-        await prisma.task.update({ where: { id: task.id }, data: { workspacePath: info.path } })
+      if (isSessionCancelled(sessionId)) { cancelled = true; break }
+      if (Date.now() > deadline) {
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: '执行阶段超时，部分任务未完成' })
+        break
       }
-    } catch (err) {
-      const message = `隔离工作区创建失败：${err instanceof Error ? err.message : String(err)}`
-      sendEvent({ agentId: 'orchestrator', type: 'error', content: message })
-      for (const task of ready) {
-        const failedTrace = appendTrace(task.trace || '[]', {
-          ts: new Date().toISOString(),
-          event: 'error',
-          message,
-        })
-        await prisma.task.updateMany({
-          where: { id: task.id, status: 'pending' },
-          data: { status: 'failed', trace: failedTrace },
-        })
-        task.status = 'failed'
-        task.trace = failedTrace
-      }
-      break
-    }
+      iteration++
 
-    // Claim tasks with conditional writes. The start trace is part of the
-    // claim so the U14 gate sequence can be aligned with legacy.
-    const batchIds: string[] = []
-    for (const task of ready) {
-      const startTrace = appendTrace(task.trace || '[]', {
-        ts: new Date().toISOString(),
-        event: 'start',
-        agent: executionAgents.find(a => a.id === task.assignedAgentId)?.name,
-      })
-      const claimed = await prisma.task.updateMany({
-        where: { id: task.id, status: 'pending' },
-        data: { status: 'in_progress', trace: startTrace },
-      })
-      if (claimed.count === 1) {
-        task.trace = startTrace
-        batchIds.push(task.id)
-        sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId: task.id, status: 'in_progress' }) })
-      }
-    }
-
-    let results: Awaited<ReturnType<typeof executeTaskBatch>>
-    // Long-running Agents must not be mistaken for stuck tasks by the GET
-    // stuck-reset (5 minutes). Legacy has heartbeats; U14 needs the same.
-    const heartbeats = new Map<string, NodeJS.Timeout>()
-    for (const id of batchIds) {
-      const heartbeat = setInterval(async () => {
-        try {
-          await prisma.task.update({ where: { id }, data: { updatedAt: new Date() } })
-        } catch {
-          // best effort
+      // Retry any previously deferred cleanup_pending worktrees before picking ready tasks.
+      try {
+        const retried = await retryPendingWorkspaceCleanups({ sessionId, workspaceRoot })
+        for (const cleanedId of retried.cleaned) {
+          cleanupDeferredTaskIds.delete(cleanedId)
+          await prisma.task.updateMany({ where: { id: cleanedId }, data: { workspacePath: null } })
         }
-      }, 60_000)
-      heartbeats.set(id, heartbeat)
-    }
-    try {
-      // Build the batch input from the current task rows so a corrected retry
-      // carries the previous correction note (same behavior as legacy).
-      const batchScheduled = batchIds.map(id => {
-        const t = tasks.find(x => x.id === id)!
-        return {
-          id: t.id,
-          description: buildTaskAttemptDescription(t),
-          assignedAgent: executionAgents.find(a => a.id === t.assignedAgentId)?.name || '',
-          dependencies: parseList(t.dependencies),
-          declaredFiles: parseList(t.declaredFiles),
-          batch: 0,
-          sessionId: t.cliSessionId || undefined,
-        }
+      } catch {
+        // Best-effort sweep
+      }
+
+      const candidateReady = tasks.filter(t => {
+        if (t.status !== 'pending') return false
+        if (cleanupDeferredTaskIds.has(t.id)) return false
+        return parseList(t.dependencies).every(dep => tasks.find(x => x.id === dep)?.status === 'completed')
       })
-      results = await executeTaskBatch(
-        batchScheduled,
-        executionAgents,
-        (taskId, chunk) => sendEvent({ agentId: taskId, type: chunk.type, content: chunk.content, data: chunk.data }),
-        sessionId,
-        projectDir,
-        allResults,
-        allTaskMeta,
-        workDirByTaskId,
-      )
-    } catch (err) {
-      const message = `任务批次执行失败：${err instanceof Error ? err.message : String(err)}`
-      sendEvent({ agentId: 'orchestrator', type: 'error', content: message })
-      for (const id of batchIds) {
-        const t = tasks.find(x => x.id === id)
-        const failedTrace = appendTrace(t?.trace || '[]', {
-          ts: new Date().toISOString(),
-          event: 'error',
-          message,
-        })
-        await prisma.task.updateMany({
-          where: { id, status: 'in_progress' },
-          data: { status: 'failed', trace: failedTrace },
-        })
-        if (t) {
-          t.status = 'failed'
-          t.trace = failedTrace
-        }
-      }
-      break
-    } finally {
-      for (const heartbeat of heartbeats.values()) clearInterval(heartbeat)
-    }
+      if (candidateReady.length === 0) break
 
-    if (isSessionCancelled(sessionId)) {
-      await resetBatch(batchIds)
-      cancelled = true
-      break
-    }
-
-    // Per-task quarantine, commit and audit before publishing any result.
-    for (const taskId of batchIds) {
-      const task = tasks.find(t => t.id === taskId)!
-      const info = worktreeInfo.get(taskId)!
-      const ownDeclared = parseList(task.declaredFiles)
-      const otherDeclared = tasks.filter(t => t.id !== taskId).flatMap(t => parseList(t.declaredFiles))
-      const changed = changedPaths(info.path, info.baseSha)
-      const undeclared = changed.filter(f => !ownDeclared.some(d => normalizePath(d) === normalizePath(f)))
-      const sensitive = pickSensitive(undeclared)
-      if (sensitive.length > 0) {
-        copySensitiveEvidence({ sessionId, taskId, worktree: info.path, files: sensitive, workspaceRoot })
-        await prisma.task.updateMany({
-          where: { id: taskId, status: 'in_progress' },
-          data: { status: 'failed', trace: appendTrace(task.trace || '[]', { ts: new Date().toISOString(), event: 'error', message: `[敏感路径越界] ${sensitive.join(', ')}` }) },
-        })
-        sendEvent({ agentId: 'orchestrator', type: 'text', content: `[敏感路径越界] ${taskId}: ${sensitive.join(', ')}` })
-        continue
-      }
-      const undeclaredForQuarantine = [...undeclared]
-      quarantineUndeclared(info.path, ownDeclared, otherDeclared, projectDir, join(getWorkspaceRoot(), sessionId, 'backups', 'undeclared', taskId), undeclaredForQuarantine)
-    }
-
-    // Await all task commits and build review state.
-    for (const taskId of batchIds) {
-      const task = tasks.find(t => t.id === taskId)!
-      const info = worktreeInfo.get(taskId)!
-      const commitSha = await commitTaskChanges({ sessionId, taskId, workspaceRoot })
-      const ownDeclared = parseList(task.declaredFiles)
-      const diff = await getTaskDiff({ sessionId, taskId, baseSha: info.baseSha, commitSha, workspaceRoot })
-      const audit = auditChangedFiles(diff.files, [{ declaredFiles: JSON.stringify(ownDeclared) }])
-      if (audit.status !== 'pass') {
-        await prisma.task.updateMany({ where: { id: taskId, status: 'in_progress' }, data: { status: 'failed' } })
-        continue
-      }
-
-      const outcome = results.results.get(taskId)
-      if (!outcome || results.failedTaskIds.includes(taskId)) {
-        await prisma.task.updateMany({ where: { id: taskId, status: 'in_progress' }, data: { status: 'failed' } })
-        continue
-      }
-      const undeclared: string[] = []
-      const review = buildReviewEvent({
-        baseSha: info.baseSha,
-        commitSha,
-        branch: info.branch,
-        files: diff.files,
-        declaredFiles: ownDeclared,
-        undeclared,
-        cleanedUndeclared: [],
-      })
-      const successTrace = appendTrace(task.trace || '[]', { ts: new Date().toISOString(), event: 'success' })
-      const reviewTrace = appendTrace(successTrace, review)
-      // Persist result + trace + review in one conditional write (design §6.2).
-      const updated = await prisma.task.updateMany({
-        where: { id: taskId, status: 'in_progress' },
-        data: { status: 'completed', correctionCount: 0, result: outcome.result, cliSessionId: outcome.sessionId || undefined, trace: reviewTrace },
-      })
-      if (updated.count !== 1) continue
-      allResults.set(taskId, outcome.result)
-      task.status = 'completed'
-      task.result = outcome.result
-      task.trace = reviewTrace
-      reviews.set(taskId, review)
-      sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'completed' }) })
-
-      // U14 correction: reset task, invalidate CLI session, delete old worktree,
-      // then let the next loop rebuild from accepted + dependency closure.
-      const applyCorrection = async (correctionNote: string): Promise<void> => {
-        const correctionMsg = `Orchestrator 纠偏：任务 "${task.description}" ${correctionNote}`
-        await prisma.message.create({ data: { role: 'orchestrator', rawContent: correctionMsg, sessionId } })
-        sendEvent({ agentId: 'orchestrator', type: 'text', content: correctionMsg })
-
-        const retryCount = task.correctionCount ?? 0
-        if (retryCount >= MAX_CORRECTION_RETRIES) {
-          sendEvent({
-            agentId: 'orchestrator',
-            type: 'text',
-            content: `任务 "${task.description}" 纠偏重试已达上限(${MAX_CORRECTION_RETRIES}次)，保持完成状态`,
+      // Phase 2.9 pre-dispatch gates: TaskContract hash integrity + capability matching.
+      const ready: U14TaskRow[] = []
+      const contractByTaskId = new Map<string, TaskContract>()
+      for (const task of candidateReady) {
+        const resolved = resolveContractForTask(sessionId, task, workspaceRoot)
+        if (!resolved.ok) {
+          const errMsg = `任务 ${task.id} 契约校验失败：${resolved.reason}`
+          const failedTrace = appendTrace(task.trace || '[]', {
+            ts: new Date().toISOString(),
+            event: 'error',
+            message: errMsg,
           })
-          return
-        }
-
-        const correctionTrace = appendTrace(task.trace || '[]', {
-          ts: new Date().toISOString(),
-          event: 'correction',
-          message: correctionNote,
-          attempt: retryCount + 1,
-        })
-
-        // Generation CAS first: only the flow that still owns a completed task
-        // may reset it. This mirrors legacy and protects a newer redo from a
-        // late correction writing over it.
-        const inv = await invalidateCliSession({
-          taskId,
-          sessionId,
-          agentId: task.assignedAgentId,
-          expectedFrom: 'completed',
-          taskData: {
-            status: 'pending',
-            correctionCount: retryCount + 1,
-            trace: correctionTrace,
-            workspacePath: null,
-          },
-        })
-        if (!inv.applied) {
-          sendEvent({
-            agentId: 'orchestrator',
-            type: 'error',
-            content: `任务 ${taskId} 纠偏退回被条件写拦下（状态已被其他写者转移），弃权`,
+          await prisma.task.updateMany({
+            where: { id: task.id, status: 'pending' },
+            data: { status: 'failed', trace: failedTrace },
           })
-          return
+          task.status = 'failed'
+          task.trace = failedTrace
+          sendEvent({ agentId: 'orchestrator', type: 'error', content: errMsg })
+          sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId: task.id, status: 'failed' }) })
+          continue
         }
 
-        // The old worktree must be gone before the next attempt can recreate it.
-        // If it cannot be cleaned, fail the task so redo can retry the cleanup.
-        try {
-          await removeTaskWorktreeStrict({ sessionId, taskId, workspaceRoot })
-        } catch (err) {
-          const message = `纠偏清理旧工作树失败：${err instanceof Error ? err.message : String(err)}`
-          const failedTrace = appendTrace(correctionTrace, {
+        const assignedAgent = executionAgents.find(a => a.id === task.assignedAgentId)
+        if (assignedAgent) {
+          const cap = validateTaskAssignment(resolved.contract, assignedAgent)
+          if (!cap.ok) {
+            const errMsg = `任务 ${task.id} 能力校验拒绝派发：${cap.reason}`
+            const failedTrace = appendTrace(task.trace || '[]', {
+              ts: new Date().toISOString(),
+              event: 'error',
+              message: errMsg,
+            })
+            await prisma.task.updateMany({
+              where: { id: task.id, status: 'pending' },
+              data: { status: 'failed', trace: failedTrace },
+            })
+            task.status = 'failed'
+            task.trace = failedTrace
+            sendEvent({ agentId: 'orchestrator', type: 'error', content: errMsg })
+            sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId: task.id, status: 'failed' }) })
+            continue
+          }
+        }
+
+        contractByTaskId.set(task.id, resolved.contract)
+        ready.push(task)
+      }
+
+      if (ready.length === 0) {
+        await refreshTasks()
+        continue
+      }
+
+      const meta = readMeta(sessionId, workspaceRoot)
+      meta.activeBatch = JSON.stringify({ acceptedSha: meta.acceptedSha, taskIds: ready.map(t => t.id) })
+      writeMeta(sessionId, meta, workspaceRoot)
+
+      const workDirByTaskId = new Map<string, string>()
+      const worktreeInfo = new Map<string, { path: string; baseSha: string; branch: string }>()
+      try {
+        for (const task of ready) {
+          const info = await createTaskWorktree({
+            sessionId,
+            taskId: task.id,
+            dependencies: dependencyCommits(parseList(task.dependencies), tasks),
+            projectDir,
+            workspaceRoot,
+          })
+          workDirByTaskId.set(task.id, info.path)
+          worktreeInfo.set(task.id, info)
+          await prisma.task.update({ where: { id: task.id }, data: { workspacePath: info.path } })
+        }
+      } catch (err) {
+        const message = `隔离工作区创建失败：${err instanceof Error ? err.message : String(err)}`
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: message })
+        for (const task of ready) {
+          const failedTrace = appendTrace(task.trace || '[]', {
             ts: new Date().toISOString(),
             event: 'error',
             message,
           })
           await prisma.task.updateMany({
-            where: { id: taskId, status: 'pending' },
-            data: { status: 'failed', trace: failedTrace, workspacePath: null },
+            where: { id: task.id, status: 'pending' },
+            data: { status: 'failed', trace: failedTrace },
+          })
+          task.status = 'failed'
+          task.trace = failedTrace
+        }
+        break
+      }
+
+      // Claim tasks: pending -> in_progress
+      const batchIds: string[] = []
+      for (const task of ready) {
+        const startTrace = appendTrace(task.trace || '[]', {
+          ts: new Date().toISOString(),
+          event: 'start',
+          agent: executionAgents.find(a => a.id === task.assignedAgentId)?.name,
+        })
+        const claimed = await prisma.task.updateMany({
+          where: { id: task.id, status: 'pending' },
+          data: { status: 'in_progress', trace: startTrace },
+        })
+        if (claimed.count === 1) {
+          task.status = 'in_progress'
+          task.trace = startTrace
+          batchIds.push(task.id)
+          sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId: task.id, status: 'in_progress' }) })
+        }
+      }
+
+      let results: Awaited<ReturnType<typeof executeTaskBatch>>
+      const heartbeats = new Map<string, NodeJS.Timeout>()
+      for (const id of batchIds) {
+        const heartbeat = setInterval(async () => {
+          try {
+            await prisma.task.update({ where: { id }, data: { updatedAt: new Date() } })
+          } catch {
+            // best effort
+          }
+        }, 60_000)
+        heartbeats.set(id, heartbeat)
+      }
+      try {
+        const batchScheduled = batchIds.map(id => {
+          const t = tasks.find(x => x.id === id)!
+          return {
+            id: t.id,
+            description: buildTaskAttemptDescription(t),
+            assignedAgent: executionAgents.find(a => a.id === t.assignedAgentId)?.name || '',
+            dependencies: parseList(t.dependencies),
+            declaredFiles: parseList(t.declaredFiles),
+            outputSchema: t.outputSchema ?? undefined,
+            batch: 0,
+            sessionId: t.cliSessionId || undefined,
+          }
+        })
+        results = await executeTaskBatch(
+          batchScheduled,
+          executionAgents,
+          (taskId, chunk) => sendEvent({ agentId: taskId, type: chunk.type, content: chunk.content, data: chunk.data }),
+          sessionId,
+          projectDir,
+          allResults,
+          allTaskMeta,
+          workDirByTaskId,
+        )
+      } catch (err) {
+        const message = `任务批次执行失败：${err instanceof Error ? err.message : String(err)}`
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: message })
+        for (const id of batchIds) {
+          const t = tasks.find(x => x.id === id)
+          const failedTrace = appendTrace(t?.trace || '[]', {
+            ts: new Date().toISOString(),
+            event: 'error',
+            message,
+          })
+          await prisma.task.updateMany({
+            where: { id, status: 'in_progress' },
+            data: { status: 'failed', trace: failedTrace },
+          })
+          if (t) {
+            t.status = 'failed'
+            t.trace = failedTrace
+          }
+        }
+        break
+      } finally {
+        for (const heartbeat of heartbeats.values()) clearInterval(heartbeat)
+      }
+
+      if (isSessionCancelled(sessionId)) {
+        await resetBatch(batchIds)
+        cancelled = true
+        break
+      }
+
+      // Per-task quarantine & sensitive boundary check before committing
+      const sensitiveFailedIds = new Set<string>()
+      for (const taskId of batchIds) {
+        const task = tasks.find(t => t.id === taskId)!
+        const info = worktreeInfo.get(taskId)!
+        const ownDeclared = parseList(task.declaredFiles)
+        const otherDeclared = tasks.filter(t => t.id !== taskId).flatMap(t => parseList(t.declaredFiles))
+        const changed = changedPaths(info.path, info.baseSha)
+        const undeclared = changed.filter(f => !ownDeclared.some(d => normalizePath(d) === normalizePath(f)))
+        const sensitive = pickSensitive(undeclared)
+        if (sensitive.length > 0) {
+          copySensitiveEvidence({ sessionId, taskId, worktree: info.path, files: sensitive, workspaceRoot })
+          await prisma.task.updateMany({
+            where: { id: taskId, status: 'in_progress' },
+            data: { status: 'failed', trace: appendTrace(task.trace || '[]', { ts: new Date().toISOString(), event: 'error', message: `[敏感路径越界] ${sensitive.join(', ')}` }) },
+          })
+          task.status = 'failed'
+          sensitiveFailedIds.add(taskId)
+          sendEvent({ agentId: 'orchestrator', type: 'text', content: `[敏感路径越界] ${taskId}: ${sensitive.join(', ')}` })
+          continue
+        }
+        const undeclaredForQuarantine = [...undeclared]
+        quarantineUndeclared(info.path, ownDeclared, otherDeclared, projectDir, join(workspaceRoot, sessionId, 'backups', 'undeclared', taskId), undeclaredForQuarantine)
+      }
+
+      // Commit -> transition to `reviewing` -> verify Proof of Done -> quality gates -> `completed`
+      for (const taskId of batchIds) {
+        if (sensitiveFailedIds.has(taskId)) continue
+        const task = tasks.find(t => t.id === taskId)!
+        const info = worktreeInfo.get(taskId)!
+        const contract = contractByTaskId.get(taskId)!
+
+        const outcome = results.results.get(taskId)
+        if (!outcome || results.failedTaskIds.includes(taskId)) {
+          const failReason = results.failedTaskReasons?.[taskId] || '任务未产生有效结果'
+          const failTrace = appendTrace(task.trace || '[]', {
+            ts: new Date().toISOString(),
+            event: 'error',
+            message: failReason,
+          })
+          await prisma.task.updateMany({
+            where: { id: taskId, status: 'in_progress' },
+            data: { status: 'failed', trace: failTrace },
+          })
+          task.status = 'failed'
+          task.trace = failTrace
+          sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed' }) })
+          continue
+        }
+
+        const commitSha = await commitTaskChanges({ sessionId, taskId, workspaceRoot })
+        const ownDeclared = parseList(task.declaredFiles)
+        const diff = await getTaskDiff({ sessionId, taskId, baseSha: info.baseSha, commitSha, workspaceRoot })
+        const audit = auditChangedFiles(diff.files, [{ declaredFiles: JSON.stringify(ownDeclared) }])
+        if (audit.status !== 'pass') {
+          await prisma.task.updateMany({ where: { id: taskId, status: 'in_progress' }, data: { status: 'failed' } })
+          task.status = 'failed'
+          sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed' }) })
+          continue
+        }
+
+        // Phase 2.9: enter `reviewing` BEFORE running Proof of Done & quality gates.
+        const enteredReviewing = await prisma.task.updateMany({
+          where: { id: taskId, status: 'in_progress' },
+          data: {
+            status: 'reviewing',
+            result: outcome.result,
+            ...(outcome.sessionId ? { cliSessionId: outcome.sessionId } : {}),
+          },
+        })
+        if (enteredReviewing.count !== 1) continue
+        task.status = 'reviewing'
+        task.result = outcome.result
+        sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'reviewing' }) })
+
+        const maxCorrections = Math.min(contract.budget.maxCorrections, MAX_CORRECTION_RETRIES)
+
+        // Unified U14 correction callback (runs while task is in `reviewing`)
+        const applyCorrection = async (correctionNote: string): Promise<void> => {
+          const correctionMsg = `Orchestrator 纠偏：任务 "${task.description}" ${correctionNote}`
+          await prisma.message.create({ data: { role: 'orchestrator', rawContent: correctionMsg, sessionId } })
+          sendEvent({ agentId: 'orchestrator', type: 'text', content: correctionMsg })
+
+          const retryCount = task.correctionCount ?? 0
+          if (retryCount >= maxCorrections) {
+            sendEvent({
+              agentId: 'orchestrator',
+              type: 'text',
+              content: `任务 "${task.description}" 纠偏重试已达上限(${maxCorrections}次)`,
+            })
+            return
+          }
+
+          const correctionTrace = appendTrace(task.trace || '[]', {
+            ts: new Date().toISOString(),
+            event: 'correction',
+            message: correctionNote,
+            attempt: retryCount + 1,
+          })
+
+          const inv = await invalidateCliSession({
+            taskId,
+            sessionId,
+            agentId: task.assignedAgentId,
+            expectedFrom: ['reviewing', 'completed'],
+            taskData: {
+              status: 'pending',
+              correctionCount: retryCount + 1,
+              trace: correctionTrace,
+              workspacePath: null,
+            },
+          })
+          if (!inv.applied) {
+            sendEvent({
+              agentId: 'orchestrator',
+              type: 'error',
+              content: `任务 ${taskId} 纠偏退回被条件写拦下（状态已被其他写者转移），弃权`,
+            })
+            return
+          }
+
+          // Reap task processes + remove worktree via unified lifecycle manager.
+          // If locked (`cleanup_pending`), NEVER mark the content task `failed`:
+          // keep it `pending` with cleanup trace so subsequent rounds/retries recover cleanly.
+          const cleanup = await destroyTaskWorkspace({ sessionId, taskId, workspaceRoot })
+          let finalTrace = correctionTrace
+          if (!cleanup.ok) {
+            finalTrace = appendTrace(correctionTrace, {
+              ts: new Date().toISOString(),
+              event: 'cleanup',
+              message: `cleanup_pending (${cleanup.attempts} 次尝试${cleanup.slotFreed ? '，已腾退旧槽位' : ''}): ${cleanup.error || '工作树句柄未释放'}`,
+              cleanup: {
+                status: 'cleanup_pending',
+                attempts: cleanup.attempts,
+                error: cleanup.error,
+              },
+            })
+            await prisma.task.updateMany({
+              where: { id: taskId, status: 'pending' },
+              data: { trace: finalTrace, workspacePath: cleanup.slotFreed ? null : info.path },
+            })
+            if (!cleanup.slotFreed) {
+              cleanupDeferredTaskIds.add(taskId)
+            }
+            sendEvent({
+              agentId: 'orchestrator',
+              type: 'text',
+              content: cleanup.slotFreed
+                ? `任务 ${taskId} 旧工作树含受限残留已腾退至待清理队列（cleanup_pending），继续纠偏重试`
+                : `任务 ${taskId} 旧工作树进入待清理队列（cleanup_pending），保留纠偏待执行状态`,
+            })
+          }
+
+          allResults.delete(taskId)
+          task.status = 'pending'
+          task.correctionCount = retryCount + 1
+          task.trace = finalTrace
+          task.cliSessionId = null
+          reviews.set(taskId, null)
+          sendEvent({
+            agentId: 'orchestrator',
+            type: 'task_status',
+            content: JSON.stringify({ taskId, status: 'pending', retryCount: retryCount + 1 }),
+          })
+        }
+
+        // Gate 1: Hard Proof of Done verification
+        const ownNormalized = new Set(ownDeclared.map(normalizePath))
+        const attributed = diff.files.filter(f => ownNormalized.has(normalizePath(f)))
+        const undeclaredInDiff = diff.files.filter(f => !ownNormalized.has(normalizePath(f)))
+
+        const proof = await verifyTaskProof({
+          contract,
+          worktree: info.path,
+          baseSha: info.baseSha,
+          commitSha,
+          result: outcome.result,
+          changedFiles: diff.files,
+          outputSchema: task.outputSchema,
+          auditStatus: audit.status,
+          undeclaredFiles: undeclaredInDiff,
+        })
+        const savedProof = saveTaskProof(sessionId, taskId, proof, workspaceRoot)
+        const proofSummary = proof.ok
+          ? `PASS (${proof.diffState}, deliverables=${proof.deliverables.length}, commands=${proof.commands.length})`
+          : `FAIL: ${proof.failureReasons.join('；').slice(0, 300)}`
+        const proofTrace = appendTrace(task.trace || '[]', {
+          ts: new Date().toISOString(),
+          event: 'proof',
+          message: `${proofSummary} [sha256:${savedProof.hash.slice(0, 12)}]`,
+          proof: {
+            hash: savedProof.hash,
+            ok: proof.ok,
+            diffState: proof.diffState,
+            path: savedProof.path,
+            summary: proofSummary,
+          },
+        })
+        await prisma.task.updateMany({
+          where: { id: taskId, status: 'reviewing' },
+          data: { trace: proofTrace },
+        })
+        task.trace = proofTrace
+
+        if (!proof.ok) {
+          if (proof.diffState === 'audit_unavailable') {
+            await prisma.task.updateMany({
+              where: { id: taskId, status: 'reviewing' },
+              data: { status: 'pending' },
+            })
+            task.status = 'pending'
+            sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'pending', reason: 'audit_unavailable' }) })
+            continue
+          }
+
+          if ((task.correctionCount ?? 0) < maxCorrections) {
+            await applyCorrection(proof.failureReasons.join('；'))
+            if (task.status === 'pending') continue
+          }
+
+          // Proof failed and retries exhausted -> MUST become `failed`, never `completed`!
+          const failNote = `Proof of Done 未通过：${proof.failureReasons.join('；')}`
+          const failedTrace = appendTrace(task.trace || '[]', {
+            ts: new Date().toISOString(),
+            event: 'error',
+            message: failNote,
+          })
+          await prisma.task.updateMany({
+            where: { id: taskId, status: 'reviewing' },
+            data: { status: 'failed', trace: failedTrace },
           })
           allResults.delete(taskId)
           task.status = 'failed'
           task.trace = failedTrace
-          task.cliSessionId = null
-          reviews.set(taskId, null)
-          sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${taskId} ${message}` })
+          sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${taskId} ${failNote}` })
           sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed' }) })
-          return
+          continue
         }
 
-        allResults.delete(taskId)
-        task.status = 'pending'
-        task.correctionCount = retryCount + 1
-        task.trace = correctionTrace
-        task.cliSessionId = null
-        reviews.set(taskId, null)
-        sendEvent({
-          agentId: 'orchestrator',
-          type: 'task_status',
-          content: JSON.stringify({ taskId, status: 'pending', retryCount: retryCount + 1 }),
+        // Gate 2: Secondary quality gates (structured monitor / LLM review / preflight)
+        await runCompletionQualityGates({
+          taskId,
+          taskDescription: task.description,
+          result: outcome.result,
+          outputSchema: task.outputSchema,
+          declaredFiles: ownDeclared,
+          attributed,
+          batchUndeclared: undeclaredInDiff,
+          changedFiles: diff.files,
+          batchDeclared: ownDeclared,
+          projectRoot: info.path,
+          sessionId,
+          sendEvent,
+          applyCorrection,
+          taskForTrace: task,
+          diffState: proof.diffState,
+          allowNoChange: contract.acceptance.allowNoChange,
         })
+
+        // If secondary gate triggered a correction reset, do not promote to completed.
+        if (task.status !== 'reviewing') {
+          continue
+        }
+
+        // All proofs & quality gates passed -> transition `reviewing` -> `completed`!
+        const review = buildReviewEvent({
+          baseSha: info.baseSha,
+          commitSha,
+          branch: info.branch,
+          files: diff.files,
+          declaredFiles: ownDeclared,
+          undeclared: [],
+          cleanedUndeclared: [],
+        })
+        const successTrace = appendTrace(task.trace || '[]', { ts: new Date().toISOString(), event: 'success' })
+        const reviewTrace = appendTrace(successTrace, review)
+        const updated = await prisma.task.updateMany({
+          where: { id: taskId, status: 'reviewing' },
+          data: {
+            status: 'completed',
+            correctionCount: 0,
+            result: outcome.result,
+            cliSessionId: outcome.sessionId || undefined,
+            trace: reviewTrace,
+          },
+        })
+        if (updated.count !== 1) continue
+        allResults.set(taskId, outcome.result)
+        task.status = 'completed'
+        task.result = outcome.result
+        task.trace = reviewTrace
+        reviews.set(taskId, review)
+        sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'completed' }) })
       }
 
-      const ownNormalized = new Set(ownDeclared.map(normalizePath))
-      const attributed = diff.files.filter(f => ownNormalized.has(normalizePath(f)))
-      const undeclaredInDiff = diff.files.filter(f => !ownNormalized.has(normalizePath(f)))
-
-      await runCompletionQualityGates({
-        taskId,
-        taskDescription: task.description,
-        result: outcome.result,
-        outputSchema: task.outputSchema,
-        declaredFiles: ownDeclared,
-        attributed,
-        batchUndeclared: undeclaredInDiff,
-        changedFiles: diff.files,
-        batchDeclared: ownDeclared,
-        projectRoot: info.path,
-        sessionId,
-        sendEvent,
-        applyCorrection,
-        taskForTrace: task,
-      })
-    }
-
-    const currentMeta = readMeta(sessionId, workspaceRoot)
-    currentMeta.activeBatch = null
-    writeMeta(sessionId, currentMeta, workspaceRoot)
-    await refreshTasks()
-
-    if (cancelled || isSessionCancelled(sessionId)) {
-      await resetBatch(batchIds)
-      cancelled = true
-      break
-    }
-  }
-
-  if (cancelled) {
-    sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止。未完成任务可继续或 redo。' })
-    sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行已停止' })
-    return
-  }
-
-  const evaluation = evaluateSystemVerification(tasks)
-  if (evaluation.status === 'waiting') {
-    sendEvent({
-      agentId: 'orchestrator',
-      type: 'text',
-      content: '执行结束，系统验证尚未执行（等待上游任务完成）。可继续执行或重做失败任务。',
-    })
-    sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束' })
-    return
-  }
-  if (evaluation.status === 'fail' && verificationRound < MAX_VERIFICATION_ROUNDS - 1) {
-    const reset = await resetUpstreamForVerificationFailure(evaluation)
-    if (reset) {
+      const currentMeta = readMeta(sessionId, workspaceRoot)
+      currentMeta.activeBatch = null
+      writeMeta(sessionId, currentMeta, workspaceRoot)
       await refreshTasks()
-      continue
+
+      if (cancelled || isSessionCancelled(sessionId)) {
+        await resetBatch(batchIds)
+        cancelled = true
+        break
+      }
     }
-  }
 
-  // TODO-NEXT Phase 2.7.2: U14 and legacy share this completion gate. A missing
-  // or invalid VERIFY_RESULT marker keeps the session out of `done` and marks
-  // the verification task failed so it can be redone.
-  const verification = await enforceSystemVerification({ sessionId, tasks, sendEvent })
-  if (!verification.ok) {
-    await refreshTasks()
-    return
-  }
-
-  const allDone = tasks.every(t => t.status === 'completed' || t.status === 'blocked')
-  if (allDone) {
-    const phase = await transitionPhase(sessionId, 'done')
-    if (!phase.ok) {
-      sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务已结束，但进入完成状态失败：${phase.reason || '未知错误'}` })
+    if (cancelled) {
+      sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止。未完成任务可继续或 redo。' })
+      sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行已停止' })
       return
     }
-  }
-  if (allDone) {
-    sendEvent({ agentId: 'orchestrator', type: 'done', content: '所有任务已完成，请在任务卡中审查并接受改动' })
-  } else {
-    sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束，部分任务未完成' })
-  }
-  return
+
+    const evaluation = evaluateSystemVerification(tasks)
+    if (evaluation.status === 'waiting') {
+      sendEvent({
+        agentId: 'orchestrator',
+        type: 'text',
+        content: '执行结束，系统验证尚未执行（等待上游任务完成）。可继续执行或重做失败任务。',
+      })
+      sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束' })
+      return
+    }
+    if (evaluation.status === 'fail' && verificationRound < MAX_VERIFICATION_ROUNDS - 1) {
+      const reset = await resetUpstreamForVerificationFailure(evaluation)
+      if (reset) {
+        await refreshTasks()
+        continue
+      }
+    }
+
+    const verification = await enforceSystemVerification({ sessionId, tasks, sendEvent })
+    if (!verification.ok) {
+      await refreshTasks()
+      return
+    }
+
+    const allDone = tasks.every(t => t.status === 'completed' || t.status === 'blocked')
+    if (allDone) {
+      const phase = await transitionPhase(sessionId, 'done')
+      if (!phase.ok) {
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务已结束，但进入完成状态失败：${phase.reason || '未知错误'}` })
+        return
+      }
+    }
+    if (allDone) {
+      sendEvent({ agentId: 'orchestrator', type: 'done', content: '所有任务已完成，请在任务卡中审查并接受改动' })
+    } else {
+      sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束，部分任务未完成' })
+    }
+    return
   }
 }

@@ -242,6 +242,9 @@ export function buildAcpLaunchSpec(
   }
   const env: Record<string, string> = { CODEX_PATH: executable, ...buildCodexAcpEnv(opts) }
   if (opts.apiKey) env.CODEX_API_KEY = opts.apiKey
+  if (process.platform === 'win32' && !process.env.PYTEST_ADDOPTS?.includes('cacheprovider')) {
+    env.PYTEST_ADDOPTS = [process.env.PYTEST_ADDOPTS, '-p no:cacheprovider'].filter(Boolean).join(' ')
+  }
   return {
     platform,
     command: process.execPath,

@@ -23,8 +23,8 @@
 | 可停止、可恢复：同会话串行；stop/delete 等真实退出；失败/阻塞可 redo | `session-lock.ts`、`cancellation.ts`、`stop/route.ts`；`session-stop-delete.test.ts`；**本轮真实 stop 测试** | ✅ 可用，有 1 个 UX 小缺口（见 §2） |
 | 流式与回放：SSE；过程事件落库；断线/刷新按 seq 补发 | `event-log.ts`、`events-replay.ts`、`use-chat.ts`；`event-log-*.test.ts`、`events-replay.test.ts` | ✅ 可用（未做真实断网演练） |
 | 内联产物：代码块、Web 预览、文件卡片、Diff（Accept/Reject）、Monaco 编辑器 | 解析器/组件/旧 accept API 存在；任务级 U14 路径见 §3 | ⚠️ **部分**：任务级 Accept/Reject 默认启用；artifact diff 未接线；Monaco 实际是 Diff 预览，不是通用编辑器 |
-| 复杂任务自主执行（三模型评测） | 2026-11-26 独立评测：11 任务中 1 个名义完成但无文件、1 个失败、9 个 pending；计划回退丢失 FastAPI 后端与 Codex；纠偏清理 `EPERM`；未进入编码 | ❌ **未达成**；证据见 [评测报告](reports/2026-11-26-three-model-autonomous-eval/README.md) |
-| 任务完成语义 | `u14-pipeline.ts` 先写 completed 再跑质量门；`structured-monitor.ts` 空 diff 跳过 S1；产品经理无文件仍 completed | ⚠️ **未证明完成**；Phase 2.9 设计见 [任务执行契约](design/task-execution-contract.md) |
+| 复杂任务自主执行（三模型评测） | 2026-11-26 基线未进入编码（[基线报告](reports/2026-11-26-three-model-autonomous-eval/README.md)）；2026-12-06 Phase 2.9 复跑：5/5 实现任务（Codex 后端 ×2、OpenCode 前端 ×2、Claude E2E ×1）全部编码通过并落盘 56 个文件（`pytest` 31 passed、`vitest` 7 文件全过、`vite build` 0 错误），随后 `verify-*` 诚实拦下前后端 `CompareResponse` 字段偏差，全量上游重跑触发单请求 60 分钟上限 | ⚠️ **部分达成（可验证执行已打通，不宣称全自动一次交付复杂项目）**；证据见 [Phase 2.9 评测报告](reports/2026-12-06-phase29-three-model-eval/README.md) |
+| 任务完成语义 | Phase 2.9 已改为 `pending → in_progress → reviewing → completed`：`task-proof.ts` 校验文件存在、三态 diff（`audit_unavailable / no_change / changed`）、`blocked_reason` 为空、schema、真实命令退出码与文件边界，落盘 `proofs/<sessionId>/<taskId>.json`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树与腾退 `cleanup_pending` | ✅ **单任务完成已证明**；设计见 [任务执行契约](design/task-execution-contract.md) |
 
 ---
 

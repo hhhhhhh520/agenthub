@@ -4,10 +4,9 @@ import { hasLoneSurrogates } from '@/lib/utils'
 import { cleanupAttachmentFiles } from '@/lib/attachment-cleanup'
 import { cleanupShadowGit } from '@/lib/services/shadow-git'
 import { existsSync } from 'fs'
-import { isU14Enabled } from '@/lib/u14/config'
+import { isU14Enabled, getWorkspaceRoot } from '@/lib/u14/config'
 import { readMeta, getWorkspacePaths } from '@/lib/u14/workspace'
-import { getWorkspaceRoot } from '@/lib/u14/config'
-import { removeSessionWorkspace } from '@/lib/u14/workspace'
+import { destroySessionWorkspace } from '@/lib/u14/lifecycle'
 import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
 import { markSessionDeleting, clearSessionDeleting, isSessionDeleting } from '@/lib/session-lifecycle'
 import { waitForSessionUnlock } from '@/lib/session-lock'
@@ -65,8 +64,27 @@ export async function GET(
     }
   }
 
+  let recoveredCount = stuckTasks.length
+  const stuckReviewing = (session.tasks || []).filter(t => {
+    if (t.status !== 'reviewing' || !t.updatedAt) return false
+    return new Date(t.updatedAt).getTime() < Date.now() - STUCK_THRESHOLD_MS
+  })
+  if (stuckReviewing.length > 0) {
+    const revIds = stuckReviewing.map(t => t.id)
+    const revRes = await prisma.task.updateMany({
+      where: { id: { in: revIds }, status: 'reviewing' },
+      data: { status: 'pending' },
+    })
+    if (revRes.count > 0) {
+      for (const task of session.tasks) {
+        if (revIds.includes(task.id)) task.status = 'pending'
+      }
+      recoveredCount += revRes.count
+    }
+  }
+
   // decisionTrace 已由 findUnique omit 排除（P4 T5 审查整改: 同 class 泄漏面全收敛——GET/PUT/list 三处）
-  return NextResponse.json({ ...session, recoveredTaskCount: stuckTasks.length })
+  return NextResponse.json({ ...session, recoveredTaskCount: recoveredCount })
 }
 
 export async function PUT(
@@ -250,13 +268,13 @@ export async function DELETE(
     // Remove the isolated workspace if one exists, even when the U14 flag is now
     // off, so an old workspace is not orphaned after its session row disappears.
     try {
-      await removeSessionWorkspace(id)
+      await destroySessionWorkspace({ sessionId: id, workspaceRoot: getWorkspaceRoot(), retryDelaysMs: [] })
     } catch (e) {
       // A journal may have appeared after the check above, or metadata may
       // have become unreadable. Keep the DB row so recovery remains possible.
       const blockedDuringCleanup = workspaceDeleteBlock(id)
       if (blockedDuringCleanup) return blockedDuringCleanup
-      console.warn(`[DELETE /sessions/${id}] removeSessionWorkspace 失败,启动时会重试:`, e)
+      console.warn(`[DELETE /sessions/${id}] destroySessionWorkspace 失败,启动时会重试:`, e)
     }
 
     await prisma.session.delete({ where: { id } })

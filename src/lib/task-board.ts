@@ -122,7 +122,7 @@ function countStatuses(tasks: TaskBoardTask[]) {
   return {
     total: tasks.length,
     done: tasks.filter(task => task.status === 'completed').length,
-    running: tasks.filter(task => task.status === 'in_progress').length,
+    running: tasks.filter(task => task.status === 'in_progress' || task.status === 'reviewing').length,
     pending: tasks.filter(task => task.status === 'pending').length,
     failed: tasks.filter(task => task.status === 'failed').length,
     blocked: tasks.filter(task => task.status === 'blocked').length,

@@ -1,6 +1,6 @@
 # 任务执行契约：TaskContract / Proof of Done / Resource Ownership
 
-> 状态：**设计提案，未实现** | 日期：2026-12-06 | 依据：[三模型自主复刻评测](../reports/2026-11-26-three-model-autonomous-eval/README.md)
+> 状态：**v1 已实现（Phase 2.9）** | 日期：2026-12-06 | 依据：[三模型自主复刻评测基线](../reports/2026-11-26-three-model-autonomous-eval/README.md) · [Phase 2.9 复跑报告](../reports/2026-12-06-phase29-three-model-eval/README.md)
 
 ## 1. 要解决的问题
 

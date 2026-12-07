@@ -12,6 +12,9 @@ export interface TraceEntry {
     | 'audit_unavailable'
     | 'review'
     | 'verification'
+    | 'contract'
+    | 'proof'
+    | 'cleanup'
   agent?: string
   message?: string
   attempt?: number
@@ -22,6 +25,27 @@ export interface TraceEntry {
     marker: string | null
     summary: string
     reason?: string
+  }
+  /** Authoritative TaskContract metadata (Phase 2.9). */
+  contract?: {
+    contractId: string
+    hash: string
+    version: number
+    path?: string
+  }
+  /** Proof of Done verification summary (Phase 2.9). */
+  proof?: {
+    hash: string
+    ok: boolean
+    diffState: 'audit_unavailable' | 'no_change' | 'changed'
+    path?: string
+    summary?: string
+  }
+  /** Workspace lifecycle cleanup status (Phase 2.9). */
+  cleanup?: {
+    status: 'clean' | 'cleanup_pending'
+    attempts: number
+    error?: string
   }
 }
 

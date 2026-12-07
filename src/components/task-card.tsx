@@ -18,6 +18,7 @@ import { stripProtocolMarkers } from '@/lib/message-parser'
 const TASK_STATUS_ICONS: Record<string, string> = {
   pending: '⬜',
   in_progress: '🔄',
+  reviewing: '🔍',
   completed: '✅',
   failed: '❌',
   blocked: '⏸',
@@ -26,6 +27,7 @@ const TASK_STATUS_ICONS: Record<string, string> = {
 const TASK_STATUS_LABELS: Record<string, string> = {
   pending: '待执行',
   in_progress: '执行中',
+  reviewing: '验收中',
   completed: '已完成',
   failed: '失败',
   blocked: '阻塞',
@@ -34,6 +36,7 @@ const TASK_STATUS_LABELS: Record<string, string> = {
 const STATUS_TONE: Record<string, string> = {
   pending: 'text-gray-400',
   in_progress: 'text-blue-500',
+  reviewing: 'text-violet-500',
   completed: 'text-emerald-600',
   failed: 'text-red-500',
   blocked: 'text-amber-600',
@@ -44,7 +47,7 @@ function shortId(id: string): string {
 }
 
 function TaskDuration({ task }: { task: TaskBoardTask }) {
-  const live = task.status === 'in_progress'
+  const live = task.status === 'in_progress' || task.status === 'reviewing'
   const start = getTaskStartedAt(task)
   const [now, setNow] = useState<number | null>(null)
 

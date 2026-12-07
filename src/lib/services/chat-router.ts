@@ -34,18 +34,61 @@ export function parseDeclaredFiles(raw: string | null): string[] {
 /**
  * 判断消息是否是"创建 Agent"意图（chat route 的路由启发式）。
  *
- * 两个条件必须同时满足：
- * 1. 创建/新建类动词
- * 2. agent 类关键词——"agent"必须是独立词（\b 词边界），否则 "AgentHub"、
- *    "helloAgent" 等文件名/产品名会误命中；中文"智能体/助手"直接字面匹配
- *    （JS \b 是 ASCII 词边界，对中文无效，不能包在 \b 里）
+ * 严格约束：
+ * 1. 创建动词与 Agent/智能体/助手 必须在同一分句构成直接动宾关系（排除“创建可运行代码…实现手机选购助手”跨子句误判）；
+ * 2. 目标词后紧接“Web 应用/网站/项目/系统/小程序/App”等软件产物时属于开发业务系统，不是添加平台角色；
+ * 3. 包含“可运行代码/验收命令/EVAL_SPEC”等项目实施规格，或目标仅是泛化的“XX助手”且伴随前后端技术栈描述时，一律走编排流程。
  */
 export function isCreateAgentIntent(message: string): boolean {
   if (!message) return false
-  // 保留 create.*agent 兼容纯英文"create an agent"（旧行为）；\b 词边界兜住 "create AgentHub" 误判
-  const hasCreateVerb = /创建|新建|添加|帮我建|create.*agent|建一?个/i.test(message)
-  const hasAgentKeyword = /\bagent\b/i.test(message) || /智能体|助手/.test(message)
-  return hasCreateVerb && hasAgentKeyword
+  const text = message.trim()
+  if (!text) return false
+
+  // 含项目规格或明确要求产出可运行代码时，必然是开发任务而非新建 Agent 配置
+  if (/可运行代码|验收命令|EVAL_SPEC/i.test(text)) return false
+
+  const softwareContextRe = /(?:前后端|前端|后端|数据库|接口|fastapi|flask|django|express|react|vue|vite|sqlite|pytest|vitest)/i
+  const appArtifactSuffixRe = /^\s*(?:["”'’）)]*\s*)?(?:web\s*)?(?:应用|网站|项目|系统|小程序|服务|页面|前端|后端|代码|仓库|app)\b/i
+
+  const clauses = text.split(/[。！？!?\r\n；;]+/)
+  for (const clause of clauses) {
+    const trimmed = clause.trim()
+    if (!trimmed) continue
+
+    // 英文显式句式：create/add a [role] agent（\b 词边界排除 AgentHub / helloAgent）
+    const enMatch = /\b(?:create|add)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[a-z0-9_-]+\s+){0,3}agent\b/i.exec(trimmed)
+    if (enMatch) {
+      const rest = trimmed.slice(enMatch.index + enMatch[0].length)
+      if (!/^\s+(?:app|application|website|project|system|service|repo|repository)\b/i.test(rest)) {
+        return true
+      }
+    }
+
+    // 中文显式动宾句式：创建/新建/添加 + (量词/简短修饰语，不含“代码/文件/项目/实现”等词) + (智能体|agent|角色|助手)
+    const zhMatch = /(?:创建|新建|添加|新增|帮我建|建一?个)\s*(?:一?[个名位]\s*)?(?:新的?\s*)?([a-z0-9_\-\u4e00-\u9fa5\s]{0,16}?)(智能体|\bagent\b|角色|助手)/i.exec(trimmed)
+    if (!zhMatch) continue
+
+    const modifier = zhMatch[1] || ''
+    const targetNoun = zhMatch[2] || ''
+    const afterTarget = trimmed.slice(zhMatch.index + zhMatch[0].length)
+
+    // 修饰语中若已经出现代码/文件/目录/实现等宾语或二次动词，说明“创建”修饰的不是后面的角色词
+    if (/代码|文件|目录|项目|应用|网站|系统|接口|组件|页面|脚本|实现|开发|复刻|编写/.test(modifier)) {
+      continue
+    }
+    // 目标词后面紧跟“Web 应用 / 项目 / 网站”等软件形态词 -> 是在开发一个“XX助手应用”
+    if (appArtifactSuffixRe.test(afterTarget)) {
+      continue
+    }
+    // 仅命中模糊词“助手”（未显式说 Agent/智能体/角色）且上下文带有前后端开发技术栈 -> 开发业务助手项目
+    if (targetNoun === '助手' && softwareContextRe.test(text)) {
+      continue
+    }
+
+    return true
+  }
+
+  return false
 }
 
 export async function handleOrchestratorDecision(

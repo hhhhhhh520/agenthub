@@ -6,10 +6,10 @@ import { createEventLogger } from '@/lib/services/event-log'
 import { acquireSessionLock } from '@/lib/session-lock'
 import { stateFromSession, applyTransition, transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
-import { isU14Enabled } from '@/lib/u14/config'
-import { readMeta, removeTaskWorktreeStrict } from '@/lib/u14/workspace'
+import { isU14Enabled, getWorkspaceRoot } from '@/lib/u14/config'
+import { readMeta } from '@/lib/u14/workspace'
+import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { samePath } from '@/lib/u14/paths'
-import { getWorkspaceRoot } from '@/lib/u14/config'
 
 export async function POST(
   request: Request,
@@ -108,14 +108,18 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   // the Git worktree registration and task/<id> are all absent. On failure we
   // return 409 without touching task.status or workspacePath.
   if (isU14Enabled()) {
-    try {
-      await removeTaskWorktreeStrict({ sessionId, taskId, workspaceRoot: getWorkspaceRoot() })
-    } catch (err) {
-      const state = (err as { state?: unknown }).state
+    const cleanup = await destroyTaskWorkspace({
+      sessionId,
+      taskId,
+      workspaceRoot: getWorkspaceRoot(),
+      retryDelaysMs: [],
+    })
+    if (!cleanup.ok && !cleanup.slotFreed) {
       return NextResponse.json({
         error: 'WORKSPACE_CLEANUP_FAILED',
-        message: `旧工作树清理失败，任务状态和 workspacePath 已保留：${err instanceof Error ? err.message : String(err)}`,
-        ...(state ? { details: state } : {}),
+        status: cleanup.status,
+        message: `旧工作树清理失败，任务状态和 workspacePath 已保留：${cleanup.error || '工作树仍有残留'}`,
+        details: cleanup.cleanupState,
       }, { status: 409 })
     }
   }

@@ -13,7 +13,7 @@
 - ACP 三助手（OpenCode / Claude Code / Codex）是**唯一接法**：SDK 随项目，两个转接包在 `D:\agenthub-acp`，启动时不联网下载。验收项通过；Codex 任意工具白名单按用户决定采用 C（接受差异，仅策略提示，不宣称等价）；证据见 `docs/reports/2026-11-22-acp-three-agent-acceptance/`。旧 Claude/OpenCode CLI adapter 已删除，`AGENTHUB_AGENT_TRANSPORT` 开关已移除。
 - U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）在 `feature/acp-agent-transport` 实现；固定输入 Run11/24/25 3/3 PASS；**2026-11-26 起默认开启，`AGENTHUB_U14_ISOLATION=off` 是逃生门**。删除 worktree 前按路径/task ID 清理后台残留进程。
 - 接手先读 `docs/TODO-NEXT.md` Phase 2.7（U14）、Phase 2.8（ACP）与 **Phase 2.9（任务执行可信化）**；任务型会话默认走隔离 worktree，只有显式 `AGENTHUB_U14_ISOLATION=off` 才直接写 `Session.projectDir`。ACP 硬规则见 `CLAUDE.md`「ACP 接法」。
-- **Phase 2.9 未完成前，不要把 `completed` 当交付证明，也不要宣称可自主完成大型复杂项目。** 任务契约/Proof of Done/Resource Ownership 设计见 `docs/design/task-execution-contract.md`，失败基线见 `docs/reports/2026-11-26-three-model-autonomous-eval/`。
+- **Phase 2.9（任务执行可信化）已落地 v1**：单任务须经 `TaskContract` + `Proof of Done`（`reviewing → completed` + `proof.json`）才标 `completed`，worktree 清理统一走 `src/lib/u14/lifecycle.ts`（严禁外部直调 `removeTaskWorktree*`）。跨栈验证回退当前仍按全量上游重跑，**不要宣称可零人工介入自主完成大型复杂项目，也不要宣称三家工具限制完全等价**。设计见 `docs/design/task-execution-contract.md`，复跑报告见 `docs/reports/2026-12-06-phase29-three-model-eval/`。
 
 ## UX 身份与权限红线
 

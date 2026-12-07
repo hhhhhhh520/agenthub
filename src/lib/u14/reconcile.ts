@@ -3,7 +3,8 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync
 import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
 import { getWorkspaceRoot } from '@/lib/u14/config'
-import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths, removeSessionWorkspace } from '@/lib/u14/workspace'
+import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths } from '@/lib/u14/workspace'
+import { destroySessionWorkspace, destroyTaskWorkspace, retryPendingWorkspaceCleanups } from '@/lib/u14/lifecycle'
 import { withReviewStatus } from '@/lib/u14/review'
 import { samePath } from '@/lib/u14/paths'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
@@ -25,19 +26,15 @@ interface OperationLog {
 }
 
 async function cleanupWorktree(paths: ReturnType<typeof getWorkspacePaths>, taskId: string): Promise<boolean> {
-  let removed = true
-  try {
-    git(['-C', paths.integration, 'worktree', 'remove', '--force', join(paths.tasksDir, taskId)])
-  } catch {
-    if (existsSync(join(paths.tasksDir, taskId))) removed = false
-  }
-  try {
-    git(['-C', paths.integration, 'branch', '-D', `task/${taskId}`])
-  } catch { /* best effort */ }
-  if (removed) {
+  const cleanup = await destroyTaskWorkspace({
+    sessionId: paths.sessionId,
+    taskId,
+    retryDelaysMs: [],
+  })
+  if (cleanup.ok) {
     await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
   }
-  return removed
+  return cleanup.ok
 }
 
 async function ensureExecutionPhase(sessionId: string): Promise<boolean> {
@@ -81,6 +78,7 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
 
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
+    if (entry.name === 'contracts' || entry.name === 'proofs') continue
     const entryPath = join(root, entry.name)
     try {
       if (lstatSync(entryPath).isSymbolicLink()) continue
@@ -102,7 +100,7 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
       continue
     }
     if (!validSessionIds.has(sessionId)) {
-      try { await removeSessionWorkspace(sessionId) } catch { /* best effort */ }
+      try { await destroySessionWorkspace({ sessionId, retryDelaysMs: [] }) } catch { /* best effort */ }
       continue
     }
     const paths = getWorkspacePaths(sessionId)
@@ -209,9 +207,14 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
         const batch = JSON.parse(meta.activeBatch) as { taskIds?: string[] }
         for (const taskId of batch.taskIds || []) {
           const task = await prisma.task.findUnique({ where: { id: taskId }, select: { status: true } })
-          if (task?.status === 'in_progress' || task?.status === 'pending') {
-            try { git(['-C', paths.integration, 'worktree', 'remove', '--force', join(paths.tasksDir, taskId)]) } catch { /* best effort */ }
-            try { git(['-C', paths.integration, 'branch', '-D', `task/${taskId}`]) } catch { /* best effort */ }
+          if (task?.status === 'in_progress' || task?.status === 'reviewing' || task?.status === 'pending') {
+            if (task.status === 'reviewing') {
+              await prisma.task.updateMany({ where: { id: taskId, status: 'reviewing' }, data: { status: 'pending' } })
+            }
+            const cleaned = await destroyTaskWorkspace({ sessionId, taskId, retryDelaysMs: [] })
+            if (cleaned.ok) {
+              await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
+            }
           }
         }
         const fresh = readMeta(sessionId)
@@ -219,5 +222,10 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
         writeMeta(sessionId, fresh)
       } catch { /* best effort */ }
     }
+
+    // Retry any leftover cleanup_pending task worktrees recorded in meta.json.
+    try {
+      await retryPendingWorkspaceCleanups({ sessionId, retryDelaysMs: [] })
+    } catch { /* best effort */ }
   }
 }

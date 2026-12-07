@@ -82,6 +82,15 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
     id: 'arch1', name: '架构师', systemPrompt: '', platform: 'claude-code',
     expertise: '架构设计', model: '', baseUrl: '', apiKey: '', tools: '[]',
   }
+  const feAgent = {
+    id: 'fe1', name: '前端', systemPrompt: '', platform: 'opencode',
+    expertise: '前端开发', model: '', baseUrl: '', apiKey: '', tools: '[]',
+  }
+  const beAgent = {
+    id: 'be1', name: '后端', systemPrompt: '', platform: 'codex',
+    expertise: '后端开发', model: '', baseUrl: '', apiKey: '', tools: '[]',
+  }
+  const teamAgents = [archAgent, feAgent, beAgent]
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -111,11 +120,12 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
           dependencies: [],
           declared_files: ['src/login.tsx'],
           output_schema: ['component_path:string - 组件路径', 'exports:string[] - 导出名'],
+          acceptance_commands: ['npm test'],
         },
       ],
     })
 
-    await handleArchitectPlan('msg', 's1', [archAgent], mocks.mockSendEvent as any)
+    await handleArchitectPlan('msg', 's1', teamAgents, mocks.mockSendEvent as any)
 
     expect(archCreateCalls()).toHaveLength(1)
     const createCall = archCreateCalls()[0][0]
@@ -139,12 +149,13 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
           assignedAgent: '前端',
           dependencies: [],
           declared_files: ['src/login.tsx'],
+          acceptance_commands: ['npm test'],
           // 没有 output_schema
         },
       ],
     })
 
-    await handleArchitectPlan('msg', 's1', [archAgent], mocks.mockSendEvent as any)
+    await handleArchitectPlan('msg', 's1', teamAgents, mocks.mockSendEvent as any)
 
     expect(archCreateCalls()).toHaveLength(1)
     const createCall = archCreateCalls()[0][0]
@@ -155,12 +166,12 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
     mocks.mockExecuteSingleAgent.mockResolvedValue({ result: 'mock-arch-output' })
     mocks.mockParseJSON.mockReturnValue({
       tasks: [
-        { id: 1, description: 't1', assignedAgent: '前端', dependencies: [], declared_files: ['a.ts'], output_schema: ['x:string - x 含义'] },
-        { id: 2, description: 't2', assignedAgent: '后端', dependencies: [1], declared_files: ['b.ts'], output_schema: ['y:number - y 含义'] },
+        { id: 1, description: 't1', assignedAgent: '前端', dependencies: [], declared_files: ['a.ts'], output_schema: ['x:string - x 含义'], acceptance_commands: ['npm test'] },
+        { id: 2, description: 't2', assignedAgent: '后端', dependencies: [1], declared_files: ['b.ts'], output_schema: ['y:number - y 含义'], acceptance_commands: ['npm test'] },
       ],
     })
 
-    await handleArchitectPlan('msg', 's1', [archAgent], mocks.mockSendEvent as any)
+    await handleArchitectPlan('msg', 's1', teamAgents, mocks.mockSendEvent as any)
 
     expect(archCreateCalls()).toHaveLength(2)
     const schemas = archCreateCalls().map((c: any) => JSON.parse(c[0].data.outputSchema))
@@ -180,11 +191,12 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
           assignedAgent: '前端',
           dependencies: [],
           declared_files: ['src/login.tsx'],
+          acceptance_commands: ['npm test'],
         },
       ],
     })
 
-    await handleArchitectPlan('建一个登录页', 's1', [archAgent], mocks.mockSendEvent as any)
+    await handleArchitectPlan('建一个登录页', 's1', teamAgents, mocks.mockSendEvent as any)
 
     expect(mocks.mockExecuteSingleAgent).toHaveBeenCalledTimes(1)
     const archPrompt = mocks.mockExecuteSingleAgent.mock.calls[0][1] as string

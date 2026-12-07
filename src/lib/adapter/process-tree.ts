@@ -84,15 +84,75 @@ export async function terminateProcessTree(rootPid: number): Promise<void> {
   }
 }
 
+/**
+ * Build case-insensitive command-line needles for matching residual background
+ * processes spawned inside or on behalf of a task worktree:
+ * 1. taskId (raw UUID / task slug)
+ * 2. worktreePath (forward-slash, backslash, JSON-escaped backslash)
+ * 3. Claude Code encoded project directory slug (e.g. `D:\a\b` -> `d--a-b`)
+ */
+export function buildTaskProcessNeedles(worktreePath: string, taskId: string): string[] {
+  const needles = new Set<string>()
+  const trimmedTask = taskId.trim().toLowerCase()
+  if (trimmedTask) needles.add(trimmedTask)
+
+  const cleanWorktree = worktreePath.trim().replace(/^\\\\\?\\/, '')
+  if (cleanWorktree) {
+    const forward = cleanWorktree.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    const backward = forward.replace(/\//g, '\\')
+    const jsonEscaped = backward.replace(/\\/g, '\\\\')
+    // Claude Code encodes `D:\foo\bar_baz` under `~/.claude/projects/` by turning
+    // drive colons, slashes, spaces, and non-[A-Za-z0-9_-] characters into `-`.
+    const claudeEncoded = cleanWorktree.replace(/[\\/]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase()
+    const compactEncoded = cleanWorktree.replace(/[\\/]+$/, '').replace(/[:\\/]+/g, '-').toLowerCase()
+
+    for (const candidate of [forward, backward, jsonEscaped, claudeEncoded, compactEncoded]) {
+      if (candidate) needles.add(candidate)
+    }
+  }
+
+  return [...needles]
+}
+
 export async function terminateProcessesForTask(worktreePath: string, taskId: string): Promise<void> {
   if (process.platform !== 'win32' || !taskId) return
+  const needles = buildTaskProcessNeedles(worktreePath, taskId)
+  if (needles.length === 0) return
+
   const processes = await listWindowsProcesses()
-  const pathNeedle = worktreePath.replace(/\\/g, '/').toLowerCase()
-  const taskNeedle = taskId.toLowerCase()
+  const byParent = new Map<number, number[]>()
+  for (const proc of processes) {
+    const children = byParent.get(proc.ParentProcessId) || []
+    children.push(proc.ProcessId)
+    byParent.set(proc.ParentProcessId, children)
+  }
+
+  const matchedRoots: number[] = []
   for (const proc of processes) {
     if (proc.ProcessId === process.pid) continue
-    const command = (proc.CommandLine || '').replace(/\\/g, '/').toLowerCase()
-    if (!command.includes(taskNeedle) && !command.includes(pathNeedle)) continue
-    await killWindowsProcess(proc.ProcessId)
+    const rawCmd = (proc.CommandLine || '').toLowerCase()
+    if (!rawCmd) continue
+    const slashNormalizedCmd = rawCmd.replace(/\\/g, '/')
+    const hit = needles.some(n => rawCmd.includes(n) || slashNormalizedCmd.includes(n))
+    if (hit) matchedRoots.push(proc.ProcessId)
+  }
+
+  // Expand to include any orphaned descendants whose own CommandLine may not
+  // repeat the worktree path / taskId.
+  const toKill: number[] = []
+  const seen = new Set<number>()
+  const queue = [...matchedRoots]
+  while (queue.length > 0) {
+    const pid = queue.shift()!
+    if (pid === process.pid || seen.has(pid)) continue
+    seen.add(pid)
+    toKill.push(pid)
+    for (const childPid of byParent.get(pid) || []) {
+      if (!seen.has(childPid)) queue.push(childPid)
+    }
+  }
+
+  for (const pid of toKill) {
+    await killWindowsProcess(pid)
   }
 }

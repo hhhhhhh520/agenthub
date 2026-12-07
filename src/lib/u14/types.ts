@@ -32,6 +32,22 @@ export interface OperationLog {
   [key: string]: unknown
 }
 
+export type WorkspaceLifecycleState = 'active' | 'cleanup_pending' | 'clean'
+
+export interface TaskCleanupRecord {
+  state: WorkspaceLifecycleState
+  attempts: number
+  updatedAt: string
+  lastError?: string
+  slotFreed?: boolean
+  evacuatedPaths?: string[]
+  evidence?: {
+    directoryExists: boolean
+    registrationExists: boolean
+    branchExists: boolean
+  }
+}
+
 export interface WorkspaceMeta {
   version: 1
   sessionId: string
@@ -45,6 +61,10 @@ export interface WorkspaceMeta {
   createdAt: string
   exclusions: string[]
   nodeModulesMode: NodeModulesMode
+  /** Phase 2.9 resource ownership state (`active` | `cleanup_pending` | `clean`). */
+  workspaceState?: WorkspaceLifecycleState
+  /** Per-task cleanup status & retry evidence. */
+  taskCleanup?: Record<string, TaskCleanupRecord>
 }
 
 export interface ManifestEntry {
