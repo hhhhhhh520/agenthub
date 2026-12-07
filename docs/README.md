@@ -5,6 +5,7 @@
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
 - [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化已落地 v1
+- [定向跨栈回退与 Accept 闭环复验（2026-12-07）](reports/2026-12-07-targeted-rollback-eval/README.md) — `VERIFY_TARGETS` 实测命中定向重置 3/5 上游任务（保留 2 个健康后端零重跑）；4 个核心任务任务级 Accept 写回后实跑 23 pytest / 32 vitest / `vite build` 全过；当场根治 Windows CWD 孤儿进程锁目录、回退分裂态、`slotFreed` 卡死 Accept、续跑误判 `delegate` 四处隐患
 - [Phase 2.9 三模型复跑评测（2026-12-06）](reports/2026-12-06-phase29-three-model-eval/README.md) — 5/5 实现任务经 `reviewing → completed` 落盘 `proof.json`（56 文件、31 pytest、7 vitest、`vite build` 退出码全 0），10+ 次清理 0 `EPERM`；`verify-*` 诚实拦下前后端 `CompareResponse` 字段偏差
 - [ACP 三助手真实验收（2026-11-22）](reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、刷新恢复、中文路径、角色改名、讨论；Codex 任意工具白名单已按 C 接受差异（仅策略提示）
 - [三模型自主复刻评测（2026-11-26）](reports/2026-11-26-three-model-autonomous-eval/README.md) — **历史失败基线**：计划回退丢失后端/Codex、只读角色接写文件、无文件 completed、纠偏 `EPERM`；未进入编码

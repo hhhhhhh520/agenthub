@@ -343,15 +343,31 @@ export async function handleExecutionU14(
       })
       if (!inv.applied) return false
       const cleanup = await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot })
-      if (!cleanup.ok && !cleanup.slotFreed) {
-        cleanupDeferredTaskIds.add(task.id)
-        return false
+      let finalTaskTrace = correctionTrace
+      if (!cleanup.ok) {
+        finalTaskTrace = appendTrace(correctionTrace, {
+          ts: new Date().toISOString(),
+          event: 'cleanup',
+          message: `cleanup_pending (${cleanup.attempts} 次尝试${cleanup.slotFreed ? '，已腾退旧槽位' : ''}): ${cleanup.error || '工作树句柄未释放'}`,
+          cleanup: {
+            status: 'cleanup_pending',
+            attempts: cleanup.attempts,
+            error: cleanup.error,
+          },
+        })
+        await prisma.task.updateMany({
+          where: { id: task.id, status: 'pending' },
+          data: { trace: finalTaskTrace, workspacePath: cleanup.slotFreed ? null : (task.workspacePath ?? null) },
+        })
+        if (!cleanup.slotFreed) {
+          cleanupDeferredTaskIds.add(task.id)
+        }
       }
       allResults.delete(task.id)
       reviews.set(task.id, null)
       task.status = 'pending'
       task.correctionCount = retryCount + 1
-      task.trace = correctionTrace
+      task.trace = finalTaskTrace
       task.cliSessionId = null
       task.result = null
       sendEvent({
@@ -387,13 +403,29 @@ export async function handleExecutionU14(
     })
     if (!verifyInv.applied) return false
     const verifyCleanup = await destroyTaskWorkspace({ sessionId, taskId: verifyTask.id, workspaceRoot })
-    if (!verifyCleanup.ok && !verifyCleanup.slotFreed) {
-      cleanupDeferredTaskIds.add(verifyTask.id)
-      return false
+    let finalVerifyTrace = verifyTrace
+    if (!verifyCleanup.ok) {
+      finalVerifyTrace = appendTrace(verifyTrace, {
+        ts: new Date().toISOString(),
+        event: 'cleanup',
+        message: `cleanup_pending (${verifyCleanup.attempts} 次尝试${verifyCleanup.slotFreed ? '，已腾退旧槽位' : ''}): ${verifyCleanup.error || '工作树句柄未释放'}`,
+        cleanup: {
+          status: 'cleanup_pending',
+          attempts: verifyCleanup.attempts,
+          error: verifyCleanup.error,
+        },
+      })
+      await prisma.task.updateMany({
+        where: { id: verifyTask.id, status: 'pending' },
+        data: { trace: finalVerifyTrace, workspacePath: verifyCleanup.slotFreed ? null : (verifyTask.workspacePath ?? null) },
+      })
+      if (!verifyCleanup.slotFreed) {
+        cleanupDeferredTaskIds.add(verifyTask.id)
+      }
     }
     verifyTask.status = 'pending'
     verifyTask.correctionCount = (verifyTask.correctionCount ?? 0) + 1
-    verifyTask.trace = verifyTrace
+    verifyTask.trace = finalVerifyTrace
     verifyTask.cliSessionId = null
     verifyTask.result = null
     reviews.set(verifyTask.id, null)

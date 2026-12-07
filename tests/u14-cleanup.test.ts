@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -251,4 +251,36 @@ describe('U14 Resource Ownership & Lifecycle Cleanup', () => {
     }
     expect(directCallers).toEqual([])
   })
+
+  it.skipIf(process.platform !== 'win32' || process.arch !== 'x64')(
+    'reaps a detached Windows process whose CommandLine has no path/taskId but whose OS CWD pins the worktree',
+    async () => {
+      const { spawn } = await import('node:child_process')
+      const { findWindowsProcessesByCwd, terminateProcessesForTask } = await import('@/lib/adapter/process-tree')
+
+      const wtDir = join(root, 'cwd-pinned-wt')
+      mkdirSync(wtDir, { recursive: true })
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 10000)'], {
+        cwd: wtDir,
+        stdio: 'ignore',
+        windowsHide: true,
+      })
+      const pid = child.pid
+      expect(pid).toBeDefined()
+      try {
+        // Give the OS a moment to initialize PEB ProcessParameters
+        await new Promise(r => setTimeout(r, 150))
+        const hits = await findWindowsProcessesByCwd(wtDir)
+        expect(hits).toContain(pid)
+
+        await terminateProcessesForTask(wtDir, 'task-cwd-only-id')
+        // Directory must now be removable without EPERM
+        rmSync(wtDir, { recursive: true, force: true })
+        expect(existsSync(wtDir)).toBe(false)
+      } finally {
+        try { child.kill('SIGKILL') } catch { /* already reaped */ }
+      }
+    },
+    20_000,
+  )
 })

@@ -31,6 +31,12 @@ export function parseDeclaredFiles(raw: string | null): string[] {
   }
 }
 
+const EXPLICIT_RESUME_EXECUTION_RE = /^(?:继续执行|继续|继续跑|恢复执行|开始执行|按计划执行|执行剩余任务|执行任务|resume|continue|execute)[\s，。！!]*$/i
+
+function isExplicitResumeExecutionIntent(message: string): boolean {
+  return EXPLICIT_RESUME_EXECUTION_RE.test(message.trim())
+}
+
 /**
  * 判断消息是否是"创建 Agent"意图（chat route 的路由启发式）。
  *
@@ -238,11 +244,18 @@ export async function handleOrchestratorDecision(
       }
     }
 
-    // If delegate is chosen but there are pending tasks, append a note but don't override the action
+    // If delegate is chosen in execution phase while pending tasks remain and the user explicitly
+    // asked to continue/resume execution, redirect to `execute` instead of bypassing U14 worktrees.
     if (decision.action === 'delegate') {
       const pendingTasks = await prisma.task.count({ where: { sessionId, status: 'pending' } })
       if (pendingTasks > 0) {
-        decision = { ...decision, reason: `${decision.reason}（另有${pendingTasks}个待执行任务）` }
+        if (state === 'exec' && isExplicitResumeExecutionIntent(message)) {
+          const reason = `执行阶段用户明确要求继续执行且仍有 ${pendingTasks} 个待执行任务，优先推进任务板`
+          corrections.push({ from: 'delegate', to: 'execute', reason })
+          decision = { ...decision, action: 'execute', reason }
+        } else {
+          decision = { ...decision, reason: `${decision.reason}（另有${pendingTasks}个待执行任务）` }
+        }
       }
     }
   }

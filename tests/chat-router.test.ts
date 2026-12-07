@@ -765,4 +765,16 @@ describe('ISSUE-028 决策失败显性回退', () => {
       errSpy.mockRestore()
     }
   })
+
+  it('execution 阶段有 pending 任务且用户明确发「继续执行」时，误判 delegate 纠正为 execute', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({
+      decision: { action: 'delegate', target: '架构师', message: '修一下前端', reason: '单修前端' },
+    })
+    mockTaskCount.mockResolvedValueOnce(2)
+
+    await handleOrchestratorDecision('继续执行', 's1', agents, sendEvent, { phase: 'execution', phaseStep: '' })
+
+    expect(mockTransitionToExecution).toHaveBeenCalledTimes(1)
+    expect(mockDelegateToAgent).not.toHaveBeenCalled()
+  })
 })

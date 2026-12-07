@@ -31,10 +31,11 @@ async function cleanupWorktree(paths: ReturnType<typeof getWorkspacePaths>, task
     taskId,
     retryDelaysMs: [],
   })
-  if (cleanup.ok) {
+  const freed = Boolean(cleanup.ok || cleanup.slotFreed)
+  if (freed) {
     await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
   }
-  return cleanup.ok
+  return freed
 }
 
 async function ensureExecutionPhase(sessionId: string): Promise<boolean> {

@@ -153,7 +153,7 @@ async function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePath
     workspaceRoot,
     retryDelaysMs: [],
   })
-  return res.ok
+  return Boolean(res.ok || res.slotFreed)
 }
 
 /** Earliest affected task's baseline wins when several tasks touched the same file. */
