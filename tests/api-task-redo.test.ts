@@ -431,4 +431,89 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
     expect(mockHandleExecution).not.toHaveBeenCalled()
     expect(mockTaskUpdate).not.toHaveBeenCalled()
   })
+
+  it('allows completed task with acceptBlockedReason=no_declared_files to redo with declaredFiles', async () => {
+    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+    const blockedTrace = JSON.stringify([
+      {
+        ts: '2026-12-06T00:00:00.000Z',
+        event: 'review',
+        status: 'pending',
+        baseSha: 'base',
+        commitSha: 'c1',
+        branch: 'task/t1',
+        files: ['src/app.ts'],
+        declaredFiles: [],
+        undeclared: ['src/app.ts'],
+        cleanedUndeclared: [],
+        acceptBlockedReason: 'no_declared_files',
+      },
+    ])
+    mockTaskFindUnique
+      .mockResolvedValueOnce({
+        id: 't1',
+        sessionId: 's1',
+        status: 'completed',
+        description: '实现入口',
+        assignedAgent: FAKE_AGENT,
+        assignedAgentId: 'a1',
+        dependencies: '[]',
+        declaredFiles: '[]',
+        trace: blockedTrace,
+        workspacePath: '/stale/wt',
+      })
+      .mockResolvedValueOnce({ id: 't1', status: 'completed' })
+    mockTaskFindMany.mockResolvedValue([
+      { id: 't1', status: 'pending', dependencies: '[]' },
+      { id: 't2', status: 'completed', dependencies: '["t1"]' },
+    ])
+    mockTaskUpdate.mockResolvedValue({})
+
+    const res = await POST(makeReq({ declaredFiles: ['src/app.ts', './src/app.ts'] }), params)
+
+    expect(res.status).toBe(200)
+    expect(mockTaskUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 't1' },
+      data: expect.objectContaining({
+        status: 'pending',
+        declaredFiles: JSON.stringify(['src/app.ts']),
+      }),
+    }))
+    // Downstream dependent t2 is invalidated for re-run
+    expect(mockTaskUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 't2' },
+      data: expect.objectContaining({ status: 'pending', workspacePath: null }),
+    }))
+    expect(mockHandleExecution).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects completed no_declared_files redo when declaredFiles is missing or contains path traversal', async () => {
+    const blockedTrace = JSON.stringify([
+      { ts: '2026-12-06T00:00:00.000Z', event: 'review', status: 'pending', acceptBlockedReason: 'no_declared_files' },
+    ])
+    mockTaskFindUnique.mockResolvedValue({
+      id: 't1', sessionId: 's1', status: 'completed', description: '实现入口',
+      assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+      declaredFiles: '[]', trace: blockedTrace,
+    })
+
+    const resEmpty = await POST(makeReq({ declaredFiles: [] }), params)
+    expect(resEmpty.status).toBe(400)
+
+    const resTraversal = await POST(makeReq({ declaredFiles: ['../secret.env'] }), params)
+    expect(resTraversal.status).toBe(400)
+    expect(mockHandleExecution).not.toHaveBeenCalled()
+  })
+
+  it('still rejects ordinary completed task redo even when declaredFiles is provided', async () => {
+    mockTaskFindUnique.mockResolvedValueOnce({
+      id: 't1', sessionId: 's1', status: 'completed', description: '普通已完成任务',
+      assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+      declaredFiles: '["a.ts"]', trace: '[]',
+    })
+
+    const res = await POST(makeReq({ declaredFiles: ['a.ts'] }), params)
+    expect(res.status).toBe(400)
+    expect(mockHandleExecution).not.toHaveBeenCalled()
+  })
 })

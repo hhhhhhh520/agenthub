@@ -254,6 +254,8 @@ export async function POST(
             try {
               await handleDirectAgentChat(existingAgents[0], message, sessionId, sendEvent, workDir, permissionMode, msgAttachments)
             } catch (err) {
+              // 用户点停止/删除触发的取消应走外层统一「执行已停止」分支，不闪现 error 帧。
+              if (isSessionCancelled(sessionId)) throw err
               sendEvent({ agentId: existingAgents[0].name, type: 'error', content: `执行失败: ${err instanceof Error ? err.message : String(err)}` })
             }
           } else {

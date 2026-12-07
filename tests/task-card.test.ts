@@ -105,6 +105,26 @@ describe('TaskCard', () => {
     const completed = render({ task: task({ status: 'completed' }), onRedo: () => {} })
     expect(completed).not.toContain('重做')
   })
+
+  it('hides misleading pending-merge badge on blocked or system verification tasks', () => {
+    const blockedSystem = render({
+      task: task({
+        id: 'verify-1',
+        description: '[系统验证任务] 验证产出物',
+        status: 'blocked',
+        declaredFiles: '[]',
+      }),
+      reviewStatus: 'pending',
+    })
+    expect(blockedSystem).toContain('阻塞')
+    expect(blockedSystem).not.toContain('待合入')
+
+    const completedCode = render({
+      task: task({ status: 'completed' }),
+      reviewStatus: 'pending',
+    })
+    expect(completedCode).toContain('待合入')
+  })
 })
 
 describe('formatTraceEntry', () => {

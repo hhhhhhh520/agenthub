@@ -10,6 +10,67 @@ import { isU14Enabled, getWorkspaceRoot } from '@/lib/u14/config'
 import { readMeta } from '@/lib/u14/workspace'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { samePath } from '@/lib/u14/paths'
+import { parseReviewState } from '@/lib/u14/review'
+import { appendTrace } from '@/lib/execution/trace'
+import {
+  deriveTaskContractFromTask,
+  extractContractTrace,
+  saveTaskContract,
+} from '@/lib/contracts/task-contract'
+
+function normalizeDeclaredFilesInput(raw: unknown): { ok: true; files: string[] } | { ok: false; error: string } {
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: 'declaredFiles must be an array of relative file paths' }
+  }
+  const seen = new Set<string>()
+  const files: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      return { ok: false, error: 'declaredFiles entries must be strings' }
+    }
+    const normalized = item.trim().replace(/\\/g, '/').replace(/^\.\//, '')
+    if (!normalized) continue
+    if (normalized.startsWith('/') || /^[a-zA-Z]:\//.test(normalized)) {
+      return { ok: false, error: `Invalid absolute path in declaredFiles: ${item}` }
+    }
+    const parts = normalized.split('/')
+    if (parts.some(p => p === '..')) {
+      return { ok: false, error: `Path traversal is not allowed in declaredFiles: ${item}` }
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized)
+      files.push(normalized)
+    }
+  }
+  return { ok: true, files }
+}
+
+function collectTransitiveDependents(rootId: string, tasks: Array<{ id: string; dependencies: string | null }>): string[] {
+  const dependentsByDep = new Map<string, string[]>()
+  for (const t of tasks) {
+    let deps: string[] = []
+    try {
+      const parsed = JSON.parse(t.dependencies || '[]')
+      if (Array.isArray(parsed)) deps = parsed.filter((d): d is string => typeof d === 'string')
+    } catch { /* ignore malformed deps */ }
+    for (const dep of deps) {
+      const list = dependentsByDep.get(dep) ?? []
+      list.push(t.id)
+      dependentsByDep.set(dep, list)
+    }
+  }
+  const visited = new Set<string>()
+  const queue = [...(dependentsByDep.get(rootId) ?? [])]
+  while (queue.length > 0) {
+    const curr = queue.shift()!
+    if (visited.has(curr) || curr === rootId) continue
+    visited.add(curr)
+    for (const next of dependentsByDep.get(curr) ?? []) {
+      if (!visited.has(next)) queue.push(next)
+    }
+  }
+  return [...visited]
+}
 
 export async function POST(
   request: Request,
@@ -54,6 +115,15 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   }
   const newDescription = body.description as string | undefined
 
+  let validatedDeclaredFiles: string[] | undefined
+  if (body.declaredFiles !== undefined) {
+    const parsedFiles = normalizeDeclaredFilesInput(body.declaredFiles)
+    if (!parsedFiles.ok) {
+      return NextResponse.json({ error: parsedFiles.error }, { status: 400 })
+    }
+    validatedDeclaredFiles = parsedFiles.files
+  }
+
   if (isU14Enabled()) {
     try {
       const meta = readMeta(sessionId, getWorkspaceRoot())
@@ -78,8 +148,25 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   if (task.sessionId !== sessionId) {
     return NextResponse.json({ error: 'Task does not belong to this session' }, { status: 403 })
   }
-  if (task.status !== 'failed' && task.status !== 'blocked') {
+  const reviewState = parseReviewState(task.trace, { hasWorkspace: !!task.trace?.includes('review') })
+  const isNoDeclaredFilesRedo = task.status === 'completed' && reviewState?.acceptBlockedReason === 'no_declared_files'
+
+  if (task.status !== 'failed' && task.status !== 'blocked' && !isNoDeclaredFilesRedo) {
     return NextResponse.json({ error: `Cannot redo task with status: ${task.status}` }, { status: 400 })
+  }
+
+  let effectiveDeclaredFiles: string[] | undefined = validatedDeclaredFiles
+  if (isNoDeclaredFilesRedo) {
+    let existingDeclared: string[] = []
+    try {
+      const parsed = JSON.parse(task.declaredFiles || '[]')
+      if (Array.isArray(parsed)) existingDeclared = parsed.filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
+    } catch { /* ignore */ }
+    const finalFiles = validatedDeclaredFiles ?? existingDeclared
+    if (finalFiles.length === 0) {
+      return NextResponse.json({ error: '补声明重做必须提供至少一个有效的相对文件路径' }, { status: 400 })
+    }
+    effectiveDeclaredFiles = finalFiles
   }
 
   // P2 待办③: redo 路由经编排闸门——调 handleExecution 前先过状态机(此前直接硬跑,绕过决策点)。
@@ -135,7 +222,15 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   // 2. ❌-2 修复:重置 task 状态(同时复用 description 修改);cliSessionId 失效走
   //    统一入口(roadmap §2.4)——重做 = 推翻重来,让 agent 起新 session,
   //    不带本次失败的角色感污染
-  const updateData: { description?: string; status: string; correctionCount: number; workspacePath: null } = {
+  const updateData: {
+    description?: string
+    declaredFiles?: string
+    trace?: string
+    result?: null
+    status: string
+    correctionCount: number
+    workspacePath: null
+  } = {
     status: 'pending',
     correctionCount: 0,  // 重新计算纠偏次数
     workspacePath: null,
@@ -143,38 +238,89 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   if (newDescription && newDescription.trim()) {
     updateData.description = newDescription.trim()
   }
+  if (effectiveDeclaredFiles) {
+    updateData.declaredFiles = JSON.stringify(effectiveDeclaredFiles)
+    if (isNoDeclaredFilesRedo) {
+      updateData.result = null
+    }
+    // Keep stored TaskContract hash aligned when declaredFiles are updated on redo.
+    if (extractContractTrace(task.trace)) {
+      const updatedContract = deriveTaskContractFromTask({
+        id: task.id,
+        description: updateData.description ?? task.description,
+        declaredFiles: effectiveDeclaredFiles,
+        outputSchema: task.outputSchema ?? null,
+      })
+      const saved = saveTaskContract(sessionId, updatedContract)
+      updateData.trace = appendTrace(task.trace || '[]', {
+        ts: new Date().toISOString(),
+        event: 'contract',
+        message: `v1 sha256:${saved.hash.slice(0, 12)} (redeclared)`,
+        contract: {
+          contractId: task.id,
+          hash: saved.hash,
+          version: 1,
+          path: saved.path,
+        },
+      })
+    }
+  }
 
   // 3. F3 修复:task + SessionMember 两表更新包事务,保持 ⚠️-C2 一致性
   //    (事务与两表同步语义由统一入口 invalidateCliSession 承载)
-  //    §3.2 B6: expectedFrom 前置条件——仅当任务仍是 failed/blocked 时重置才成立，
+  //    §3.2 B6: expectedFrom 前置条件——仅当任务仍是合法可重做态时重置才成立，
   //    关闭前置 findUnique 检查与写入之间的 TOCTOU 窗口
+  const expectedStatuses = isNoDeclaredFilesRedo ? ['completed'] : ['failed', 'blocked']
   const inv = await invalidateCliSession({
     taskId,
     sessionId,
     agentId: task.assignedAgentId,
-    expectedFrom: ['failed', 'blocked'],
+    expectedFrom: expectedStatuses,
     taskData: updateData,
   })
   if (!inv.applied) {
     return NextResponse.json(
-      { error: `任务状态已变化（当前不再是 failed/blocked），无法重做` },
+      { error: `任务状态已变化（当前不再是可重做状态），无法重做` },
       { status: 409 }
     )
   }
 
-  // 4. Unblock downstream tasks that were blocked by this task's failure
-  //    §3.2 B7: 条件写——仅当仍为 blocked 时解锁（已被他人转移则不动）
+  // 4. Unblock / invalidate downstream tasks:
+  //    - For failed/blocked redo: unblock directly blocked children whose other deps are completed.
+  //    - For completed no_declared_files redo: invalidate transitive dependents & clean stale worktrees.
   const allTasks = await prisma.task.findMany({ where: { sessionId } })
-  for (const t of allTasks) {
-    if (t.status !== 'blocked') continue
-    const deps: string[] = JSON.parse(t.dependencies || '[]')
-    if (!deps.includes(taskId)) continue
-    const otherDepsOk = deps.filter(d => d !== taskId).every(depId => {
-      const dep = allTasks.find(t2 => t2.id === depId)
-      return dep?.status === 'completed'
-    })
-    if (otherDepsOk) {
-      await prisma.task.updateMany({ where: { id: t.id, status: 'blocked' }, data: { status: 'pending' } })
+  if (isNoDeclaredFilesRedo) {
+    const dependents = collectTransitiveDependents(taskId, allTasks)
+    for (const depTaskId of dependents) {
+      const depTask = allTasks.find(t => t.id === depTaskId)
+      if (!depTask) continue
+      if (isU14Enabled()) {
+        try {
+          await destroyTaskWorkspace({
+            sessionId,
+            taskId: depTaskId,
+            workspaceRoot: getWorkspaceRoot(),
+            retryDelaysMs: [],
+          })
+        } catch { /* best effort for downstream */ }
+      }
+      await prisma.task.updateMany({
+        where: { id: depTaskId, status: { in: ['completed', 'failed', 'blocked'] } },
+        data: { status: 'pending', workspacePath: null, result: null },
+      })
+    }
+  } else {
+    for (const t of allTasks) {
+      if (t.status !== 'blocked') continue
+      const deps: string[] = JSON.parse(t.dependencies || '[]')
+      if (!deps.includes(taskId)) continue
+      const otherDepsOk = deps.filter(d => d !== taskId).every(depId => {
+        const dep = allTasks.find(t2 => t2.id === depId)
+        return dep?.status === 'completed'
+      })
+      if (otherDepsOk) {
+        await prisma.task.updateMany({ where: { id: t.id, status: 'blocked' }, data: { status: 'pending' } })
+      }
     }
   }
 

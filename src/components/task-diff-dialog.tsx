@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Dialog,
   DialogContent,
@@ -45,6 +46,7 @@ export function TaskDiffDialog({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  const [declaredInput, setDeclaredInput] = useState('')
 
   useEffect(() => {
     if (!open || !taskId) return
@@ -55,12 +57,45 @@ export function TaskDiffDialog({
       .then(async res => {
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || '无法读取 diff')
-        if (!cancelled) setData(json as DiffResponse)
+        if (!cancelled) {
+          const parsed = json as DiffResponse
+          setData(parsed)
+          setDeclaredInput((parsed.files || []).join('\n'))
+        }
       })
       .catch(err => { if (!cancelled) setError(err instanceof Error ? err.message : String(err)) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [open, sessionId, taskId])
+
+  const redoWithDeclaredFiles = async () => {
+    if (!taskId) return
+    const files = declaredInput
+      .split(/[\n,]/)
+      .map(s => s.trim())
+      .filter(Boolean)
+    if (files.length === 0) {
+      toast.error('请至少填写一个相对文件路径')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}/tasks/${taskId}/redo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ declaredFiles: files }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || json.message || '补声明重做失败')
+      toast.success('已补充声明文件并触发重做')
+      onOpenChange(false)
+      onReviewed()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const act = async (action: 'accept' | 'reject' | 'rollback') => {
     if (!taskId) return
@@ -105,8 +140,15 @@ export function TaskDiffDialog({
         {error && <div className="text-sm text-red-500">{error}</div>}
         {loading && !data && <div className="text-sm text-muted-foreground">加载中...</div>}
         {blocked && (
-          <div className="rounded bg-amber-50 p-2 text-xs text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-            该任务未声明任何文件，无法合入。请补充任务声明后重做。
+          <div className="space-y-2 rounded bg-amber-50 p-2.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            <div>该任务未声明任何文件，无法合入。请核对或补充允许写入的相对路径后重做（每行一个路径）：</div>
+            <Textarea
+              value={declaredInput}
+              onChange={(e) => setDeclaredInput(e.target.value)}
+              rows={3}
+              placeholder="例如：src/index.ts"
+              className="bg-white font-mono text-xs text-foreground dark:bg-background"
+            />
           </div>
         )}
 
@@ -131,6 +173,9 @@ export function TaskDiffDialog({
         )}
 
         <DialogFooter>
+          {status === 'pending' && blocked && (
+            <Button disabled={loading} onClick={redoWithDeclaredFiles}>补声明并重做</Button>
+          )}
           {status === 'pending' && !blocked && (
             <>
               <Button variant="outline" disabled={loading} onClick={() => act('reject')}>拒绝</Button>

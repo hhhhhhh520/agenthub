@@ -135,7 +135,7 @@ export function TaskCard({
             <span className={STATUS_TONE[task.status] || 'text-gray-400'}>
               {TASK_STATUS_LABELS[task.status] || task.status}
             </span>
-            {reviewStatus && reviewStatus !== 'not_applicable' && (
+            {reviewStatus && reviewStatus !== 'not_applicable' && (reviewStatus !== 'pending' || (!system && task.status === 'completed')) && (
               <span className="text-indigo-600 dark:text-indigo-400">
                 {reviewStatus === 'pending' ? '待合入' : reviewStatus === 'accepted' ? '已合入' : reviewStatus === 'rejected' ? '已拒绝' : '已回滚'}
               </span>

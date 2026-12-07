@@ -477,4 +477,37 @@ describe('chat route — 统一锁释放', () => {
       vi.useRealTimers()
     }
   })
+
+  it('私聊点停止取消时统一输出「执行已停止」，不闪现「执行失败: ... cancelled」error 帧', async () => {
+    mocks.sessionFindUnique.mockResolvedValue({
+      ...session,
+      type: 'private',
+    })
+    mocks.sessionMemberFindMany.mockResolvedValueOnce([
+      {
+        agent: {
+          id: 'a1',
+          name: '后端工程师',
+          isOrchestrator: false,
+          systemPrompt: '',
+          platform: 'opencode',
+          model: '',
+          baseUrl: '',
+          apiKey: '',
+          tools: '[]',
+        },
+      },
+    ])
+    mocks.handleDirectAgentChat.mockImplementationOnce(async () => {
+      requestSessionCancel('s1')
+      throw new Error('Session s1 cancelled')
+    })
+
+    const res = await POST(makeReq({ message: 'ping' }), params)
+    const body = await res.text()
+
+    expect(body).toContain('执行已停止')
+    expect(body).not.toContain('执行失败')
+    expect(body).not.toContain('"type":"error"')
+  })
 })

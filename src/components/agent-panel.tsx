@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -73,33 +73,61 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   const [redoDescription, setRedoDescription] = useState('')
   const [redoLoading, setRedoLoading] = useState(false)
   const [redoPollFast, setRedoPollFast] = useState(false)
+  const sessionIdRef = useRef<string | null>(sessionId)
+  const agentsAbortRef = useRef<AbortController | null>(null)
+  const redoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    sessionIdRef.current = sessionId
+    setRedoPollFast(false)
+    if (redoTimerRef.current) {
+      clearTimeout(redoTimerRef.current)
+      redoTimerRef.current = null
+    }
+    return () => {
+      if (redoTimerRef.current) {
+        clearTimeout(redoTimerRef.current)
+        redoTimerRef.current = null
+      }
+    }
+  }, [sessionId])
 
   const loadAgents = useCallback(async () => {
+    agentsAbortRef.current?.abort()
     if (!sessionId) { setAgentsLoading(false); return }
+    const controller = new AbortController()
+    agentsAbortRef.current = controller
+    const targetSessionId = sessionId
     setAgentsLoading(true)
     try {
-      const res = await fetch(`/api/sessions/${sessionId}/agents`)
+      const res = await fetch(`/api/sessions/${targetSessionId}/agents`, { signal: controller.signal })
       if (!res.ok) throw new Error(`${res.status}`)
       const sessionAgents = await res.json()
+      if (controller.signal.aborted || sessionIdRef.current !== targetSessionId) return
       if (Array.isArray(sessionAgents) && sessionAgents.length > 0) {
         setAgents(sessionAgents.map((a: Agent) => ({ ...a, parsedCapabilities: parseCaps(a.capabilities) })))
       } else {
         // Session has no agent members — fall back to global agent list
-        const globalRes = await fetch('/api/agents')
+        const globalRes = await fetch('/api/agents', { signal: controller.signal })
         if (!globalRes.ok) throw new Error(`${globalRes.status}`)
         const globalAgents = await globalRes.json()
+        if (controller.signal.aborted || sessionIdRef.current !== targetSessionId) return
         setAgents(globalAgents.map((a: Agent) => ({ ...a, parsedCapabilities: parseCaps(a.capabilities) })))
       }
     } catch (err) {
+      if (controller.signal.aborted || sessionIdRef.current !== targetSessionId) return
       console.error('Failed to load agents:', err)
       toast.error('加载智能体列表失败')
     } finally {
-      setAgentsLoading(false)
+      if (agentsAbortRef.current === controller) {
+        setAgentsLoading(false)
+      }
     }
   }, [sessionId])
 
   useEffect(() => {
     loadAgents()
+    return () => { agentsAbortRef.current?.abort() }
   }, [loadAgents])
 
   useEffect(() => {
@@ -431,8 +459,10 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                     setRedoLoading(false)
                   }
                   // Check task status until terminal, then restore slow polling
+                  const redoSessionId = sessionId
                   let checkRetries = 0
                   const checkDone = async () => {
+                    if (sessionIdRef.current !== redoSessionId) return
                     checkRetries++
                     if (checkRetries > 30) {
                       setRedoPollFast(false)
@@ -440,19 +470,23 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                       return
                     }
                     try {
-                      const res = await fetch(`/api/sessions/${sessionId}/tasks`)
+                      const res = await fetch(`/api/sessions/${redoSessionId}/tasks`)
                       const tasks = await res.json()
+                      if (sessionIdRef.current !== redoSessionId) return
                       const t = tasks.find((t: Task) => t.id === taskToRedo.id)
                       if (t && (t.status === 'completed' || t.status === 'failed' || t.status === 'blocked')) {
                         setRedoPollFast(false)
                       } else {
-                        setTimeout(checkDone, 1000)
+                        redoTimerRef.current = setTimeout(checkDone, 1000)
                       }
                     } catch {
-                      setTimeout(checkDone, 1000)
+                      if (sessionIdRef.current === redoSessionId) {
+                        redoTimerRef.current = setTimeout(checkDone, 1000)
+                      }
                     }
                   }
-                  setTimeout(checkDone, 1000)
+                  if (redoTimerRef.current) clearTimeout(redoTimerRef.current)
+                  redoTimerRef.current = setTimeout(checkDone, 1000)
                 }}
               >
                 确认重做
