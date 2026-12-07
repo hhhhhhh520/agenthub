@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-11-26）：**188 个测试文件 / 1774 passed / 5 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）核心已实现并**默认开启**，`AGENTHUB_U14_ISOLATION=off` 可回退。Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除；验收证据见 ACP 验收报告。
+> 当前基线（2026-12-06）：**191 个测试文件（189 passed / 2 skipped）/ 1791 passed / 5 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1 已落地（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` 统一回收）。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -102,14 +102,18 @@ handleExecution
 | [`src/components/agent-panel.tsx`](../src/components/agent-panel.tsx) | Agent 面板 + 任务看板 |
 | [`src/components/task-card.tsx`](../src/components/task-card.tsx) | 任务状态/批次/trace/redo 入口 |
 
-### U14（默认开启；`AGENTHUB_U14_ISOLATION=off` 时回退）
+### U14 与 Phase 2.9（默认开启；`AGENTHUB_U14_ISOLATION=off` 时回退）
 
 | 文件 | 作用 |
 |---|---|
+| [`src/lib/contracts/task-contract.ts`](../src/lib/contracts/task-contract.ts) | `TaskContract` 定义、规范哈希与 `contracts/<sessionId>/<taskId>.json` 落盘 |
+| [`src/lib/services/plan-compiler.ts`](../src/lib/services/plan-compiler.ts) | 架构师计划编译器（需求覆盖/能力匹配/重叠文件/验收命令/技术栈硬校验，失败报 `PLAN_INVALID`） |
+| [`src/lib/services/task-proof.ts`](../src/lib/services/task-proof.ts) | `Proof of Done` 校验器（文件存在/三态 diff/`blocked_reason`/schema/真实命令退出码/`proof.json`） |
+| [`src/lib/u14/lifecycle.ts`](../src/lib/u14/lifecycle.ts) | 统一工作树销毁与进程树回收入口（`destroyTaskWorkspace` / `cleanup_pending` 腾退与重试） |
 | [`src/lib/u14/workspace.ts`](../src/lib/u14/workspace.ts) | 会话私有 git、task worktree、diff、quarantine、meta/operation |
 | [`src/lib/u14/actions.ts`](../src/lib/u14/actions.ts) | 任务级 Accept / Reject / Rollback |
 | [`src/lib/u14/reconcile.ts`](../src/lib/u14/reconcile.ts) | 启动恢复、孤儿工作区、缩短目录识别 |
-| [`src/lib/execution/u14-pipeline.ts`](../src/lib/execution/u14-pipeline.ts) | U14 任务执行编排（`workDirByTaskId`） |
+| [`src/lib/execution/u14-pipeline.ts`](../src/lib/execution/u14-pipeline.ts) | U14 任务执行编排（`pending → in_progress → reviewing → completed`） |
 | [`src/components/task-diff-dialog.tsx`](../src/components/task-diff-dialog.tsx) | 任务 Diff / Accept / Reject / Rollback UI |
 
 > 不要先读：`PROGRESS.md` 全文、20+ handoff、`experiments/p5`、`docs/archive`。它们是历史或实验记录，不是当前主链路。
@@ -124,8 +128,8 @@ handleExecution
 | SSE 事件、断线重放、游标 | `src/lib/hooks/use-chat.ts`、`src/lib/events-replay.ts`、`src/app/api/sessions/[id]/events/route.ts` | `events-replay.test.ts`、`event-log-*.test.ts` |
 | 会话列表 / Header / 权限横幅 | `session-sidebar.tsx`、`session-header.tsx`、`src/lib/session-list.ts` | `session-list.test.ts`、`session-header.test.ts` |
 | Orchestrator 决策、提示词 | `src/lib/orchestrator/index.ts`、`prompts.ts`、`chat-router.ts` | `chat-router.test.ts`、`orchestrator-*.test.ts` |
-| 对齐流程 / 计划批准 | `src/lib/services/alignment.ts`、`state-machine.ts` | `alignment.test.ts`、`state-machine.test.ts`、`transition-*.test.ts` |
-| 任务执行 / 批次 / 纠偏 | `src/lib/services/execution.ts`（ready-wave 循环真正驱动批次）、`orchestrator/timeout.ts`；`orchestrator/scheduler.ts` 只负责拓扑排序/文件重叠，不驱动生产批次 | `execution-*.test.ts`、`scheduler.test.ts`、`timeout.test.ts` |
+| 对齐流程 / 计划编译与批准 | `src/lib/services/alignment.ts`、`plan-compiler.ts`、`contracts/task-contract.ts`、`state-machine.ts` | `alignment.test.ts`、`task-contract.test.ts`、`state-machine.test.ts`、`transition-*.test.ts` |
+| 任务执行 / 交付证明 / 工作树清理 | `src/lib/execution/u14-pipeline.ts`、`services/task-proof.ts`、`u14/lifecycle.ts`、`services/execution.ts`、`orchestrator/timeout.ts` | `task-proof.test.ts`、`u14-cleanup.test.ts`、`execution-*.test.ts`、`u14-*.test.ts` |
 | 文件审计 / 敏感路径 | `src/lib/services/shadow-git.ts`、`sensitive-paths.ts` | `shadow-git*.test.ts`、`execution-audit.test.ts`、`sensitive-paths.test.ts` |
 | outputSchema / 结构化监控 / preflight | `schema-validator.ts`、`structured-monitor.ts`、`preflight-verify.ts` | `schema-validator.test.ts`、`structured-monitor*.test.ts`、`preflight-*.test.ts` |
 | CLI 适配器 / 进程生命周期 / 权限 | `src/lib/adapter/*` | `adapter.test.ts`、`claude-code-adapter*.test.ts`、`opencode-adapter*.test.ts`、`process-registry-*.test.ts` |
@@ -148,7 +152,8 @@ handleExecution
 | 停止 / 删除时杀真实 CLI 进程 | ✅ 已验证 | 真实 stop 测试：`total=1, exited=1, unconfirmed=[]`；私聊停止会先显示一条“执行失败: ... cancelled”再结束（UX 小缺口，未修） |
 | Diff Accept / Reject | ✅ 任务级默认启用 | 任务级 diff/accept/reject/rollback 已实现；固定输入真实 CLI 3/3 PASS；artifact diff 仍未接线。见 [FEATURE-TRUTH](FEATURE-TRUTH.md) |
 | 隔离工作区 / 任务级回滚 | ✅ 已验收并默认开启 | 代码见 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；固定输入真实 CLI 3/3 PASS；`AGENTHUB_U14_ISOLATION=off` 可回退 |
-| outputSchema | ⚠️ 软校验 | 缺字段/缺 JSON 只告警；结构化监控会把它当纠偏信号，产生“警告 + 纠偏”两条消息 |
+| 任务完成语义（Phase 2.9） | ✅ 单任务已证明 | `pending → in_progress → reviewing → completed`；经 `task-proof.ts` 校验文件落盘、三态 diff、schema、`blocked_reason` 与真实命令退出码并落盘 `proof.json`；跨栈验证失败当前仍全量重跑上游，不宣称全自动交付大型复杂项目 |
+| outputSchema | ✅ U14 契约硬校验 / legacy 软校验 | U14 按 `TaskContract.acceptance.schemaMode`（默认 `hard`）校验；legacy 路径保持软警告 + 结构化监控纠偏 |
 | preflight 命令 | ⚠️ 默认关闭 | `EXPERIMENT_PREFLIGHT_VERIFY=on` 才执行；只记 trace，不纠偏 |
 | 认证 / 多用户 | ❌ 无 | 只在本机运行；不要公网暴露 |
 
@@ -165,7 +170,8 @@ handleExecution
 - [TODO-NEXT.md](TODO-NEXT.md) — 下一阶段执行清单与 U14 gate
 - [FEATURE-TRUTH.md](FEATURE-TRUTH.md) — README 功能声明的证据与缺口
 - [design/legacy-inventory.md](design/legacy-inventory.md) — 已退役 / 未接线 / 仅测试使用的代码
-- [design/u14-isolated-workspace.md](design/u14-isolated-workspace.md) — U14 已实现（flag off）：隔离、任务级 Diff/Accept/Reject/Rollback、恢复
+- [design/task-execution-contract.md](design/task-execution-contract.md) — Phase 2.9 已实现（v1）：TaskContract / Proof of Done / Resource Ownership
+- [design/u14-isolated-workspace.md](design/u14-isolated-workspace.md) — U14 已实现并默认开启（`AGENTHUB_U14_ISOLATION=off` 可回退）：隔离、任务级 Diff/Accept/Reject/Rollback、恢复
 - [design/workspace-and-permissions.md](design/workspace-and-permissions.md) — 当前直接写 `projectDir` 的权限模型
 - [discussions/agenthub-contract-v1.md](discussions/agenthub-contract-v1.md) — Contract v1 原始契约
 
@@ -203,5 +209,5 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 1. 读 [TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.7 U14**、**Phase 2.8 ACP 三助手**、**Phase 2.9 任务执行可信化**。
 2. U14 核心与收尾批次代码已实现，**默认开启**；固定输入真实 CLI Run11/24/25 3/3 PASS。`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。
 3. ACP 三助手是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
-4. 2026-11-26 三模型自主复刻评测失败在编排与恢复层，未进入编码；当前先补 TaskContract / Proof of Done / Resource Ownership。设计见 [任务执行契约](design/task-execution-contract.md)，证据见 [评测报告](reports/2026-11-26-three-model-autonomous-eval/README.md)。
-5. U14 已默认开启；仍需观察真实使用中的 worktree/清理问题，必要时用 `off` 回退。Phase 2.9 完成前，不宣称“可自主完成大型复杂项目”。仍不做 P2–P6 独立重构。
+4. Phase 2.9（TaskContract / Proof of Done / Resource Ownership）已落地 v1 并完成三模型复跑校验（5/5 实现任务经 `reviewing → completed` 落盘 `proof.json`，10+ 次清理 0 `EPERM`；`verify-*` 诚实拦下前后端 `CompareResponse` 字段偏差）。设计见 [任务执行契约](design/task-execution-contract.md)，复跑报告见 [Phase 2.9 评测报告](reports/2026-12-06-phase29-three-model-eval/README.md)。
+5. 后续重点：将跨栈验证失败的回退粒度从“全量重置上游代码任务”收敛到失配任务子集，并按需压减超软上限的 `CLAUDE.md`（不删架构硬约束）。仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成大型复杂项目”，不做 P2–P6 独立重构。

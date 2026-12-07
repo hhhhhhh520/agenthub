@@ -619,7 +619,7 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 | 路径长度 | 工作区根短路径；task worktree 绝对路径 >220 字符拒绝；目录名可用短 ID |
 | CRLF | `core.autocrlf=false`，复制/写回保留字节；测试 CRLF 文件 |
 | 文件锁 | Accept 写/删重试 3 次（100/300/900ms，`EBUSY`/`EPERM`/`EACCES`）；仍失败 409 `ACCEPT_FILE_LOCKED`；清理重试后留 orphan |
-| 后台进程占用 worktree | Accept/Reject/Rollback 路径删除前按 worktree 路径/task ID 终止残留进程；ACP close 清理根进程退出后的 Windows 后代进程；严格清理成功即权威，不保留粘滞 `recoveryPending`。**已知缺口（2026-11-26 评测）**：纠偏/redo/reconcile 直接调用 `removeTaskWorktreeStrict()`，未先走进程回收，仍可能 `EPERM`；Phase 2.9 统一到 `u14/lifecycle.ts` |
+| 后台进程占用 worktree | 所有清理路径（Accept/Reject/Rollback、纠偏、redo、reconcile、session delete、启动恢复）已在 Phase 2.9 统一收拢到 `src/lib/u14/lifecycle.ts`（`tests/u14-cleanup.test.ts` 架构守卫禁止外部直调 `removeTaskWorktree*`）：删除前按 worktree 路径、task ID 与 Claude 编码项目路径回收进程树；遇 Windows 沙箱 `0o700` 受限缓存子目录无法递归删除时，支持同卷原子腾退至 `cleanup-pending/` 释放槽位同时在 `meta.json` 保留诚实的 `cleanup_pending` 记录；`writeGitExclude` 已排除 `__pycache__/`、`.pytest_cache/`、`.pytest-tmp/` |
 | symlink/junction | 复制只保留内部链接；Accept 拒绝 symlink；删除前 `lstat` 拒绝链接根 |
 | Unicode/中文路径 | `execFileSync` 参数数组、无 shell；测试中文目录/文件名 |
 | Git 不可用 | 启动/创建 workspace 时 `git --version` 预检；失败 fail closed，不回落共享目录 |

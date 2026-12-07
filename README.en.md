@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1774%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1791%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -39,7 +39,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 
 - **Multi-agent orchestration** — seven preset agents (including the Orchestrator); group chat, 1:1 chat, and @mentions.
 - **Alignment before execution** — PM confirms scope, the architect decomposes tasks, and agents ask clarifying questions. Three failed decompositions stop for human input.
-- **Contract v1** — `<authoritative_input>`, `declaredFiles`, and `outputSchema` make agent-to-agent handoffs explicit instead of prompt-only.
+- **Task Contracts & Proof of Done (Phase 2.9)** — architect plans compile into validated `TaskContract` files (checking requirement coverage, role tool capabilities, overlapping-file order, and acceptance commands; fail-closed `PLAN_INVALID`); U14 tasks transition `pending → in_progress → reviewing → completed` only after deliverables, tri-state diff, empty `blocked_reason`, schema, and real acceptance command exit codes pass and persist `proof.json`, with unified process-tree + worktree teardown in `u14/lifecycle.ts`.
 - **File-boundary audits** — a shadow-git diff after each batch. Undeclared sensitive paths fail the whole batch; ordinary out-of-scope changes are warnings, and shared files are never auto-deleted.
 - **Task-level isolation & review (on by default)** — tasks run in private git worktrees; Accept writes back to `projectDir`, with task-level Diff / Reject / Rollback. Fixed-input real-CLI acceptance is 3/3 PASS; set `AGENTHUB_U14_ISOLATION=off` to fall back to direct project writes.
 - **Three assistants over ACP (the only transport)** — Claude Code, OpenCode and Codex share one ACP v1 interface. The legacy Claude/OpenCode CLI adapters and the `AGENTHUB_AGENT_TRANSPORT` switch were removed. Adapters live outside the project and are never downloaded at startup.
@@ -49,7 +49,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Guided onboarding** — a setup checklist, example prompts in an empty workspace, alignment-flow explanation, and a first-deliverable hint.
 - **Stop and recover** — one session runs serially; stop/delete cancels work and waits for real process exit; failed or blocked tasks can be edited, retried, and cascaded downstream.
 - **Streaming and replay** — SSE output with persisted process events and sequence-based replay after reconnect.
-- **Inline artifacts** — code blocks, web preview, file cards, and Monaco diff preview. Task-level Accept/Reject is implemented behind the U14 flag (off by default); artifact diffs are not wired yet.
+- **Inline artifacts** — code blocks, web preview, file cards, and Monaco diff preview. Task-level Accept/Reject is on by default (U14; set `AGENTHUB_U14_ISOLATION=off` to fall back); inline artifact diffs are not wired yet.
 
 ## Quick start
 
@@ -97,7 +97,7 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2026-11-16): **162 test files, 1,687 passed / 3 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
+Baseline (2026-12-06): **191 test files (189 passed / 2 skipped), 1,791 passed / 5 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
 
 ## Status and roadmap
 
@@ -114,7 +114,8 @@ Baseline (2026-11-16): **162 test files, 1,687 passed / 3 skipped**. CI runs on 
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)
-- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP is the only transport
+- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP is the only transport; Phase 2.9 Task Execution Trustworthiness v1 implemented
+- [Task execution contract](docs/design/task-execution-contract.md) (Chinese) — TaskContract / Plan Compiler / Proof of Done / Resource Ownership ([Phase 2.9 3-model re-eval](docs/reports/2026-12-06-phase29-three-model-eval/README.md))
 - [ACP three-assistant acceptance](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) (Chinese) — normal/U14 mixed, per-write approval, failure/redo, stop, refresh recovery, Chinese paths, rename, discussion; Codex arbitrary tool whitelist accepted as a documented difference (option C)
 - [ACP three-assistant transport](docs/design/acp-agent-transport.md) (Chinese) — shared ACP v1, resume ids, permissions/stop/MCP, capability differences
 - [U14 isolated workspace](docs/design/u14-isolated-workspace.md) (Chinese) — implemented and accepted 3/3, on by default; `AGENTHUB_U14_ISOLATION=off` is the escape hatch

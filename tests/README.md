@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-11-26）：**188 个测试文件 / 1774 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-06）：**191 个测试文件（189 passed / 2 skipped）/ 1791 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -115,6 +115,9 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CLI。需要旧路径时显式 `AGENTHUB_U14_ISOLATION=off`。
 
 - `u14-config.test.ts` — U14 默认开启、显式 `off`/`on` 开关
+- `task-contract.test.ts` — Phase 2.9 计划编译器：后端覆盖、能力匹配、文件重叠、验收命令、严格 JSON repair 与 `PLAN_INVALID`
+- `task-proof.test.ts` — Phase 2.9 Proof of Done：`reviewing → completed`、无文件/`blocked_reason` 拦截、三态 diff、隔离临时目录运行验收命令、`proof.json` 落盘
+- `u14-cleanup.test.ts` — Phase 2.9 资源生命周期：先杀进程后删 worktree、`cleanup_pending` 重试与解耦、Claude 编码路径匹配、禁止外部直调 `removeTaskWorktree*` 架构守卫
 - `u14-workspace.test.ts` — workspace 复制、私有 git、task worktree、依赖 cherry-pick、node_modules 模式、redo 三段严格清理
 - `u14-reject-orphan-cleanup.test.ts` — 孤儿后代 worktree 严格清理后不假报 `recoveryPending`，删除前终止 task 级残留进程
 - `u14-review.test.ts` — review 状态解析与 Accept 前置条件
@@ -165,8 +168,8 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 | 改动 | 最小测试集 |
 |---|---|
 | `chat/route.ts` / `chat-router.ts` | `chat-router`、`session-lock`、`chat-lock-release`、`events-replay` |
-| `alignment.ts` | `alignment`、`state-machine`、`transition-*`、`architect-output-schema` |
-| `execution.ts` | `execution-*`、`shadow-git*`、`sensitive-paths`、`structured-monitor*`、`preflight*` |
+| `alignment.ts` / `plan-compiler.ts` | `alignment`、`task-contract`、`state-machine`、`transition-*`、`architect-output-schema` |
+| `u14-pipeline.ts` / `task-proof.ts` / `u14/lifecycle.ts` | `task-proof`、`u14-cleanup`、`u14-*`、`execution-*`、`structured-monitor*` |
 | `state-machine.ts` | `state-machine`、`transition-*`、`decision-trace`、`architecture-phase-guard` |
 | `adapter/*` | `adapter`、`claude-code-*`、`opencode-*`、`process-registry-*` |
 | `review.ts` | `review*`、`monitoring-prompt-audit`、`chat-router` |

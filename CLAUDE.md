@@ -167,7 +167,7 @@ prisma/
   - **进程状态/互斥锁**：沿用 ProcessRegistry 的 `idle|working`、FIFO baton-passing 与 `acquireLock` 语义，避免并发 send 交错
 - **错误分类**：`isPermanentError()` 区分永久错误（API_KEY_INVALID 等）和瞬时错误；永久错误不重试，瞬时错误指数退避 1s→2s→4s，最多重试 3 次。stderr 输出累积到 `entry.stderrBuffer`，进程退出时拼入错误消息供 `isPermanentError` 匹配；ndjson 格式的 error 事件若匹配永久错误模式则立即 throw 不等进程退出
 - **优雅关闭**：`gracefulShutdown()` 两阶段：SIGTERM → 5s → SIGKILL；注册 SIGTERM/SIGINT/beforeExit
-- **Wall-clock 超时**：`orchestrator/timeout.ts` 的 `withTimeout` 包装 async generator，超时抛 `TimeoutError` 并调用 `onTimeout` 清理（`gracefulKillEntry` 两阶段杀进程）。5 个核心函数有超时保护：callLLM/callLLMForAnalysis(2min)、executeSingleAgent/executeTaskBatch(15min)、runDiscussion(3min/轮)。全局 50 分钟 deadline 从 SSE 流开始算。catch 块区分 `TimeoutError` 不走 fallback 防连锁挂起
+- **Wall-clock 超时**：`orchestrator/timeout.ts` 的 `withTimeout` 包装 async generator，超时抛 `TimeoutError` 并调用 `onTimeout` 清理（`gracefulKillEntry` 两阶段杀进程）。5 个核心函数有超时保护：callLLM/callLLMForAnalysis(2min)、executeSingleAgent/executeTaskBatch(15min，支持 `AGENTHUB_AGENT_TASK_TIMEOUT_MS` 覆盖)、runDiscussion(3min/轮)；ACP 无数据静默超时默认 3min（支持 `AGENTHUB_ACP_IDLE_TIMEOUT_MS`）。全局 50 分钟 deadline 从 SSE 流开始算。catch 块区分 `TimeoutError` 不走 fallback 防连锁挂起
 - ACP 平台差异：
   - Claude：`_meta.claudeCode.options` 注入 settings/provider、tools/disallowedTools、MDS 隔离；session/resume 由 ACP 管理
   - OpenCode：`OPENCODE_CONFIG_CONTENT` 注入 inline provider、primary agent `system/default_agent`、permission；session 创建/恢复后 `set_mode` 选 `agenthub`

@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1774%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1791%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -37,7 +37,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 
 - **多 Agent 编排** — 7 个预设 Agent（含 Orchestrator）；群聊、1v1、@ 提及。
 - **先对齐再执行** — PM 确认需求 → 架构师拆解 → Agent 提问澄清；拆解失败 3 次硬停转人工。
-- **Contract v1** — `<authoritative_input>`、`declaredFiles`、`outputSchema` 把 Agent 间的数据流和产物写成契约，而不是靠 prompt 自觉。
+- **任务契约与交付证明（Phase 2.9）** — 架构师输出经 `Plan Compiler` 编译为 `TaskContract`（校验需求覆盖、角色工具能力、文件重叠与验收命令，失败直接报 `PLAN_INVALID`）；U14 路径经 `pending → in_progress → reviewing → completed` 校验文件存在、三态 diff、`blocked_reason`、schema 与验收命令真实退出码并落盘 `proof.json`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树（不宣称全自动一次交付大型复杂项目）。
 - **文件边界审计** — 每批任务后做影子 git diff；未声明的敏感路径让整批失败，普通越界只告警，共享目录文件不自动删除。
 - **任务级隔离与审查（默认开启）** — 任务在私有 git worktree 执行，Accept 才写回 `projectDir`；支持任务级 Diff / Reject / Rollback。固定输入真实 CLI Run6/7/8 3/3 PASS；`AGENTHUB_U14_ISOLATION=off` 可回退到直接写项目目录。
 - **三助手统一 ACP（唯一接法）** — Claude Code + OpenCode + Codex 统一走 ACP v1；旧 Claude/OpenCode CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。转接程序安装在项目外，启动时不自动下载。
@@ -99,7 +99,7 @@ npm test          # Vitest 全量 + 覆盖率
 npm run test:e2e  # Playwright UI E2E
 ```
 
-基线（2026-11-16）：**162 个测试文件，1,687 passed / 3 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫；每次 push/PR 都会触发。
+基线（2026-12-06）：**191 个测试文件（189 passed / 2 skipped），1,791 passed / 5 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫；每次 push/PR 都会触发。
 
 ## 路线
 
@@ -116,7 +116,8 @@ npm run test:e2e  # Playwright UI E2E
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3 分钟演示视频](docs/demo/agenthub-demo-3min.mp4)（2:03，中文旁白）
 - [3 分钟 Demo 脚本](docs/demo-3min.md)
-- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 U14 3/3 PASS；Phase 2.8 ACP 三助手已是唯一接法
+- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 U14 3/3 PASS；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化已落地 v1
+- [任务执行契约](docs/design/task-execution-contract.md) — TaskContract / Plan Compiler / Proof of Done / Resource Ownership（[Phase 2.9 三模型复跑评测](docs/reports/2026-12-06-phase29-three-model-eval/README.md)）
 - [ACP 三助手接入设计](docs/design/acp-agent-transport.md) — 统一 ACP v1、恢复标识、权限/停止/MCP 差异
 - [ACP 三助手真实验收（2026-11-22）](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论；Codex 任意工具白名单已按 C 接受差异
 - [U14 隔离工作区设计](docs/design/u14-isolated-workspace.md) — 已实现并验收 3/3，默认开启；`AGENTHUB_U14_ISOLATION=off` 可回退

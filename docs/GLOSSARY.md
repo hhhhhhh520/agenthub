@@ -41,14 +41,15 @@ done + ""                     → done
 
 ### Task.status
 
-`Task.status` 只有 5 个值：
+`Task.status` 共 6 个值（U14 路径严格顺序 `pending → in_progress → reviewing → completed`）：
 
 | 值 | 含义 | 常见入口 |
 |---|---|---|
 | `pending` | 等待执行 | 架构师创建；取消/纠偏/复活/redo 回退 |
 | `in_progress` | 正在执行 | `pending → in_progress` 条件写（互斥闸门） |
-| `completed` | 完成，`result` 已持久化 | 批次审计通过后条件写 |
-| `failed` | 失败 | 批次异常、审计不可用、敏感越界、纠偏耗尽等 |
+| `reviewing` | 执行结束，正在做 Proof of Done 与质量门验收 | `in_progress → reviewing` 条件写（U14 路径） |
+| `completed` | 交付已验证，`result` 与 `proof.json` 已持久化 | U14 经 `task-proof.ts` + 质量门通过后 `reviewing → completed`；legacy 经批次审计后条件写 |
+| `failed` | 失败 | 契约/能力拒绝、批次异常、审计不可用、敏感越界、proof 失败且纠偏耗尽等 |
 | `blocked` | 被上游失败阻塞 | 依赖任务 `failed` 时级联；依赖补齐后自动复活 |
 
 重要：
@@ -79,7 +80,7 @@ done + ""                     → done
 | 名字 | 存储 | 内容 | 消费者 |
 |---|---|---|---|
 | `Session.decisionTrace` | JSON 数组字符串 | 每次 Orchestrator 决策：`decisionPoint` / `inputState` / `llmProposal` / `corrections` / `validation` / `actualTransition` | `/api/sessions/[id]/process`、`/api/analytics/process`、流程挖掘；**不回客户端**（GET/list/PUT 全部 omit） |
-| `Task.trace` | JSON 数组字符串 | 任务执行事件：`start` / `error` / `success` / `blocked` / `correction` / `monitor` / `preflight` / `audit_unavailable` | 任务卡 trace Dialog、审计、纠偏上下文、分析 |
+| `Task.trace` | JSON 数组字符串 | 任务执行事件：`contract` / `start` / `proof` / `cleanup` / `error` / `success` / `blocked` / `correction` / `monitor` / `preflight` / `review` / `verification` / `audit_unavailable` | 任务卡 trace Dialog、契约哈希校验、审计、纠偏上下文、分析 |
 | `AgentProcessEvent` | 独立表 | 过程事件：`thinking` / `tool_use` / `tool_result` / `permission_request` / `permission_cancel` | SSE 实时推送 + 刷新后按 `seq` 补发；UI thinking / tool call 区块 |
 
 补充：
@@ -132,12 +133,18 @@ done + ""                     → done
 
 ### structured monitor（结构化监控）
 
-`structuredMonitorVerdict` 用代码信号判断任务是否“声称完成但没产出”：
+`structuredMonitorVerdict` 用代码信号与三态 diff（`audit_unavailable / no_change / changed`）判断任务是否“声称完成但没产出”：
 
-- **S1 `declared_files_untouched`**：声明了文件、批次 diff 非空、但声明∩变更为空。
+- **S1 `declared_files_untouched`**：声明了文件且未显式 `allowNoChange` 时，`no_change` 或 `declared ∩ changed = ∅` 均触发；`audit_unavailable` 不视为空 diff 跳过。
 - **S2 `output_schema_violation`**：`outputSchema` 校验失败（no-json / parse-error / missing-fields）。
 
-默认 **on**（未设 env 即启用），显式 `EXPERIMENT_STRUCTURED_MONITOR=off` 才关闭。命中信号会直接触发纠偏；`pass` 时 LLM 审查仍作为第二道防线。
+默认 **on**（未设 env 即启用），显式 `EXPERIMENT_STRUCTURED_MONITOR=off` 才关闭。U14 路径先跑 `task-proof.ts` 硬校验，再跑结构化监控与审查。
+
+### TaskContract / Proof of Done / cleanup_pending（Phase 2.9）
+
+- **TaskContract**：由 `plan-compiler.ts` 编译并落盘到 `<AGENTHUB_WORKSPACE_ROOT>/contracts/<sessionId>/<taskId>.json` 的任务契约（意图、所需工具、交付物、`acceptance_commands`、`schemaMode`、`allowNoChange`），哈希写入 `Task.trace` `contract` 事件；解析或校验失败直接报 `PLAN_INVALID`，不做有损回退。
+- **Proof of Done**：由 `task-proof.ts` 在 `reviewing` 阶段产出并落盘到 `proofs/<sessionId>/<taskId>.json` 的完成证明；要求交付文件存在、`mustChange` 真实变动、`blocked_reason` 为空、schema 通过、验收命令退出码为 `0` 且无越界敏感文件，全绿才进入 `completed`。
+- **cleanup_pending**：`u14/lifecycle.ts` 统一清理 worktree 遇句柄或受限子目录无法立即删除时的诚实状态（落盘于 `meta.json` 与 `Task.trace` `cleanup` 事件）；受限子目录可同卷腾退到 `cleanup-pending/` 以释放任务槽位，**绝不把内容任务标 `failed`**。
 
 ### preflight（预检）
 
