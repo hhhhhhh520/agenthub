@@ -231,59 +231,123 @@ async function callLLM(systemPrompt: string, userPrompt: string, chatSessionId?:
   return result
 }
 
-export function parseJSON<T>(text: string, requiredKeys?: string[]): T {
-  // Try direct parse first
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {}
-
-  // Try extracting from markdown code fences
-  if (parsed === undefined) {
-    const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/)
-    if (fenceMatch) {
-      try {
-        parsed = JSON.parse(fenceMatch[1].trim())
-      } catch {}
-    }
+function missingRequiredKey(value: unknown, requiredKeys?: string[]): string | null {
+  if (!requiredKeys || requiredKeys.length === 0) return null
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return requiredKeys[0]
   }
+  const obj = value as Record<string, unknown>
+  for (const key of requiredKeys) {
+    if (!(key in obj)) return key
+  }
+  return null
+}
 
-  // Try extracting JSON object/array by finding balanced braces/brackets
-  if (parsed === undefined) {
-    const startObj = text.indexOf('{')
-    const startArr = text.indexOf('[')
-    const start = startObj === -1 ? startArr : startArr === -1 ? startObj : Math.min(startObj, startArr)
+/**
+ * Extract balanced JSON object/array candidates from arbitrary text while
+ * respecting JSON string literals and continuing past non-JSON braces.
+ */
+function extractBalancedJsonValues(text: string): unknown[] {
+  const values: unknown[] = []
+  let i = 0
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch !== '{' && ch !== '[') {
+      i++
+      continue
+    }
+    const opener = ch
+    const closer = opener === '{' ? '}' : ']'
+    let depth = 0
+    let inString = false
+    let escaped = false
+    let end = -1
 
-    if (start !== -1) {
-      const opener = text[start]
-      const closer = opener === '{' ? '}' : ']'
-      let depth = 0
-      for (let i = start; i < text.length; i++) {
-        if (text[i] === opener) depth++
-        if (text[i] === closer) depth--
+    for (let j = i; j < text.length; j++) {
+      const c = text[j]
+      if (inString) {
+        if (escaped) {
+          escaped = false
+        } else if (c === '\\') {
+          escaped = true
+        } else if (c === '"') {
+          inString = false
+        }
+        continue
+      }
+      if (c === '"') {
+        inString = true
+        continue
+      }
+      if (c === opener) depth++
+      else if (c === closer) {
+        depth--
         if (depth === 0) {
-          try {
-            parsed = JSON.parse(text.substring(start, i + 1))
-          } catch {}
+          end = j
           break
         }
       }
     }
+
+    if (end !== -1) {
+      const slice = text.slice(i, end + 1)
+      try {
+        values.push(JSON.parse(slice))
+        i = end + 1
+        continue
+      } catch {
+        // Not valid JSON (e.g. `{placeholder}` in prose); advance past opening char and keep scanning.
+      }
+    }
+    i++
+  }
+  return values
+}
+
+export function parseJSON<T>(text: string, requiredKeys?: string[]): T {
+  const candidates: unknown[] = []
+
+  // 1. Try direct parse first
+  try {
+    const direct = JSON.parse(text)
+    if (!missingRequiredKey(direct, requiredKeys)) {
+      return direct as T
+    }
+    candidates.push(direct)
+  } catch {}
+
+  // 2. Scan all markdown code fences
+  const fenceRe = /```(?:json)?\s*([\s\S]*?)```/gi
+  let fenceMatch: RegExpExecArray | null
+  while ((fenceMatch = fenceRe.exec(text)) !== null) {
+    try {
+      candidates.push(JSON.parse(fenceMatch[1].trim()))
+    } catch {}
   }
 
-  if (parsed === undefined) {
+  // 3. Scan balanced JSON objects/arrays in prose (string-aware, skips non-JSON braces)
+  for (const val of extractBalancedJsonValues(text)) {
+    candidates.push(val)
+  }
+
+  if (candidates.length === 0) {
     throw new Error(`Failed to parse JSON from: ${text.slice(0, 200)}`)
   }
 
-  if (requiredKeys && typeof parsed === 'object' && parsed !== null) {
-    for (const key of requiredKeys) {
-      if (!(key in (parsed as Record<string, unknown>))) {
-        throw new Error(`Missing required field: ${key}`)
-      }
+  if (!requiredKeys || requiredKeys.length === 0) {
+    return candidates[0] as T
+  }
+
+  // When requiredKeys are provided, prefer the LAST candidate satisfying all keys so
+  // long-context replies that quote earlier JSON examples before the final decision succeed.
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    if (!missingRequiredKey(candidates[i], requiredKeys)) {
+      return candidates[i] as T
     }
   }
 
-  return parsed as T
+  const missing = missingRequiredKey(candidates[0], requiredKeys)
+  throw new Error(`Missing required field: ${missing}`)
 }
 
 export async function analyzeScene(userMessage: string, chatSessionId?: string): Promise<{ type: string; complexity: string; description: string }> {

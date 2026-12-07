@@ -39,7 +39,11 @@ import { appendTrace } from '@/lib/execution/trace'
 import { buildReviewEvent, parseReviewState, type ReviewEvent } from '@/lib/u14/review'
 import { runCompletionQualityGates } from '@/lib/execution/quality-gates'
 import { enforceSystemVerification } from '@/lib/execution/verification-gate'
-import { evaluateSystemVerification, isVerificationTaskId } from '@/lib/execution/verification'
+import {
+  evaluateSystemVerification,
+  isVerificationTaskId,
+  selectVerificationResetTargets,
+} from '@/lib/execution/verification'
 import { buildTaskAttemptDescription } from '@/lib/execution/retry-input'
 import {
   deriveTaskContractFromTask,
@@ -271,25 +275,57 @@ export async function handleExecutionU14(
   const resetUpstreamForVerificationFailure = async (
     verification: ReturnType<typeof evaluateSystemVerification>,
   ): Promise<boolean> => {
-    const verifyTask = tasks.find(t => isVerificationTaskId(t.id))
+    const failedVerifyId = verification.failedTaskIds[0]
+    const verifyTask = (failedVerifyId ? tasks.find(t => t.id === failedVerifyId) : undefined)
+      ?? tasks.find(t => isVerificationTaskId(t.id))
     if (!verifyTask) return false
     const upstream = dependencyClosure(parseList(verifyTask.dependencies), tasks)
       .map(id => tasks.find(t => t.id === id))
       .filter((t): t is U14TaskRow => !!t && !isVerificationTaskId(t.id) && parseList(t.declaredFiles).length > 0)
     if (upstream.length === 0) return false
-    if (upstream.some(t => t.status !== 'completed')) return false
 
-    const decision = verification.decisions.find(d => d.status === 'fail' && !d.waiting)
-    const raw = (verifyTask.result || '').replace(/^\s*VERIFY_RESULT: (PASS|FAIL)\s*$/gim, '').trim()
-    const noteBody = (decision?.summary || raw).slice(0, 1500) || '验证结果未通过'
+    const selection = selectVerificationResetTargets(
+      verifyTask.result,
+      upstream.map(t => ({
+        id: t.id,
+        description: t.description,
+        declaredFiles: parseList(t.declaredFiles),
+        dependencies: parseList(t.dependencies),
+      })),
+    )
+    const selectedTasks = selection.targetIds
+      .map(id => upstream.find(t => t.id === id))
+      .filter((t): t is U14TaskRow => !!t)
+    if (selectedTasks.length === 0) return false
+    if (selectedTasks.some(t => t.status !== 'completed')) return false
+
+    const decision = verification.decisions.find(d => d.taskId === verifyTask.id && d.status === 'fail' && !d.waiting)
+      ?? verification.decisions.find(d => d.status === 'fail' && !d.waiting)
+    const raw = (verifyTask.result || '')
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .filter(line => {
+        const trimmed = line.trim()
+        return !/^VERIFY_RESULT:\s*(PASS|FAIL)$/i.test(trimmed) && !/^VERIFY_TARGETS:/i.test(trimmed)
+      })
+      .join('\n')
+      .trim()
+    const noteBody = (raw || decision?.summary || '').slice(0, 1500) || '验证结果未通过'
     const note = `系统验证未通过：${noteBody}`
+    const cascadedSet = new Set(selection.cascadedIds)
 
-    for (const task of upstream) {
+    for (const task of selectedTasks) {
       const retryCount = task.correctionCount ?? 0
+      const specificReason = selection.reasonByTaskId[task.id]
+      const taskNote = specificReason
+        ? `系统验证未通过（定向修复：${specificReason}）。完整验证报告：${noteBody}`
+        : cascadedSet.has(task.id)
+          ? `上游失配任务（${selection.rootTargetIds.join('、')}）已定向重置，本任务需基于修复后的上游产出重新执行：${noteBody}`
+          : note
       const correctionTrace = appendTrace(task.trace || '[]', {
         ts: new Date().toISOString(),
         event: 'correction',
-        message: note,
+        message: taskNote,
         attempt: retryCount + 1,
       })
       const inv = await invalidateCliSession({
@@ -325,10 +361,15 @@ export async function handleExecutionU14(
       })
     }
 
+    const preservedCount = upstream.length - selectedTasks.length
+    const scopeSummary = preservedCount > 0
+      ? `定向重置 ${selectedTasks.length}/${upstream.length} 个上游任务（strategy=${selection.strategy}，根因=${selection.rootTargetIds.join(',')}，级联=${selection.cascadedIds.join(',') || '无'}，保留=${preservedCount}）`
+      : `重置全部 ${selectedTasks.length} 个上游任务（strategy=${selection.strategy}）`
+
     const verifyTrace = appendTrace(verifyTask.trace || '[]', {
       ts: new Date().toISOString(),
       event: 'correction',
-      message: `系统验证将重跑：${note}`,
+      message: `系统验证将重跑（${scopeSummary}）：${note}`,
       attempt: (verifyTask.correctionCount ?? 0) + 1,
     })
     const verifyInv = await invalidateCliSession({
@@ -356,6 +397,11 @@ export async function handleExecutionU14(
     verifyTask.cliSessionId = null
     verifyTask.result = null
     reviews.set(verifyTask.id, null)
+    sendEvent({
+      agentId: 'orchestrator',
+      type: 'text',
+      content: `系统验证未通过，${scopeSummary}`,
+    })
     sendEvent({
       agentId: 'orchestrator',
       type: 'task_status',

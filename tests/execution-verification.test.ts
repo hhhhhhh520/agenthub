@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   evaluateSystemVerification,
+  parseVerifyFailureTargets,
   parseVerifyResult,
+  selectVerificationResetTargets,
   verificationPassed,
   VERIFY_RESULT_FAIL,
   VERIFY_RESULT_PASS,
+  VERIFY_TARGETS_PREFIX,
 } from '../src/lib/execution/verification'
 
 function verifyTask(result: string | null, status = 'completed') {
@@ -143,5 +146,69 @@ describe('system verification gate', () => {
     const gate = evaluateSystemVerification([verifyTask('最终结论：验证通过')])
     expect(gate.ok).toBe(false)
     expect(gate.decisions[0].reason).toBe('missing')
+  })
+})
+
+describe('targeted verification failure rollback selection', () => {
+  const fullStackTasks = [
+    { id: 'be-core', description: '后端核心引擎', declaredFiles: ['backend/app/recommender.py'], dependencies: [] },
+    { id: 'be-api', description: '后端 FastAPI 接口', declaredFiles: ['backend/app/main.py'], dependencies: ['be-core'] },
+    { id: 'fe-base', description: '前端基础脚手架', declaredFiles: ['frontend/src/App.tsx'], dependencies: [] },
+    { id: 'fe-ui', description: '前端对比页与接口适配', declaredFiles: ['frontend/src/api/compare.ts', 'frontend/src/components/ComparePanel.tsx'], dependencies: ['fe-base'] },
+    { id: 'e2e', description: '端到端联调测试与文档', declaredFiles: ['tests/test_e2e.py', 'README.md'], dependencies: ['be-api', 'fe-ui'] },
+  ]
+
+  it('parses VERIFY_TARGETS structured JSON and preserves VERIFY_RESULT contract', () => {
+    const report = [
+      '前后端 CompareResponse 字段不一致：前端读取 items，后端返回 rows/best_index。',
+      `${VERIFY_TARGETS_PREFIX} {"failedTasks":[{"taskId":"fe-ui","reason":"将 CompareResponse 适配为 rows/best_index","files":["frontend/src/api/compare.ts"]}]}`,
+      VERIFY_RESULT_FAIL,
+    ].join('\n')
+
+    expect(parseVerifyResult(report).status).toBe('fail')
+    const targets = parseVerifyFailureTargets(report)
+    expect(targets).toEqual([
+      {
+        taskId: 'fe-ui',
+        reason: '将 CompareResponse 适配为 rows/best_index',
+        files: ['frontend/src/api/compare.ts'],
+      },
+    ])
+  })
+
+  it('selects only mismatched root tasks plus downstream dependents when structured targets are given', () => {
+    const report = [
+      'CompareResponse mismatch',
+      `${VERIFY_TARGETS_PREFIX} {"failedTasks":[{"taskId":"fe-ui","reason":"对齐 rows/best_index 字段"}]}`,
+      VERIFY_RESULT_FAIL,
+    ].join('\n')
+
+    const selection = selectVerificationResetTargets(report, fullStackTasks)
+    expect(selection.strategy).toBe('structured_targets')
+    expect(selection.rootTargetIds).toEqual(['fe-ui'])
+    expect(selection.cascadedIds).toEqual(['e2e'])
+    expect(selection.targetIds).toEqual(['fe-ui', 'e2e'])
+    expect(selection.reasonByTaskId['fe-ui']).toContain('对齐 rows/best_index 字段')
+  })
+
+  it('ignores PASS lines and matches failing file mentions to narrow rollback without structured targets', () => {
+    const report = [
+      '- backend/app/main.py: PASS (pytest 31 passed)',
+      '- frontend/src/api/compare.ts: FAIL - expects items but backend returns rows/best_index',
+      VERIFY_RESULT_FAIL,
+    ].join('\n')
+
+    const selection = selectVerificationResetTargets(report, fullStackTasks)
+    expect(selection.strategy).toBe('file_mention')
+    expect(selection.rootTargetIds).toEqual(['fe-ui'])
+    expect(selection.cascadedIds).toEqual(['e2e'])
+    expect(selection.targetIds).toEqual(['fe-ui', 'e2e'])
+  })
+
+  it('falls back to resetting all upstream tasks when failure report cannot be narrowed safely', () => {
+    const report = `整体运行崩溃，原因不明\n${VERIFY_RESULT_FAIL}`
+    const selection = selectVerificationResetTargets(report, fullStackTasks)
+    expect(selection.strategy).toBe('fallback_all')
+    expect(selection.targetIds).toEqual(['be-core', 'be-api', 'fe-base', 'fe-ui', 'e2e'])
   })
 })

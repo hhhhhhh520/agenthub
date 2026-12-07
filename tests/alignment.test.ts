@@ -996,12 +996,14 @@ describe('ISSUE-008 — isCodeTask / buildVerifyDescription', () => {
 
   it('buildVerifyDescription: 列出代码任务及产出文件', () => {
     const desc = buildVerifyDescription([
-      { description: '实现登录接口', declaredFiles: ['src/api/login.ts'] },
+      { id: 'task-login', description: '实现登录接口', declaredFiles: ['src/api/login.ts'] },
       { description: '写测试', declaredFiles: [] },
     ])
+    expect(desc).toContain('[task-login]')
     expect(desc).toContain('实现登录接口')
     expect(desc).toContain('src/api/login.ts')
     expect(desc).toContain('写测试')
+    expect(desc).toContain('VERIFY_TARGETS:')
     expect(desc).toContain('VERIFY_RESULT: PASS')
     expect(desc).toContain('VERIFY_RESULT: FAIL')
   })

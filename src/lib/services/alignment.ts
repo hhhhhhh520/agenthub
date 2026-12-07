@@ -11,7 +11,7 @@ import type { SendEvent } from './review'
 import type { AgentConfig } from '@/lib/adapter/types'
 import { stateFromSession, transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
-import { VERIFY_RESULT_FAIL, VERIFY_RESULT_PASS } from '@/lib/execution/verification'
+import { VERIFY_RESULT_FAIL, VERIFY_RESULT_PASS, VERIFY_TARGETS_PREFIX } from '@/lib/execution/verification'
 import { appendTrace } from '@/lib/execution/trace'
 import {
   deriveTaskContractFromTask,
@@ -41,11 +41,18 @@ export function isCodeTask(task: { description: string; declaredFiles: string[] 
 }
 
 /** 构造验证任务描述:列出待验证代码任务及产出文件(依赖结果经 <dependency> 块注入) */
-export function buildVerifyDescription(codeTasks: Array<{ description: string; declaredFiles: string[] }>): string {
-  const lines = codeTasks.map(t =>
-    `- ${t.description}${t.declaredFiles.length > 0 ? `（产出文件：${t.declaredFiles.join('、')}）` : ''}`
-  )
-  return `[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正确、能否运行），不要修改任何文件，只检查并报告：\n${lines.join('\n')}\n逐项说明检查结果。最后一行必须只输出 ${VERIFY_RESULT_PASS} 或 ${VERIFY_RESULT_FAIL} 之一，不要加标点、代码块或其它文字；全部通过用 PASS，有任何问题用 FAIL。`
+export function buildVerifyDescription(codeTasks: Array<{ id?: string; description: string; declaredFiles: string[] }>): string {
+  const lines = codeTasks.map(t => {
+    const idTag = t.id ? `[${t.id}] ` : ''
+    return `- ${idTag}${t.description}${t.declaredFiles.length > 0 ? `（产出文件：${t.declaredFiles.join('、')}）` : ''}`
+  })
+  return [
+    `[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正确、能否运行），不要修改任何文件，只检查并报告：`,
+    lines.join('\n'),
+    `逐项说明检查结果。如果验证不通过（FAIL），请在最后一行之前附加一行结构化定位（仅列出需要修改的最小失配任务集合，不要把无问题的上游任务一并列入）：`,
+    `${VERIFY_TARGETS_PREFIX} {"failedTasks":[{"taskId":"<失配任务ID>","reason":"<具体失配原因与修复要求>","files":["<涉及文件>"]}]}`,
+    `最后一行必须只输出 ${VERIFY_RESULT_PASS} 或 ${VERIFY_RESULT_FAIL} 之一，不要加标点、代码块或其它文字；全部通过用 PASS，有任何问题用 FAIL。`,
+  ].join('\n')
 }
 
 /**
@@ -622,7 +629,7 @@ const MAX_PLAN_REPAIR_ATTEMPTS = 2
           if (fresh.length > 0) {
             const oldTasks = await tx.task.findMany({ where: { id: { in: oldDeps } } })
             const covered = [
-              ...oldTasks.map(t => ({ description: t.description, declaredFiles: JSON.parse(t.declaredFiles || '[]') as string[] })),
+              ...oldTasks.map(t => ({ id: t.id, description: t.description, declaredFiles: JSON.parse(t.declaredFiles || '[]') as string[] })),
               ...fresh,
             ]
             await tx.task.update({

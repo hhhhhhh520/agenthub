@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 /**
  * Verification-failure → upstream correction → verification rerun → PASS.
@@ -23,6 +23,8 @@ const state = vi.hoisted(() => ({
   transitions: [] as string[],
   events: [] as Array<{ type?: string; content?: string }>,
   cleanupCalls: [] as string[],
+  multiStackMode: false,
+  multiStackReport: '',
 }))
 
 function task(id: string, description: string, declaredFiles: string, dependencies = '[]') {
@@ -98,13 +100,22 @@ vi.mock('@/lib/u14/workspace', () => ({
   createTaskWorktree: async ({ taskId }: { taskId: string }) => {
     const wt = join(state.tempRoot, 'wt', taskId)
     mkdirSync(wt, { recursive: true })
-    if (taskId === 'code') writeFileSync(join(wt, 'a.ts'), 'export const a = 1\n', 'utf8')
+    const row = state.rows.get(taskId)
+    const declared = JSON.parse(String(row?.declaredFiles || '[]')) as string[]
+    for (const rel of declared) {
+      const abs = join(wt, rel)
+      mkdirSync(dirname(abs), { recursive: true })
+      writeFileSync(abs, `// generated for ${taskId}\n`, 'utf8')
+    }
     return { sessionId: 's1', taskId, path: wt, branch: `task/${taskId}`, baseSha: 'base' }
   },
   commitTaskChanges: async () => 'base',
-  getTaskDiff: async ({ taskId }: { taskId: string }) => (
-    taskId === 'verify-1' ? { files: [], diff: '' } : { files: ['a.ts'], diff: 'diff --git a/a.ts b/a.ts' }
-  ),
+  getTaskDiff: async ({ taskId }: { taskId: string }) => {
+    const row = state.rows.get(taskId)
+    const declared = JSON.parse(String(row?.declaredFiles || '[]')) as string[]
+    if (declared.length === 0) return { files: [], diff: '' }
+    return { files: declared, diff: `diff --git a/${declared[0]} b/${declared[0]}` }
+  },
   quarantineUndeclared: () => {},
   copySensitiveEvidence: () => {},
   readMeta: () => ({ operation: null, activeBatch: null, acceptedSha: 'base', acceptedOrder: [] }),
@@ -122,17 +133,19 @@ vi.mock('@/lib/orchestrator', () => ({
     const results = new Map<string, { result: string; sessionId?: string }>()
     for (const t of tasks) {
       state.attemptDescriptions.push({ id: t.id, description: t.description })
-      if (t.id === 'code') {
-        state.codeRuns += 1
-        results.set(t.id, { result: state.codeRuns === 1 ? 'first version' : 'fixed version', sessionId: 'cli-code' })
-      } else if (t.id === 'verify-1') {
+      if (t.id === 'verify-1') {
         state.verifyRuns += 1
         results.set(t.id, {
           result: state.verifyRuns === 1
-            ? 'app.js uses task-add but index.html uses add-task-btn\nVERIFY_RESULT: FAIL'
+            ? (state.multiStackMode
+              ? state.multiStackReport
+              : 'app.js uses task-add but index.html uses add-task-btn\nVERIFY_RESULT: FAIL')
             : 'all checks passed\nVERIFY_RESULT: PASS',
           sessionId: 'cli-verify',
         })
+      } else {
+        if (t.id === 'code') state.codeRuns += 1
+        results.set(t.id, { result: `output for ${t.id}`, sessionId: `cli-${t.id}` })
       }
     }
     return { results, preloadedIds: [], failedTaskIds: [], failedTaskReasons: {} }
@@ -172,6 +185,8 @@ beforeEach(() => {
   state.transitions.length = 0
   state.events.length = 0
   state.cleanupCalls.length = 0
+  state.multiStackMode = false
+  state.multiStackReport = ''
   state.rows.set('code', task('code', '创建代码文件', '["a.ts"]'))
   state.rows.set('verify-1', task('verify-1', '[系统验证任务] 验证产出物', '[]', '["code"]'))
 })
@@ -205,5 +220,80 @@ describe('U14 verification-failure upstream correction', () => {
     const pass = verifyTrace.filter((entry: { event?: string; verification?: { status?: string } }) =>
       entry.event === 'verification' && entry.verification?.status === 'pass')
     expect(pass).toHaveLength(1)
+  })
+
+  it('resets only the mismatched task subset and its downstream dependents while keeping healthy upstream tasks intact', async () => {
+    state.rows.clear()
+    state.rows.set('be-core', task('be-core', '后端核心', '["backend/app/recommender.py"]', '[]'))
+    state.rows.set('be-api', task('be-api', '后端 API', '["backend/app/main.py"]', '["be-core"]'))
+    state.rows.set('fe-base', task('fe-base', '前端脚手架', '["frontend/src/App.tsx"]', '[]'))
+    state.rows.set('fe-ui', task('fe-ui', '前端对比接口适配', '["frontend/src/api/compare.ts"]', '["fe-base"]'))
+    state.rows.set('e2e', task('e2e', '端到端验收', '["tests/test_e2e.py"]', '["be-api","fe-ui"]'))
+    state.rows.set('verify-1', task('verify-1', '[系统验证任务] 全栈验证', '[]', '["be-core","be-api","fe-base","fe-ui","e2e"]'))
+
+    const runsByTask = new Map<string, number>()
+    const longPrefix = '检查明细：'.repeat(45) // > 200 chars to verify summary truncation bug is fixed
+    state.multiStackMode = true
+    state.multiStackReport = [
+      `${longPrefix}TAIL_DETAIL_COMPARE_ROWS_BEST_INDEX`,
+      'VERIFY_TARGETS: {"failedTasks":[{"taskId":"fe-ui","reason":"前端 CompareResponse 改为读取 rows 与 best_index"}]}',
+      'VERIFY_RESULT: FAIL',
+    ].join('\n')
+
+    await handleExecutionU14('', 's1', [], event => state.events.push(event))
+
+    for (const attempt of state.attemptDescriptions) {
+      runsByTask.set(attempt.id, (runsByTask.get(attempt.id) ?? 0) + 1)
+    }
+
+    // Healthy upstream tasks ran ONCE and were NEVER cleaned up / reset!
+    expect(runsByTask.get('be-core')).toBe(1)
+    expect(runsByTask.get('be-api')).toBe(1)
+    expect(runsByTask.get('fe-base')).toBe(1)
+    // Mismatched task + its downstream e2e + verify ran TWICE
+    expect(runsByTask.get('fe-ui')).toBe(2)
+    expect(runsByTask.get('e2e')).toBe(2)
+    expect(runsByTask.get('verify-1')).toBe(2)
+
+    expect(state.cleanupCalls).toEqual(['fe-ui', 'e2e', 'verify-1'])
+
+    const feAttempts = state.attemptDescriptions.filter(a => a.id === 'fe-ui')
+    expect(feAttempts[1].description).toContain('前端 CompareResponse 改为读取 rows 与 best_index')
+    expect(feAttempts[1].description).toContain('TAIL_DETAIL_COMPARE_ROWS_BEST_INDEX')
+
+    expect(state.transitions).toContain('done')
+  })
+
+  it('narrows rollback via failing file mention when VERIFY_TARGETS is absent', async () => {
+    state.rows.clear()
+    state.rows.set('be-core', task('be-core', '后端核心', '["backend/app/recommender.py"]', '[]'))
+    state.rows.set('be-api', task('be-api', '后端 API', '["backend/app/main.py"]', '["be-core"]'))
+    state.rows.set('fe-base', task('fe-base', '前端脚手架', '["frontend/src/App.tsx"]', '[]'))
+    state.rows.set('fe-ui', task('fe-ui', '前端对比接口适配', '["frontend/src/api/compare.ts"]', '["fe-base"]'))
+    state.rows.set('e2e', task('e2e', '端到端验收', '["tests/test_e2e.py"]', '["be-api","fe-ui"]'))
+    state.rows.set('verify-1', task('verify-1', '[系统验证任务] 全栈验证', '[]', '["be-core","be-api","fe-base","fe-ui","e2e"]'))
+
+    state.multiStackMode = true
+    state.multiStackReport = [
+      '- backend/app/main.py: PASS',
+      '- frontend/src/api/compare.ts: FAIL - CompareResponse expects items instead of rows',
+      'VERIFY_RESULT: FAIL',
+    ].join('\n')
+
+    await handleExecutionU14('', 's1', [], event => state.events.push(event))
+
+    const runsByTask = new Map<string, number>()
+    for (const attempt of state.attemptDescriptions) {
+      runsByTask.set(attempt.id, (runsByTask.get(attempt.id) ?? 0) + 1)
+    }
+
+    expect(runsByTask.get('be-core')).toBe(1)
+    expect(runsByTask.get('be-api')).toBe(1)
+    expect(runsByTask.get('fe-base')).toBe(1)
+    expect(runsByTask.get('fe-ui')).toBe(2)
+    expect(runsByTask.get('e2e')).toBe(2)
+    expect(runsByTask.get('verify-1')).toBe(2)
+    expect(state.cleanupCalls).toEqual(['fe-ui', 'e2e', 'verify-1'])
+    expect(state.transitions).toContain('done')
   })
 })
