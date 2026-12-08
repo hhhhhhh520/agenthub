@@ -70,6 +70,8 @@ export interface StructuredGateInput {
   diffState?: DiffAuditTriState
   /** Phase 2.9 contract allowNoChange flag. */
   allowNoChange?: boolean
+  /** Phase 2.9 contract schemaMode flag (soft/none never escalate to correction). */
+  schemaMode?: 'hard' | 'soft' | 'none'
 }
 
 /** Pure verdict wrapper: preserves the "task declared nothing -> skip S1" rule while honoring tri-state diff. */
@@ -80,6 +82,7 @@ export function evaluateStructuredMonitor(input: StructuredGateInput): Structure
     schemaCheck: input.schemaCheck,
     diffState: input.diffState,
     allowNoChange: input.allowNoChange,
+    schemaMode: input.schemaMode,
   })
 }
 
@@ -136,6 +139,7 @@ export interface LlmReviewInput {
   attributed: string[]
   batchUndeclared: string[]
   projectRoot: string
+  workspaceKind?: 'project' | 'worktree'
   sessionId: string
   orchSessionId?: string
   applyCorrection: ApplyCorrection
@@ -151,6 +155,7 @@ export async function runLlmReview(input: LlmReviewInput): Promise<void> {
       { declared: input.attributed, undeclared: input.batchUndeclared },
       'batch',
       input.projectRoot,
+      input.workspaceKind,
     )
     const orch = await getOrchestratorAgent()
     const MONITORING_TIMEOUT_MS = 2 * 60 * 1000
@@ -253,6 +258,16 @@ export interface CompletionQualityGateInput {
   diffState?: DiffAuditTriState
   /** Phase 2.9 contract allowNoChange flag. */
   allowNoChange?: boolean
+  /** Phase 2.9 contract schemaMode (soft/none do not trigger S2 correction; none skips schema check). */
+  schemaMode?: 'hard' | 'soft' | 'none'
+  /**
+   * True when Phase 2.9 `verifyTaskProof` has already verified deliverables,
+   * diff state, blocked_reason, schema, and real acceptance command exit codes.
+   * Avoids redundant 2-minute 500-char truncated LLM text reviews after proof pass.
+   */
+  proofVerified?: boolean
+  /** Distinguishes legacy projectDir from U14 isolated worktree for monitoring prompt wording. */
+  workspaceKind?: 'project' | 'worktree'
 }
 
 export interface CompletionQualityGateResult {
@@ -270,12 +285,14 @@ export interface CompletionQualityGateResult {
 export async function runCompletionQualityGates(
   input: CompletionQualityGateInput,
 ): Promise<CompletionQualityGateResult> {
-  const schemaCheck = await checkSchemaGate({
-    result: input.result,
-    outputSchema: input.outputSchema,
-    sessionId: input.sessionId,
-    sendEvent: input.sendEvent,
-  })
+  const schemaCheck: SchemaValidationResult = input.schemaMode === 'none'
+    ? { valid: true, status: 'no-schema', missingFields: [], message: '' }
+    : await checkSchemaGate({
+      result: input.result,
+      outputSchema: input.outputSchema,
+      sessionId: input.sessionId,
+      sendEvent: input.sendEvent,
+    })
 
   const structured = evaluateStructuredMonitor({
     taskDeclaredFiles: input.declaredFiles,
@@ -284,6 +301,7 @@ export async function runCompletionQualityGates(
     schemaCheck,
     diffState: input.diffState,
     allowNoChange: input.allowNoChange,
+    schemaMode: input.schemaMode,
   })
 
   await recordMonitorSignals({
@@ -306,7 +324,7 @@ export async function runCompletionQualityGates(
       signals: structured.signals,
       applyCorrection: input.applyCorrection,
     })
-  } else {
+  } else if (!input.proofVerified) {
     await runLlmReview({
       taskId: input.taskId,
       taskDescription: input.taskDescription,
@@ -315,6 +333,7 @@ export async function runCompletionQualityGates(
       attributed: input.attributed,
       batchUndeclared: input.batchUndeclared,
       projectRoot: input.projectRoot,
+      workspaceKind: input.workspaceKind,
       sessionId: input.sessionId,
       orchSessionId: input.orchSessionId,
       applyCorrection: input.applyCorrection,

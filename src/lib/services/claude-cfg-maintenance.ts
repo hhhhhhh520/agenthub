@@ -1,22 +1,19 @@
 /**
- * ISSUE-027 受管 claude 配置目录的维护入口：收集当前全量配置并集 → sweep。
+ * ISSUE-027 历史受管配置目录的启动清理入口。
  *
- * active 集合两路来源（缺一不可，双审查 🟡）：
- * - Agent 表全行（用户可见的 agent 配置）
- * - getOrchestratorAgent() 解析结果——orchestrator 在 Agent 行 apiKey 为空时改用
- *   AppConfig/CC-Switch 凭据，不落 Agent 行，不并入则其在用目录会被周期性误删
+ * ACP 统一接入后，新会话不再落盘 `~/.agenthub/claude-cfg` 或 `tmpdir()/agenthub-oc-*`；
+ * 本模块仅由 `src/instrumentation.ts` 在启动时做一次性历史残留出清，不再挂入每次
+ * `GET /api/agents` 请求热路径。
  *
- * 调用契约：本函数内部任一数据源失败即整体抛出，调用方必须 catch 后放弃本轮 sweep
- * （active 集合不完整时删 = 宁漏勿错）。触发点：GET /api/agents 全量视图 + 启动兜底
- * （src/instrumentation.ts）——仅挂 UI 加载会让出清与 UI 访问脱钩（生命周期审查 🟡1.1）。
+ * 调用契约：内部任一数据源失败即整体抛出，调用方必须 catch 后放弃本轮 sweep
+ * （active 集合不完整时宁漏勿错）。
  */
 import { tmpdir } from 'node:os'
 import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { prisma } from '@/lib/db'
 import { sweepAgentClaudeConfigDirs, claudeConfigDir } from '@/lib/adapter/claude-code-env'
 import { opencodeCfgDirName, OPENCODE_OWNER_FILE } from '@/lib/adapter/opencode-config'
-import { processRegistry } from '@/lib/adapter/process-registry'
 import { getOrchestratorAgent } from '@/lib/orchestrator'
 
 // P2-11 Round 6: Adapter 先 mkdir 再发布 owner。无 marker 的新目录不能立刻
@@ -30,19 +27,13 @@ export async function sweepWithCurrentConfigs(): Promise<string[]> {
     .map(r => claudeConfigDir(r))
     .filter((d): d is string => d !== null)
   const removed = sweepAgentClaudeConfigDirs(dirs)
-  removed.push(...sweepOrphanOpencodeXdgDirs(
-    cfgRows.map(r => r.id),
-    processRegistry.getActiveManagedConfigDirs(),
-  ))
+  removed.push(...sweepOrphanOpencodeXdgDirs(cfgRows.map(r => r.id)))
   return removed
 }
 
-function sweepOrphanOpencodeXdgDirs(activeAgentIds: string[], activeManagedDirs: string[] = []): string[] {
-  // 兼容历史 agent-only 目录；会话级目录由 ProcessRegistry 的存活 entry 精确保护。
-  const active = new Set([
-    ...activeAgentIds.map(id => opencodeCfgDirName(id)),
-    ...activeManagedDirs.map(d => basename(d)),
-  ])
+function sweepOrphanOpencodeXdgDirs(activeAgentIds: string[]): string[] {
+  // 兼容历史 agent-only 目录；ACP 不再写入任何受管 XDG 目录。
+  const active = new Set(activeAgentIds.map(id => opencodeCfgDirName(id)))
   const out: string[] = []
   try {
     for (const e of readdirSync(tmpdir(), { withFileTypes: true })) {

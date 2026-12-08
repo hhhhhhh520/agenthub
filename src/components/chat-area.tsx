@@ -17,13 +17,12 @@ import { collectSystemEvents, groupMessagesForChat } from '@/lib/system-events'
 import { isSystemTask, summarizeTaskBoard } from '@/lib/task-board'
 import { getLastTraceEvent, getTaskStartedAt } from '@/lib/task-timing'
 import { deriveWaitingReason } from '@/lib/waiting-state'
-import { isOpenCodePlatform } from '@/lib/permission-mode'
 import { MessageActionMenu } from '@/components/message-action-menu'
 import { WebPreview } from '@/components/web-preview'
 import { CodeDiff } from '@/components/code-diff'
 import { formatMessageClock, formatMessageFullTime } from '@/lib/message-time'
 import { COMPLETION_GUIDE_KEY } from '@/lib/onboarding'
-import { Shield, ShieldAlert, Pin, Info } from 'lucide-react'
+import { Shield, Pin, Info } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { FileCard } from '@/components/file-card'
 import { AttachmentInput, type AttachmentPreview } from '@/components/attachment-input'
@@ -89,8 +88,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
   const [agentIdToName, setAgentIdToName] = useState<Record<string, string>>({})
   const [liveStep, setLiveStep] = useState('')
   const [systemDrawerOpen, setSystemDrawerOpen] = useState(false)
-  const [hasOpenCodeMember, setHasOpenCodeMember] = useState(false)
-  const [switchingToAuto, setSwitchingToAuto] = useState(false)
   const [messagesReady, setMessagesReady] = useState(false)
   const [waitingSince, setWaitingSince] = useState<string | null>(null)
   const waitingStartedRef = useRef<number | null>(null)
@@ -109,7 +106,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
     setAgentNames(names)
     setAgentColorMap(colorMap)
     setAgentIdToName(idToName)
-    setHasOpenCodeMember(members.some(m => isOpenCodePlatform(m.agent.platform)))
   }, [])
 
   useEffect(() => {
@@ -117,7 +113,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
       setSessionMeta(null)
       setTasks([])
       setLiveStep('')
-      setHasOpenCodeMember(false)
       setMessagesReady(false)
       return
     }
@@ -128,7 +123,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
     setSessionMeta(null)
     setTasks([])
     setLiveStep('')
-    setHasOpenCodeMember(false)
     setMessagesReady(false)
 
     const messagesPromise = loadMessages().finally(() => {
@@ -403,28 +397,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
       .catch(() => toast.error('复制项目目录失败'))
   }
 
-  const switchToAuto = async () => {
-    if (!sessionId || switchingToAuto) return
-    setSwitchingToAuto(true)
-    try {
-      const res = await fetch(`/api/sessions/${sessionId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ permissionMode: 'auto' }),
-      })
-      if (!res.ok) {
-        const data = await res.json().catch(() => null) as { error?: string } | null
-        throw new Error(data?.error || '切换失败')
-      }
-      setSessionMeta(prev => prev ? { ...prev, permissionMode: 'auto' } : prev)
-      toast.success('已切换为自动模式')
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : '切换自动模式失败')
-    } finally {
-      setSwitchingToAuto(false)
-    }
-  }
-
   const handleRegenerate = (messageId: string) => {
     send('', undefined, undefined, undefined, messageId)
   }
@@ -458,22 +430,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
         onStop={stop}
         onCopyProjectDir={handleCopyProjectDir}
       />
-      {sessionMeta?.permissionMode === 'default' && hasOpenCodeMember && (
-        <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200 flex items-center gap-2">
-          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-          <span className="min-w-0 truncate">
-            当前会话包含 OpenCode 智能体，默认模式下写文件/执行命令会被拒绝。
-          </span>
-          <button
-            type="button"
-            onClick={switchToAuto}
-            disabled={switchingToAuto}
-            className="ml-auto shrink-0 font-medium underline underline-offset-2 disabled:opacity-50"
-          >
-            {switchingToAuto ? '切换中...' : '切换自动模式'}
-          </button>
-        </div>
-      )}
       {showProductsGuide && (
         <div className="border-b border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200 flex items-center gap-2">
           <Info className="h-3.5 w-3.5 shrink-0" />

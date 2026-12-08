@@ -51,16 +51,17 @@ describe('P3 #21/#23/#24/#25/#26 UI 接线守卫', () => {
   })
 })
 
-describe('U5 OpenCode 权限默认接线', () => {
-  it('创建群聊强制自动模式，已有会话提示可切换', () => {
+describe('ACP OpenCode 权限接线（支持默认模式逐次确认）', () => {
+  it('创建群聊经统一权限入口且不再禁用 OpenCode 默认模式，成员变更仍同步刷新', () => {
     const dialog = read('src/components/create-group-dialog.tsx')
     const chat = read('src/components/chat-area.tsx')
     const panel = read('src/components/agent-panel.tsx')
 
     expect(dialog).toContain('resolveSessionPermissionMode')
     expect(dialog).toContain('permissionMode: effectivePermissionMode')
+    expect(dialog).not.toContain('headless 无法逐次确认')
     expect(chat).toContain("addEventListener('agenthub:members-changed'")
-    expect(chat).toContain('切换自动模式')
+    expect(chat).not.toContain('当前会话包含 OpenCode 智能体，默认模式下写文件/执行命令会被拒绝')
     expect(panel).toContain("dispatchEvent(new Event('agenthub:members-changed'))")
   })
 })

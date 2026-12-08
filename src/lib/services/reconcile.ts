@@ -21,6 +21,9 @@
 
 import { prisma } from '@/lib/db'
 
+/** Phase 2.9 引入 `reviewing` 中间态：与 `in_progress` 同属进程崩溃后必未完结的残留态。 */
+const INTERRUPTED_TASK_STATUSES = ['in_progress', 'reviewing'] as const
+
 /** 启动收敛：返回实际重置的任务数（count=0 表示残留已被其他写者收敛，弃权不留痕） */
 export async function reconcileInterruptedSessions(): Promise<number> {
   // working 状态圆点残留无条件收敛（UI 可见的"假工作中"）——成员残留与任务残留不必然
@@ -32,14 +35,14 @@ export async function reconcileInterruptedSessions(): Promise<number> {
   })
 
   const stuck = await prisma.task.findMany({
-    where: { status: 'in_progress' },
+    where: { status: { in: [...INTERRUPTED_TASK_STATUSES] } },
     select: { id: true, sessionId: true },
   })
   if (stuck.length === 0) return 0
 
   // §3.2 纪律：id 限定 + status 前置——findMany 与 updateMany 之间被推进的任务不打回
   const res = await prisma.task.updateMany({
-    where: { id: { in: stuck.map(t => t.id) }, status: 'in_progress' },
+    where: { id: { in: stuck.map(t => t.id) }, status: { in: [...INTERRUPTED_TASK_STATUSES] } },
     data: { status: 'pending' },
   })
   if (res.count === 0) return 0
@@ -48,7 +51,7 @@ export async function reconcileInterruptedSessions(): Promise<number> {
   const bySession = new Map<string, number>()
   for (const t of stuck) bySession.set(t.sessionId, (bySession.get(t.sessionId) ?? 0) + 1)
   for (const [sessionId, n] of bySession) {
-    console.warn(`[startup] 中断恢复：会话 ${sessionId} 的 ${n} 个 in_progress 任务已重置为 pending，下次执行时继续`)
+    console.warn(`[startup] 中断恢复：会话 ${sessionId} 的 ${n} 个 in_progress/reviewing 任务已重置为 pending，下次执行时继续`)
   }
   return res.count
 }

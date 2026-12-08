@@ -78,6 +78,33 @@ describe('structuredMonitorVerdict — S2 outputSchema', () => {
     })
     expect(v.verdict).toBe('pass')
   })
+
+  it('Phase 2.9 schemaMode=soft/none → 绝不升级为 S2 纠偏，hard 照常触发', () => {
+    const invalidSchema = { valid: false, status: 'missing-fields', missingFields: ['summary'], message: '缺字段' } as ReturnType<typeof validateAgainstSchema>
+
+    expect(structuredMonitorVerdict({
+      declaredFiles: [],
+      changedFiles: [],
+      schemaCheck: invalidSchema,
+      schemaMode: 'soft',
+    })).toEqual({ verdict: 'pass', signals: [] })
+
+    expect(structuredMonitorVerdict({
+      declaredFiles: [],
+      changedFiles: [],
+      schemaCheck: invalidSchema,
+      schemaMode: 'none',
+    })).toEqual({ verdict: 'pass', signals: [] })
+
+    const hardVerdict = structuredMonitorVerdict({
+      declaredFiles: [],
+      changedFiles: [],
+      schemaCheck: invalidSchema,
+      schemaMode: 'hard',
+    })
+    expect(hardVerdict.verdict).toBe('correction')
+    expect(hardVerdict.signals[0].kind).toBe('output_schema_violation')
+  })
 })
 
 describe('structuredMonitorVerdict — 多信号', () => {

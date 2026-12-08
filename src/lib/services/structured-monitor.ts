@@ -47,6 +47,8 @@ export interface StructuredMonitorInput {
   diffState?: DiffAuditTriState
   /** Phase 2.9 契约级零变更许可：为 false 时，no_change 不再跳过 S1 */
   allowNoChange?: boolean
+  /** Phase 2.9 schema 校验模式：soft/none 时 S2 绝不触发硬纠偏，避免架空 TaskContract */
+  schemaMode?: 'hard' | 'soft' | 'none'
 }
 
 export interface StructuredMonitorVerdict {
@@ -57,7 +59,7 @@ export interface StructuredMonitorVerdict {
 /** S1/S2 判定：支持 Phase 2.9 空 diff 三态，命中任一信号 → correction */
 export function structuredMonitorVerdict(input: StructuredMonitorInput): StructuredMonitorVerdict {
   const signals: MonitorSignal[] = []
-  const { declaredFiles, changedFiles, schemaCheck, diffState, allowNoChange } = input
+  const { declaredFiles, changedFiles, schemaCheck, diffState, allowNoChange, schemaMode } = input
 
   if (diffState === 'audit_unavailable') {
     return { verdict: 'audit_unavailable', signals: [] }
@@ -78,8 +80,9 @@ export function structuredMonitorVerdict(input: StructuredMonitorInput): Structu
     }
   }
 
-  // S2：outputSchema 校验失败（no-schema = 未声明，不参与）
-  if (!schemaCheck.valid && schemaCheck.status !== 'no-schema') {
+  // S2：outputSchema 校验失败（no-schema = 未声明，不参与；schemaMode 为 soft/none 时只警告或跳过，不触发纠偏）
+  const enforceSchemaCorrection = schemaMode === undefined || schemaMode === 'hard'
+  if (enforceSchemaCorrection && !schemaCheck.valid && schemaCheck.status !== 'no-schema') {
     signals.push({ kind: 'output_schema_violation', detail: schemaCheck.message })
   }
 

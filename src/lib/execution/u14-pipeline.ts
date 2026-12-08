@@ -888,7 +888,7 @@ export async function handleExecutionU14(
           continue
         }
 
-        // Gate 2: Secondary quality gates (structured monitor / LLM review / preflight)
+        // Gate 2: Secondary quality gates (respecting Phase 2.9 schemaMode & proofVerified)
         await runCompletionQualityGates({
           taskId,
           taskDescription: task.description,
@@ -900,12 +900,15 @@ export async function handleExecutionU14(
           changedFiles: diff.files,
           batchDeclared: ownDeclared,
           projectRoot: info.path,
+          workspaceKind: 'worktree',
           sessionId,
           sendEvent,
           applyCorrection,
           taskForTrace: task,
           diffState: proof.diffState,
           allowNoChange: contract.acceptance.allowNoChange,
+          schemaMode: contract.acceptance.schemaMode,
+          proofVerified: true,
         })
 
         // If secondary gate triggered a correction reset, do not promote to completed.

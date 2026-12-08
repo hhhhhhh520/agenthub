@@ -1,17 +1,11 @@
 /**
- * OpenCode 权限模型（v2.0.27 CLI 探针，2026-10-20）
+ * OpenCode 权限模型（ACP `OPENCODE_CONFIG_CONTENT` 权限对象生成器）
  *
  * 两个维度：
- * - **可用工具**：agent frontmatter 的 `tools`（true/false）——不在此列表的工具不可用；
- * - **审批**：agent frontmatter 的 `permission`（ask/allow/deny）——`--auto` 自动批准 ask，
- *   deny 永远拒绝。
- *
- * 关键实测结论：
- * - `OPENCODE_CONFIG` / `OPENCODE_PERMISSION` 在 v2.0.27 **不生效**，不能作为权限通道；
- * - `opencode run` 无 TTY 时遇到 `ask` 会 auto-reject（stderr: permission requested...
- *   auto-rejecting），没有可用的前端确认协议——因此 default 模式只能实现“只读”：
- *   读/搜索放行，写/执行/联网 ask（实际被 CLI 拒绝）；需要写操作请切 auto；
- * - `--auto` 只自动批准非 deny 的请求，deny 仍生效（工具级硬边界）。
+ * - **可用工具**：不在 `agent.tools` 白名单内的工具映射为 `deny`（硬边界，auto 模式也不放行）；
+ * - **审批**：白名单内的写/执行/联网工具在 `default` 模式下映射为 `ask`，由 OpenCode ACP
+ *   发出标准 `session/request_permission` 交前端逐次确认；在 `auto` 模式下映射为 `allow`
+ *   （历史说明：早期 `opencode run` headless 无 TTY 会 auto-reject，ACP 统一接入后已支持逐次确认）。
  *
  * 本模块是纯函数，输出 ACP `OPENCODE_CONFIG_CONTENT` 的 permission 对象；
  * 不写盘、不碰进程。

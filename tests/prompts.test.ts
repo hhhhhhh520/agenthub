@@ -173,6 +173,15 @@ describe('buildMonitoringPrompt', () => {
     const prompt = buildMonitoringPrompt('task', 'result', [], { declared: [], undeclared: [] }, 'single', '   ')
     expect(prompt).not.toContain('工作目录说明')
   })
+
+  it('workspaceKind=worktree → 如实说明 U14 隔离工作树，不再提及正式项目目录或 shadow-git', () => {
+    const prompt = buildMonitoringPrompt('task', 'result', ['src/a.ts'], { declared: ['src/a.ts'], undeclared: [] }, 'batch', 'C:\\tmp\\agenthub-workspaces\\s1\\tasks\\t1', 'worktree')
+    expect(prompt).toContain('U14 隔离工作树目录')
+    expect(prompt).toContain('C:\\tmp\\agenthub-workspaces\\s1\\tasks\\t1')
+    expect(prompt).not.toContain('正式项目目录')
+    expect(prompt).not.toContain('shadow-git')
+    expect(prompt).not.toContain('agenthub-oc-*')
+  })
 })
 
 describe('buildDiscussionPrompt', () => {

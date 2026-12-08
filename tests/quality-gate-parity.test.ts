@@ -36,10 +36,14 @@ vi.mock('@/lib/db', () => ({
   },
 }))
 
+const schemaMockState = vi.hoisted(() => ({
+  result: { valid: true, status: 'ok', missingFields: [] as string[], message: '' },
+}))
+
 vi.mock('@/lib/services/schema-validator', () => ({
   validateAgainstSchema: () => {
     calls.push('schema')
-    return { valid: true, status: 'valid', message: '' }
+    return schemaMockState.result
   },
 }))
 
@@ -98,6 +102,7 @@ beforeEach(() => {
   calls.length = 0
   monitorWrites.length = 0
   roots.length = 0
+  schemaMockState.result = { valid: true, status: 'ok', missingFields: [], message: '' }
   delete process.env.EXPERIMENT_STRUCTURED_MONITOR
   delete process.env.EXPERIMENT_PREFLIGHT_VERIFY
 })
@@ -167,5 +172,49 @@ describe('completion quality-gate parity harness', () => {
     await runCompletionQualityGates(legacy.input)
 
     expect(calls).not.toContain('preflight')
+  })
+
+  it('honors Phase 2.9 schemaMode=soft without escalating to correction and skips redundant LLM review when proofVerified', async () => {
+    schemaMockState.result = {
+      valid: false,
+      status: 'missing-fields',
+      missingFields: ['summary'],
+      message: '[schema 警告] 缺少字段 summary',
+    }
+    const u14 = gateInput('u14')
+    u14.task.status = 'reviewing'
+
+    const res = await runCompletionQualityGates({
+      ...u14.input,
+      schemaMode: 'soft',
+      proofVerified: true,
+      workspaceKind: 'worktree',
+    })
+
+    expect(res.schemaCheck.valid).toBe(false)
+    expect(res.structured.verdict).toBe('pass')
+    expect(u14.input.sendEvent).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'text',
+      content: '[schema 警告] 缺少字段 summary',
+    }))
+    expect(calls).toEqual(['schema'])
+    expect(u14.task.status).toBe('reviewing')
+  })
+
+  it('skips schema check when schemaMode=none and skips LLM review when proofVerified while keeping preflight optional', async () => {
+    process.env.EXPERIMENT_PREFLIGHT_VERIFY = 'on'
+    const u14 = gateInput('u14')
+    u14.task.status = 'reviewing'
+
+    const res = await runCompletionQualityGates({
+      ...u14.input,
+      schemaMode: 'none',
+      proofVerified: true,
+      workspaceKind: 'worktree',
+    })
+
+    expect(res.schemaCheck.status).toBe('no-schema')
+    expect(calls).toEqual(['preflight', 'preflight'])
+    expect(roots).toEqual(['/worktree/task-1'])
   })
 })

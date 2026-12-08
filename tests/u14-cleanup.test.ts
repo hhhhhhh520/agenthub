@@ -25,9 +25,11 @@ describe('U14 Resource Ownership & Lifecycle Cleanup', () => {
     mkdirSync(projectDir, { recursive: true })
     mkdirSync(workspaceRoot, { recursive: true })
     writeFileSync(join(projectDir, 'README.md'), '# baseline\n', 'utf8')
+    vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', workspaceRoot)
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     vi.restoreAllMocks()
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   })
@@ -103,6 +105,18 @@ describe('U14 Resource Ownership & Lifecycle Cleanup', () => {
 
   it('does NOT mark a task failed when correction worktree cleanup hits EPERM (enters cleanup_pending instead)', async () => {
     vi.resetModules()
+    const { deriveTaskContractFromTask, saveTaskContract } = await import('@/lib/contracts/task-contract')
+    const baseContract = deriveTaskContractFromTask({
+      id: 'arch-task',
+      description: '输出架构设计',
+      declaredFiles: ['docs/arch.md'],
+      outputSchema: JSON.stringify(['summary:string - 摘要']),
+    })
+    const hardContract = {
+      ...baseContract,
+      acceptance: { ...baseContract.acceptance, schemaMode: 'hard' as const },
+    }
+    const savedContract = saveTaskContract('s-corr', hardContract, workspaceRoot)
     const rows = new Map<string, Record<string, unknown>>()
     rows.set('arch-task', {
       id: 'arch-task',
@@ -114,7 +128,12 @@ describe('U14 Resource Ownership & Lifecycle Cleanup', () => {
       assignedAgentId: 'a1',
       cliSessionId: 'cli-old',
       correctionCount: 0,
-      trace: '[]',
+      trace: JSON.stringify([{
+        ts: new Date().toISOString(),
+        event: 'contract',
+        message: 'contract saved',
+        contract: { contractId: 'arch-task', hash: savedContract.hash, version: 1, path: savedContract.path },
+      }]),
       result: null,
       outputSchema: JSON.stringify(['summary:string - 摘要']),
       workspacePath: null,

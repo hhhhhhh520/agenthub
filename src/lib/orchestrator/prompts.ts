@@ -156,18 +156,21 @@ export function buildMonitoringPrompt(
   declaredFiles: string[],
   auditResult: { declared: string[]; undeclared: string[] },
   mode: 'batch' | 'single' = 'batch',
-  projectDir?: string
+  projectDir?: string,
+  workspaceKind: 'project' | 'worktree' = 'project'
 ): string {
   const fileInfo = mode === 'batch'
     ? `声明修改的文件：${declaredFiles.join(', ') || '无'}
 实际修改的声明文件：${auditResult.declared.join(', ') || '无'}
 越界修改的文件：${auditResult.undeclared.join(', ') || '无'}`
     : ''
-  // projectDir 语义锚点：monitor 曾把会话 workDir 误判为"临时目录"——审查 LLM
-  // 看不到执行上下文，临时目录味的路径（opencode 凭据配置/影子 git）会带偏判断。
-  // 有 projectDir 才追加（可选参，旧调用行为不变）。
+  // projectDir 语义锚点：legacy 模式防止把真实项目目录误判为临时目录；
+  // U14 worktree 模式如实声明是在隔离工作树中执行，避免引用已不存在的 shadow-git。
   const dirAnchor = projectDir && projectDir.trim()
-    ? `
+    ? workspaceKind === 'worktree'
+      ? `
+工作目录说明：任务在 U14 隔离工作树目录（${projectDir.trim()}）中执行，审查时只看该工作树内与任务声明相关的文件变更。`
+      : `
 工作目录说明：任务在会话的真实项目目录（${projectDir.trim()}）中执行，这是正式项目目录，不是临时目录；系统临时目录下的 agenthub-oc-*（opencode 凭据配置）与项目内的 .agenthub/shadow-git（影子 git 快照）是平台基础设施，不是任务产出，审查时忽略，只看项目目录内的文件变更。`
     : ''
 
