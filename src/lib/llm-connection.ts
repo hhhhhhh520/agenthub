@@ -1,8 +1,15 @@
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createOpenAI } from '@ai-sdk/openai'
 import { generateText } from 'ai'
-import { detectUseAnthropic } from '@/lib/adapter/llm-adapter'
 import { assertSafeBaseUrl } from '@/lib/orchestrator/decision-llm'
+
+/** 检测 baseUrl 是否使用 Anthropic 消息格式（路径包含 /anthropic） */
+export function detectUseAnthropic(baseUrl?: string, model?: string): boolean {
+  if (baseUrl) {
+    return /\/anthropic(\/|$)/.test(baseUrl)
+  }
+  return !/^(gpt-|o1-|o3-)/.test(model || '')
+}
 
 export interface DraftLLMConfig {
   apiKey: string

@@ -18,8 +18,6 @@ import { isSystemTask, summarizeTaskBoard } from '@/lib/task-board'
 import { getLastTraceEvent, getTaskStartedAt } from '@/lib/task-timing'
 import { deriveWaitingReason } from '@/lib/waiting-state'
 import { MessageActionMenu } from '@/components/message-action-menu'
-import { WebPreview } from '@/components/web-preview'
-import { CodeDiff } from '@/components/code-diff'
 import { formatMessageClock, formatMessageFullTime } from '@/lib/message-time'
 import { COMPLETION_GUIDE_KEY } from '@/lib/onboarding'
 import { Shield, Pin, Info } from 'lucide-react'
@@ -434,7 +432,7 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
         <div className="border-b border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200 flex items-center gap-2">
           <Info className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0">
-            产物在聊天消息里：Diff 可直接 Accept/Reject；文件卡片可下载；任务卡「轨迹」可查看执行记录。
+            任务完成后可在右侧任务卡「查看 Diff」审阅并 Accept/Reject；文件卡片可下载；点「轨迹」可查看执行记录。
           </span>
           <button
             type="button"
@@ -536,7 +534,7 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
                         ))}
                       </div>
                     )}
-                    <MessageErrorBoundary><MessageContent parsed={parsed} sessionId={sessionId} /></MessageErrorBoundary>
+                    <MessageErrorBoundary><MessageContent parsed={parsed} /></MessageErrorBoundary>
                   </div>
                 </div>
               )
@@ -599,7 +597,7 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
                     ))}
                   </div>
                 )}
-                <MessageErrorBoundary><MessageContent parsed={parsed} sessionId={sessionId} markdown={msg.role !== 'user'} /></MessageErrorBoundary>
+                <MessageErrorBoundary><MessageContent parsed={parsed} markdown={msg.role !== 'user'} /></MessageErrorBoundary>
               </div>
             )
           })}
@@ -805,51 +803,13 @@ class MessageErrorBoundary extends Component<{ children: ReactNode }, { hasError
   }
 }
 
-function MessageContent({ parsed, sessionId, markdown = true }: { parsed: ParsedMessage; sessionId: string; markdown?: boolean }) {
+function MessageContent({ parsed, markdown = true }: { parsed: ParsedMessage; markdown?: boolean }) {
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
-  const [diffStatus, setDiffStatus] = useState<Record<number, 'accepted' | 'rejected'>>({})
 
   const handleCopy = (code: string, idx: number) => {
     navigator.clipboard.writeText(code)
     setCopiedIdx(idx)
     setTimeout(() => setCopiedIdx(null), 2000)
-  }
-
-  const handleAccept = async (idx: number, filePath: string, content: string) => {
-    try {
-      const res = await fetch(`/api/sessions/${sessionId}/files/accept`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePath, content }),
-      })
-      if (res.status === 409) {
-        const confirmed = window.confirm('文件已被外部修改，是否覆盖？')
-        if (!confirmed) return
-        const retryRes = await fetch(`/api/sessions/${sessionId}/files/accept`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filePath, content, force: true }),
-        })
-        if (!retryRes.ok) {
-          const data = await retryRes.json().catch(() => null)
-          throw new Error(data?.error || `覆盖失败 (${retryRes.status})`)
-        }
-        setDiffStatus(prev => ({ ...prev, [idx]: 'accepted' }))
-        return
-      }
-      if (!res.ok) {
-        const data = await res.json().catch(() => null)
-        throw new Error(data?.error || `接受失败 (${res.status})`)
-      }
-      setDiffStatus(prev => ({ ...prev, [idx]: 'accepted' }))
-    } catch (e) {
-      console.error('Accept failed:', e)
-      toast.error(e instanceof Error ? e.message : '接受文件失败')
-    }
-  }
-
-  const handleReject = (idx: number) => {
-    setDiffStatus(prev => ({ ...prev, [idx]: 'rejected' }))
   }
 
   const parts = parsed.text.split(/__(?:CODE_BLOCK|ARTIFACT)_(\d+)__/)
@@ -874,30 +834,6 @@ function MessageContent({ parsed, sessionId, markdown = true }: { parsed: Parsed
 
           const artifact = parsed.artifacts[parseInt(part)]
           if (artifact) {
-            if (artifact.type === 'web-preview') {
-              return <div key={i} className="my-2"><WebPreview html={artifact.content} /></div>
-            }
-            if (artifact.type === 'diff') {
-              const status = diffStatus[i]
-              if (status === 'accepted') {
-                return <div key={i} className="my-2 text-green-600 text-xs">✓ 已接受</div>
-              }
-              if (status === 'rejected') {
-                return <div key={i} className="my-2 text-gray-500 text-xs">✗ 已拒绝</div>
-              }
-              const data = artifact.meta
-              return (
-                <div key={i} className="my-2">
-                  <CodeDiff
-                    original={data.original || ''}
-                    modified={data.modified || artifact.content}
-                    language={data.language || 'javascript'}
-                    onAccept={() => handleAccept(i, data.filePath || 'output.txt', data.modified || artifact.content)}
-                    onReject={() => handleReject(i)}
-                  />
-                </div>
-              )
-            }
             if (artifact.type === 'file') {
               return (
                 <div key={i} className="my-2">

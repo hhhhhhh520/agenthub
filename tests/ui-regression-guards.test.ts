@@ -31,11 +31,12 @@ describe('P3 #21/#23/#24/#25/#26 UI 接线守卫', () => {
     expect(read('src/app/(dashboard)/agents/page.tsx')).toContain("assertOkResponse(res, '导入服务商失败')")
   })
 
-  it('#26 diff 失败可见、Dialog 有 aria/焦点管理、移动端有侧栏入口', () => {
-    const chat = read('src/components/chat-area.tsx')
+  it('#26 Dialog 有 aria/焦点管理、移动端有侧栏入口，任务级 Diff 审查由 TaskDiffDialog 承载', () => {
     const dialog = read('src/components/ui/dialog.tsx')
     const layout = read('src/app/(dashboard)/layout.tsx')
-    expect(chat).toContain('toast.error(e instanceof Error ? e.message : \'接受文件失败\')')
+    const taskDiff = read('src/components/task-diff-dialog.tsx')
+    expect(taskDiff).toContain('/tasks/${taskId}/${action}')
+    expect(taskDiff).toContain('toast.error(')
     expect(dialog).toContain('role="dialog"')
     expect(dialog).toContain('aria-modal="true"')
     expect(dialog).toContain('FOCUSABLE')
@@ -126,7 +127,7 @@ describe('U11 首次使用引导接线', () => {
   it('首次任务完成提示产物位置，且只提示一次', () => {
     const chat = read('src/components/chat-area.tsx')
     expect(chat).toContain('COMPLETION_GUIDE_KEY')
-    expect(chat).toContain('Diff 可直接 Accept/Reject')
+    expect(chat).toContain('查看 Diff')
   })
 })
 

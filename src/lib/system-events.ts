@@ -116,7 +116,7 @@ const CLASSIFY_RULES: ClassifyRule[] = [
     kind: 'correction', severity: 'error', title: '纠偏熔断',
   },
   {
-    test: (_raw, clean) => clean.startsWith('执行循环迭代超限'),
+    test: (_raw, clean) => clean.startsWith('执行循环迭代超限') || clean.startsWith('执行循环超过安全上限'),
     kind: 'error', severity: 'error', title: '执行循环超限',
   },
 ]
@@ -128,6 +128,9 @@ const TRACE_RULES: Record<string, { kind: SystemEventKind; severity: SystemEvent
   monitor: { kind: 'correction', severity: 'warn', title: '结构化监控' },
   preflight: { kind: 'info', severity: 'info', title: 'Preflight 检查' },
   verification: { kind: 'info', severity: 'info', title: '系统验证' },
+  proof: { kind: 'info', severity: 'info', title: '交付证明' },
+  contract: { kind: 'info', severity: 'info', title: '任务契约' },
+  cleanup: { kind: 'audit', severity: 'warn', title: '工作区清理' },
   blocked: { kind: 'error', severity: 'error', title: '任务阻塞' },
   audit_unavailable: { kind: 'audit', severity: 'error', title: '审计不可用' },
 }
