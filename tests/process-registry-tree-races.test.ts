@@ -18,15 +18,12 @@ function createFakeProcess() {
   return proc
 }
 
-let targetProcs: any[] = []
 let taskkillProcs: any[] = []
 
 const mockSpawn = vi.fn((command: string) => {
   const proc = createFakeProcess()
   if (command === 'taskkill') {
     taskkillProcs.push(proc)
-  } else {
-    targetProcs.push(proc)
   }
   return proc
 })
@@ -35,19 +32,10 @@ vi.mock('child_process', () => ({
   spawn: (...args: any[]) => mockSpawn(...args),
 }))
 
-vi.mock('fs', () => ({
-  existsSync: vi.fn(() => true),
-  mkdirSync: vi.fn(),
-  writeFileSync: vi.fn(),
-  unlinkSync: vi.fn(),
-  rmSync: vi.fn(),
-}))
-
 let processRegistry: any
 
 beforeEach(async () => {
   vi.clearAllMocks()
-  targetProcs = []
   taskkillProcs = []
   delete (globalThis as any).__processRegistry
   delete (globalThis as any).__processRegistryCleanupTimer
@@ -61,8 +49,11 @@ afterEach(() => {
   try { processRegistry.killAll() } catch {}
 })
 
-function config(chatSessionId: string, workDir: string) {
-  return { workDir, chatSessionId, command: 'claude', args: [] }
+function registerFake(key: string, chatSessionId: string, workDir: string) {
+  const proc = createFakeProcess()
+  processRegistry.registerExternal(key, proc, { workDir, chatSessionId })
+  const entry = (globalThis as any).__processRegistry.get(key)
+  return { proc, entry }
 }
 
 async function waitForTaskkill(count: number): Promise<void> {
@@ -82,8 +73,7 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
   it.skipIf(process.platform !== 'win32')(
     '并发取消共享在途终止：第二次不能在第一轮树确认前报告成功',
     async () => {
-      processRegistry.getOrCreate('round6-overlap', config('s1', '/tmp/round6-overlap'))
-      const parent = targetProcs[0]
+      const { proc: parent } = registerFake('round6-overlap', 's1', '/tmp/round6-overlap')
 
       const firstOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
       await waitForTaskkill(1)
@@ -93,7 +83,6 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
       parent.emit('exit', 0)
 
       const secondOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
-      // 让第二次调用有机会走死父分支；当前实现会在这里提前 resolve。
       await new Promise(resolve => setTimeout(resolve, 10))
 
       releaseTaskkill(0, 1)
@@ -109,8 +98,7 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
   it.skipIf(process.platform !== 'win32')(
     '容量驱逐不能删除未确认树记录',
     async () => {
-      processRegistry.getOrCreate('round6-capacity-target', config('s1', '/tmp/round6-capacity'))
-      const parent = targetProcs[0]
+      const { proc: parent } = registerFake('round6-capacity-target', 's1', '/tmp/round6-capacity')
       setTimeout(() => {
         parent.exitCode = 0
         parent.emit('exit', 0)
@@ -131,9 +119,10 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
       target.lastActive = stamp - 60_000
 
       for (let i = 0; i < 10; i++) {
-        const other = processRegistry.getOrCreate(
+        const { entry: other } = registerFake(
           `round6-capacity-other-${i}`,
-          config('s2', `/tmp/round6-capacity-other-${i}`),
+          's2',
+          `/tmp/round6-capacity-other-${i}`,
         )
         other.lastActive = stamp + 10_000 + i
       }

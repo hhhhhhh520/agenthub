@@ -90,8 +90,4 @@ export class LLMAdapter implements AgentAdapter {
   getRegistryKey(): string {
     return `llm-adapter:${this.config.platform}:${this.config.agentId ?? 'default'}`
   }
-
-  getSpawnConfig(): null {
-    return null
-  }
 }

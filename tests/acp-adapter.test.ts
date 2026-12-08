@@ -142,7 +142,6 @@ describe('AcpAdapter', () => {
     const session = chunks.find(c => c.type === 'session')
     expect(session?.content).toMatch(/^acp:v1:opencode:[0-9a-f]{16}:fake-1$/)
     expect(adapter.getRegistryKey()).toContain(chatSessionId)
-    expect(adapter.getSpawnConfig()?.chatSessionId).toBe(chatSessionId)
   })
 
   it('uses read-only mode for Codex default so writes need approval', async () => {

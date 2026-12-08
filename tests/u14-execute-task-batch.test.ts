@@ -25,12 +25,11 @@ vi.mock('@/lib/adapter', () => ({
     send,
     close,
     getRegistryKey: () => 'key',
-    getSpawnConfig: () => null,
   })),
 }))
 
 vi.mock('@/lib/adapter/process-registry', () => ({
-  processRegistry: { send: vi.fn(), getOrCreate: vi.fn() },
+  processRegistry: { gracefulKillEntry: vi.fn() },
 }))
 
 const buildMCPConfig = vi.fn((_sessionId?: unknown, _agent?: unknown, _dir?: unknown) => '{"mcpServers":{}}')

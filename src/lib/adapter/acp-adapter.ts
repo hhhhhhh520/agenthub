@@ -7,7 +7,7 @@ import * as acp from '@agentclientprotocol/sdk'
 import { isSessionCancelled, SessionCancelledError, throwIfSessionCancelled } from '@/lib/cancellation'
 import { toAcpMcpServers } from '@/lib/mcp-config'
 import type { AgentAdapter, AdapterConfig, AgentTask, StreamChunk } from './types'
-import { processRegistry, NO_DATA_TIMEOUT_MS, type SpawnConfig } from './process-registry'
+import { processRegistry, NO_DATA_TIMEOUT_MS, type ExternalProcessConfig } from './process-registry'
 import { buildAcpLaunchSpec, buildClaudeSessionMeta, type AcpLaunchSpec } from './acp-agents'
 import { acpSessionIdForResume, encodeAcpResumeId } from './resume-id'
 import { terminateProcessTree } from './process-tree'
@@ -75,7 +75,6 @@ export class AcpAdapter implements AgentAdapter {
   private connection: acp.ClientConnection | null = null
   private registryKey: string | null = null
   private effectiveRegistryKey: string | null = null
-  private spawnConfig: SpawnConfig | null = null
   private initializeResult: acp.InitializeResponse | null = null
   private sessionId: string | null = null
   private sessionConfigOptions: acp.SessionConfigOption[] = []
@@ -159,23 +158,17 @@ export class AcpAdapter implements AgentAdapter {
       if (this.activePrompt) this.pushQueue({ kind: 'error', error: this.exitError })
     })
 
-    const spawnConfig: SpawnConfig = {
+    const processConfig: ExternalProcessConfig = {
       workDir,
       sessionId: config.sessionId || null,
       permissionMode: config.permissionMode,
-      mcpConfig: config.mcpConfig,
-      model: config.model,
       chatSessionId: config.chatSessionId,
-      command: this.launch.command,
-      args: this.launch.args,
-      env: this.launch.env,
     }
-    this.spawnConfig = spawnConfig
     const baseKey = `acp:${config.chatSessionId || 'default'}:${config.agentId || 'default'}:${workDir}:${randomUUID()}`
     this.registryKey = baseKey
 
     try {
-      this.effectiveRegistryKey = processRegistry.registerExternal(baseKey, child, spawnConfig, {
+      this.effectiveRegistryKey = processRegistry.registerExternal(baseKey, child, processConfig, {
         cancel: () => this.cancelByProtocol(),
         permission: (requestId, result) => this.resolvePermission(requestId, result),
       })
@@ -214,18 +207,14 @@ export class AcpAdapter implements AgentAdapter {
         // registerExternal rejected before inserting an entry (cancel/spawn
         // race). Adopt the child so termination confirms the process tree and
         // keeps an unconfirmed entry for Stop retry.
-        await this.terminateUnregisteredChild(baseKey, child, spawnConfig)
+        await this.terminateUnregisteredChild(baseKey, child, processConfig)
       }
       throw this.decorateError(err)
     }
   }
 
   getRegistryKey(): string {
-    return this.registryKey || ''
-  }
-
-  getSpawnConfig(): SpawnConfig | null {
-    return this.spawnConfig
+    return this.effectiveRegistryKey || this.registryKey || ''
   }
 
   async *send(task: AgentTask): AsyncIterable<StreamChunk> {
@@ -326,7 +315,6 @@ export class AcpAdapter implements AgentAdapter {
     this.hadSideEffect = false
     this.registryKey = null
     this.effectiveRegistryKey = null
-    this.spawnConfig = null
   }
 
   async close(): Promise<void> {
@@ -363,8 +351,8 @@ export class AcpAdapter implements AgentAdapter {
       // "no process to stop" after the first stop returned 202.
       console.warn('[acp] termination still unconfirmed; keeping registry entry for retry')
     } else {
-      if (this.child && this.child.exitCode === null && this.registryKey && this.spawnConfig) {
-        processRegistry.killEntry(this.registryKey, this.spawnConfig)
+      if (this.child && this.child.exitCode === null && this.effectiveRegistryKey) {
+        processRegistry.killEntry(this.effectiveRegistryKey)
       }
       if (this.child && this.effectiveRegistryKey) {
         processRegistry.unregisterExternal(this.effectiveRegistryKey, this.child)
@@ -382,13 +370,13 @@ export class AcpAdapter implements AgentAdapter {
   private async terminateUnregisteredChild(
     baseKey: string,
     child: ChildProcess,
-    spawnConfig: SpawnConfig,
+    processConfig: ExternalProcessConfig,
   ): Promise<void> {
     if (child.exitCode !== null || !child.pid) return
     console.warn(`[acp] terminating unregistered child pid=${child.pid}`)
     let confirmed = false
     try {
-      confirmed = await processRegistry.terminateUnregistered(baseKey, child, spawnConfig, {
+      confirmed = await processRegistry.terminateUnregistered(baseKey, child, processConfig, {
         cancel: () => this.cancelByProtocol(),
         permission: (requestId, result) => this.resolvePermission(requestId, result),
       })

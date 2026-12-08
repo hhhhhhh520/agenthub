@@ -19,9 +19,6 @@ import {
   sweepAgentClaudeConfigDirs,
   SENTINEL_FILE,
   type ClaudeProviderConfig,
-} from '@/lib/adapter/claude-code-env'
-import { composeSpawnEnv, isSessionNotFoundError, isPermanentError } from '@/lib/adapter/process-registry'
-import {
   CLI_SYNTHETIC_ERROR_PREFIXES,
   looksLikeCliSyntheticError,
 } from '@/lib/adapter/claude-code-env'
@@ -169,79 +166,6 @@ describe('sweepAgentClaudeConfigDirs（生命周期出清，评审 #1 + 安全�
       rmSync(a, { recursive: true, force: true })
       rmSync(b, { recursive: true, force: true })
     }
-  })
-})
-
-describe('composeSpawnEnv（registry env 组合：scrub → providerEnv → config.env → 固定项）', () => {
-  const inherited = {
-    PATH: '/usr/bin',
-    ANTHROPIC_AUTH_TOKEN: 'ark-stale-token',
-    ANTHROPIC_BASE_URL: 'https://ark.cn-beijing.volces.com/api/plan',
-    ANTHROPIC_MODEL: 'ark-code-latest[1m]',
-    CLAUDECODE: '1',
-    CLAUDE_CODE_MESSAGING_SOCKET: '\\\\.\\pipe\\cc-msg',
-    GLM_API_KEY: 'keep-me',
-  }
-  const scrub = { prefixes: ['ANTHROPIC_'], exact: ['CLAUDECODE', 'CLAUDE_CODE_MESSAGING_SOCKET'] }
-
-  it('envScrub 剥除 ANTHROPIC_* 与精确键，保留无关继承项', () => {
-    const out = composeSpawnEnv(inherited, { workDir: '/w', envScrub: scrub }, {})
-    expect(out.ANTHROPIC_AUTH_TOKEN).toBeUndefined()
-    expect(out.ANTHROPIC_BASE_URL).toBeUndefined()
-    expect(out.ANTHROPIC_MODEL).toBeUndefined()
-    expect(out.CLAUDECODE).toBeUndefined()
-    expect(out.CLAUDE_CODE_MESSAGING_SOCKET).toBeUndefined()
-    expect(out.PATH).toBe('/usr/bin')
-    expect(out.GLM_API_KEY).toBe('keep-me')
-  })
-  it('providerEnv 覆盖继承，config.env 覆盖 providerEnv，固定编码项always set', () => {
-    const out = composeSpawnEnv(
-      inherited,
-      { workDir: '/w', envScrub: scrub, env: { CLAUDE_CONFIG_DIR: '/cfg/abc' } },
-      { ANTHROPIC_API_KEY: 'sk_new', ANTHROPIC_BASE_URL: 'https://new.endpoint' },
-    )
-    expect(out.ANTHROPIC_API_KEY).toBe('sk_new')
-    expect(out.ANTHROPIC_BASE_URL).toBe('https://new.endpoint')
-    expect(out.CLAUDE_CONFIG_DIR).toBe('/cfg/abc')
-    expect(out.PYTHONIOENCODING).toBe('utf-8')
-    expect(out.LANG).toBe('en_US.UTF-8')
-    expect(out.LC_ALL).toBe('en_US.UTF-8')
-  })
-  it('无 envScrub → 继承原样保留（opencode 路径零行为变化）', () => {
-    const out = composeSpawnEnv(inherited, { workDir: '/w' }, {})
-    expect(out.ANTHROPIC_AUTH_TOKEN).toBe('ark-stale-token')
-    expect(out.CLAUDECODE).toBe('1')
-  })
-})
-
-describe('isSessionNotFoundError（--resume 落空形态，ISSUE-027 换线后存量会话必撞）', () => {
-  it('CLI "No conversation found with session ID: xxx" 命中', () => {
-    expect(isSessionNotFoundError('No conversation found with session ID: abc-123')).toBe(true)
-  })
-  it('session not found 变体命中', () => {
-    expect(isSessionNotFoundError('Error: session not found')).toBe(true)
-  })
-  it('普通错误不命中', () => {
-    expect(isSessionNotFoundError('Process exited, code=1')).toBe(false)
-    expect(isSessionNotFoundError('API Error: 401 The API key format is incorrect')).toBe(false)
-  })
-})
-
-describe('isPermanentError（ISSUE-027 增补：认证/模型授权快速失败，评审 #4 取舍见 commit message）', () => {
-  it('🔴 新增签名逐条命中（09-27 实测死相文本）', () => {
-    // 聊天路径实测：CLI 内部重试放弃后的最终错误文本
-    expect(isPermanentError('Failed to authenticate. API Error: 401 The API key format is incorrect. Request id: 0217ab')).toBe(true)
-    // F/F2 探针实测：aliyuncs 模型未开通（403）
-    expect(isPermanentError('{"code":"AccessDenied.Unpurchased","message":"Access to model denied."}')).toBe(true)
-    // F 变体死相：CLI 合成错误（服务器 401/403 的包装）
-    expect(isPermanentError("There's an issue with the selected model (mimo-v2.6-flash). It may not exist or you may not have access to it.")).toBe(true)
-    // aliyuncs 401 指纹
-    expect(isPermanentError('{"code":"InvalidApiKey","message":"Invalid API-key provided."}')).toBe(true)
-  })
-  it('瞬时错误不命中（重试语义保留）', () => {
-    expect(isPermanentError('timeout')).toBe(false)
-    expect(isPermanentError('Process exited, code=1')).toBe(false)
-    expect(isPermanentError('ECONNRESET')).toBe(false)
   })
 })
 

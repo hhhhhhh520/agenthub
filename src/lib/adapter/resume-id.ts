@@ -62,9 +62,3 @@ export function acpSessionIdForResume(
   if (!parsed || parsed.platform !== platform) return null
   return parsed.scopeHash === acpScopeHash(platform, cwd) ? parsed.sessionId : null
 }
-
-/** Legacy adapters must ignore ACP-prefixed ids instead of forwarding them. */
-export function normalizeLegacySessionId(raw: string | null | undefined): string | undefined {
-  if (!raw || isAcpResumeId(raw)) return undefined
-  return raw
-}

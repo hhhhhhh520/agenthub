@@ -5,7 +5,6 @@ import {
   acpSessionIdForResume,
   encodeAcpResumeId,
   isAcpResumeId,
-  normalizeLegacySessionId,
   parseAcpResumeId,
 } from '../src/lib/adapter/resume-id'
 import { isAgentPlatform, platformLabel } from '../src/lib/adapter/transport'
@@ -28,13 +27,6 @@ describe('ACP resume identifiers', () => {
     const encoded = encodeAcpResumeId('opencode', cwd, 'session-123')
     expect(acpSessionIdForResume(encoded, 'claude-code', cwd)).toBeNull()
     expect(acpSessionIdForResume(encoded, 'opencode', resolve('another-project'))).toBeNull()
-  })
-
-  it('keeps legacy ids for legacy adapters and ignores ACP ids there', () => {
-    expect(normalizeLegacySessionId('ses_legacy')).toBe('ses_legacy')
-    expect(normalizeLegacySessionId('claude-uuid')).toBe('claude-uuid')
-    expect(normalizeLegacySessionId(encodeAcpResumeId('opencode', cwd, 's1'))).toBeUndefined()
-    expect(normalizeLegacySessionId(null)).toBeUndefined()
   })
 
   it('rejects malformed or future ACP identifiers', () => {

@@ -25,10 +25,7 @@ import { validateTaskAssignment, isReadOnlyAgent } from '@/lib/services/plan-com
  */
 const ANALYSIS_WORKDIR = join(tmpdir(), 'agenthub-analysis')
 
-// ❌-1 修复:删除了 buildRegistryKey 自拼 + 自拼 partial config 套路。
-// 新模式:adapter.getRegistryKey() + adapter.getSpawnConfig() 拿权威值。
-// 这样保证 gracefulKillEntry 拿到的 key/config 与 spawn 时完全一致,
-// 不会因 buildConfigHash 字段算错 effectiveKey 导致静默 no-op。
+// ACP 单任务一进程：直接用 adapter.getRegistryKey() 的唯一注册键终止进程。
 
 // 隐性行为准则：自动注入所有 Agent 的 System Prompt
 const AGENT_BEHAVIOR_RULES = `<role>你是 AgentHub 平台上的独立 Agent，与其他 Agent 协作完成用户任务。</role>
@@ -666,13 +663,11 @@ export async function executeTaskBatch(
             TIMEOUT.AGENT_TASK,
             {
               onTimeout: async () => {
-                // ❌-1 修复:用 adapter.getSpawnConfig() 拿权威完整 config 杀进程
-                const spawnConfig = adapter.getSpawnConfig()
-                if (spawnConfig) {
-                  await processRegistry.gracefulKillEntry(adapter.getRegistryKey(), spawnConfig)
+                const registryKey = adapter.getRegistryKey()
+                if (registryKey) {
+                  await processRegistry.gracefulKillEntry(registryKey)
                 } else {
-                  // send 还没进 spawn 阶段(adapter 未真正起进程),无需杀
-                  console.warn(`[orchestrator/executeTaskBatch] onTimeout: adapter.getSpawnConfig() returned null, no process to kill`)
+                  console.warn(`[orchestrator/executeTaskBatch] onTimeout: adapter.getRegistryKey() returned empty, no process to kill`)
                 }
               }
             },
@@ -786,12 +781,11 @@ export async function executeSingleAgent(
         TIMEOUT.AGENT_TASK,
         {
           onTimeout: async () => {
-            // ❌-1 修复:用 adapter.getSpawnConfig() 拿权威完整 config 杀进程
-            const spawnConfig = adapter.getSpawnConfig()
-            if (spawnConfig) {
-              await processRegistry.gracefulKillEntry(adapter.getRegistryKey(), spawnConfig)
+            const registryKey = adapter.getRegistryKey()
+            if (registryKey) {
+              await processRegistry.gracefulKillEntry(registryKey)
             } else {
-              console.warn(`[orchestrator/executeSingleAgent] onTimeout: adapter.getSpawnConfig() returned null, no process to kill`)
+              console.warn(`[orchestrator/executeSingleAgent] onTimeout: adapter.getRegistryKey() returned empty, no process to kill`)
             }
           }
         },
@@ -882,12 +876,11 @@ export async function runDiscussion(
             TIMEOUT.DISCUSSION,
             {
               onTimeout: async () => {
-                // ❌-1 修复:用 adapter.getSpawnConfig() 拿权威完整 config 杀进程
-                const spawnConfig = adapter.getSpawnConfig()
-                if (spawnConfig) {
-                  await processRegistry.gracefulKillEntry(adapter.getRegistryKey(), spawnConfig)
+                const registryKey = adapter.getRegistryKey()
+                if (registryKey) {
+                  await processRegistry.gracefulKillEntry(registryKey)
                 } else {
-                  console.warn(`[orchestrator/runDiscussion] onTimeout: adapter.getSpawnConfig() returned null, no process to kill`)
+                  console.warn(`[orchestrator/runDiscussion] onTimeout: adapter.getRegistryKey() returned empty, no process to kill`)
                 }
               }
             },

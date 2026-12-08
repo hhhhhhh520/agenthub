@@ -30,7 +30,7 @@ export interface ClaudeCfgOptions {
 /** 历史哨兵文件名：旧 CLI adapter 写入，sweep 只删含哨兵的 12-hex 目录 */
 export const SENTINEL_FILE = '.agenthub-managed'
 
-/** 与 process-registry buildConfigHash/model 清洗同款：括号后缀不参与身份 */
+/** 剥离模型名中的括号后缀（如 [1m]），括号后缀不参与配置身份 */
 function cleanModel(model?: string): string {
   return (model || '').replace(/\[.*?\]/g, '')
 }

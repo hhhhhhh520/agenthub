@@ -14,7 +14,6 @@ vi.mock('@/lib/adapter', () => ({
     },
     close: async () => {},
     getRegistryKey: () => 'mock',
-    getSpawnConfig: () => null,
   }),
 }))
 
