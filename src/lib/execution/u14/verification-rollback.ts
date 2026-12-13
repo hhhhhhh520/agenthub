@@ -1,19 +1,28 @@
 /**
- * Targeted cross-stack verification rollback orchestration for U14 execution.
- * Resets only the mismatched upstream task subset (+ downstream closure) identified
- * via `VERIFY_TARGETS` or report attribution, keeping healthy upstream tasks untouched.
+ * Targeted cross-stack rollback orchestration for U14 execution.
+ *
+ * Handles both:
+ * 1. `verify-*` system-verification failures (`resetUpstreamForVerificationFailure`)
+ * 2. Non-verify downstream tasks blocked by upstream defects (`resetUpstreamForBlockedTask`)
+ *
+ * Resets only the mismatched upstream task subset (+ downstream closure), keeping
+ * healthy upstream tasks untouched.
  */
 import { prisma } from '@/lib/db'
 import { invalidateCliSession } from '@/lib/services/cli-session'
 import type { SendEvent } from '@/lib/services/review'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import type { ReviewEvent } from '@/lib/u14/review'
+import { MAX_CORRECTION_RETRIES } from '@/lib/contracts/state-machine-spec'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import {
   isVerificationTaskId,
   type VerificationGateResult,
 } from '@/lib/contracts/verification-spec'
-import { selectVerificationResetTargets } from '@/lib/execution/verification'
+import {
+  selectCrossTaskBlockedResetTargets,
+  selectVerificationResetTargets,
+} from '@/lib/execution/verification'
 import { dependencyClosure, parseList, type U14TaskRow } from './graph-helpers'
 
 export interface VerificationRollbackParams {
@@ -25,6 +34,113 @@ export interface VerificationRollbackParams {
   reviews: Map<string, ReviewEvent | null>
   cleanupDeferredTaskIds: Set<string>
   sendEvent: SendEvent
+}
+
+export interface BlockedTaskRollbackParams {
+  sessionId: string
+  workspaceRoot: string
+  blockedTask: U14TaskRow
+  blockedReasons: string[]
+  result: string
+  maxCorrections?: number
+  tasks: U14TaskRow[]
+  allResults: Map<string, string>
+  reviews: Map<string, ReviewEvent | null>
+  cleanupDeferredTaskIds: Set<string>
+  sendEvent: SendEvent
+}
+
+interface ResetSingleTaskInput {
+  sessionId: string
+  workspaceRoot: string
+  task: U14TaskRow
+  expectedFrom: 'completed' | 'reviewing' | Array<'completed' | 'failed' | 'reviewing'>
+  note: string
+  eventReason: string
+  includeRetryCount?: boolean
+  allResults: Map<string, string>
+  reviews: Map<string, ReviewEvent | null>
+  cleanupDeferredTaskIds: Set<string>
+  sendEvent: SendEvent
+}
+
+async function resetSingleTaskForRollback(input: ResetSingleTaskInput): Promise<boolean> {
+  const {
+    sessionId,
+    workspaceRoot,
+    task,
+    expectedFrom,
+    note,
+    eventReason,
+    includeRetryCount = true,
+    allResults,
+    reviews,
+    cleanupDeferredTaskIds,
+    sendEvent,
+  } = input
+
+  const retryCount = task.correctionCount ?? 0
+  const correctionTrace = appendTrace(task.trace || '[]', {
+    ts: new Date().toISOString(),
+    event: 'correction',
+    message: note,
+    attempt: retryCount + 1,
+  })
+  const inv = await invalidateCliSession({
+    taskId: task.id,
+    sessionId,
+    agentId: task.assignedAgentId,
+    expectedFrom,
+    taskData: {
+      status: 'pending',
+      correctionCount: retryCount + 1,
+      trace: correctionTrace,
+      workspacePath: null,
+      result: null,
+    },
+  })
+  if (!inv.applied) return false
+
+  const cleanup = await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot })
+  let finalTaskTrace = correctionTrace
+  if (!cleanup.ok) {
+    finalTaskTrace = appendTrace(correctionTrace, {
+      ts: new Date().toISOString(),
+      event: 'cleanup',
+      message: `cleanup_pending (${cleanup.attempts} 次尝试${cleanup.slotFreed ? '，已腾退旧槽位' : ''}): ${cleanup.error || '工作树句柄未释放'}`,
+      cleanup: {
+        status: 'cleanup_pending',
+        attempts: cleanup.attempts,
+        error: cleanup.error,
+      },
+    })
+    await prisma.task.updateMany({
+      where: { id: task.id, status: 'pending' },
+      data: { trace: finalTaskTrace, workspacePath: cleanup.slotFreed ? null : (task.workspacePath ?? null) },
+    })
+    if (!cleanup.slotFreed) {
+      cleanupDeferredTaskIds.add(task.id)
+    }
+  }
+
+  allResults.delete(task.id)
+  reviews.set(task.id, null)
+  task.status = 'pending'
+  task.correctionCount = retryCount + 1
+  task.trace = finalTaskTrace
+  task.cliSessionId = null
+  task.result = null
+
+  sendEvent({
+    agentId: 'orchestrator',
+    type: 'task_status',
+    content: JSON.stringify(
+      includeRetryCount
+        ? { taskId: task.id, status: 'pending', retryCount: retryCount + 1, reason: eventReason }
+        : { taskId: task.id, status: 'pending', reason: eventReason },
+    ),
+  })
+  return true
 }
 
 export async function resetUpstreamForVerificationFailure(
@@ -82,66 +198,25 @@ export async function resetUpstreamForVerificationFailure(
   const cascadedSet = new Set(selection.cascadedIds)
 
   for (const task of selectedTasks) {
-    const retryCount = task.correctionCount ?? 0
     const specificReason = selection.reasonByTaskId[task.id]
     const taskNote = specificReason
       ? `系统验证未通过（定向修复：${specificReason}）。完整验证报告：${noteBody}`
       : cascadedSet.has(task.id)
         ? `上游失配任务（${selection.rootTargetIds.join('、')}）已定向重置，本任务需基于修复后的上游产出重新执行：${noteBody}`
         : note
-    const correctionTrace = appendTrace(task.trace || '[]', {
-      ts: new Date().toISOString(),
-      event: 'correction',
-      message: taskNote,
-      attempt: retryCount + 1,
-    })
-    const inv = await invalidateCliSession({
-      taskId: task.id,
+    const applied = await resetSingleTaskForRollback({
       sessionId,
-      agentId: task.assignedAgentId,
+      workspaceRoot,
+      task,
       expectedFrom: 'completed',
-      taskData: {
-        status: 'pending',
-        correctionCount: retryCount + 1,
-        trace: correctionTrace,
-        workspacePath: null,
-        result: null,
-      },
+      note: taskNote,
+      eventReason: 'verification_failed',
+      allResults,
+      reviews,
+      cleanupDeferredTaskIds,
+      sendEvent,
     })
-    if (!inv.applied) return false
-    const cleanup = await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot })
-    let finalTaskTrace = correctionTrace
-    if (!cleanup.ok) {
-      finalTaskTrace = appendTrace(correctionTrace, {
-        ts: new Date().toISOString(),
-        event: 'cleanup',
-        message: `cleanup_pending (${cleanup.attempts} 次尝试${cleanup.slotFreed ? '，已腾退旧槽位' : ''}): ${cleanup.error || '工作树句柄未释放'}`,
-        cleanup: {
-          status: 'cleanup_pending',
-          attempts: cleanup.attempts,
-          error: cleanup.error,
-        },
-      })
-      await prisma.task.updateMany({
-        where: { id: task.id, status: 'pending' },
-        data: { trace: finalTaskTrace, workspacePath: cleanup.slotFreed ? null : (task.workspacePath ?? null) },
-      })
-      if (!cleanup.slotFreed) {
-        cleanupDeferredTaskIds.add(task.id)
-      }
-    }
-    allResults.delete(task.id)
-    reviews.set(task.id, null)
-    task.status = 'pending'
-    task.correctionCount = retryCount + 1
-    task.trace = finalTaskTrace
-    task.cliSessionId = null
-    task.result = null
-    sendEvent({
-      agentId: 'orchestrator',
-      type: 'task_status',
-      content: JSON.stringify({ taskId: task.id, status: 'pending', retryCount: retryCount + 1, reason: 'verification_failed' }),
-    })
+    if (!applied) return false
   }
 
   const preservedCount = upstream.length - selectedTasks.length
@@ -149,62 +224,148 @@ export async function resetUpstreamForVerificationFailure(
     ? `定向重置 ${selectedTasks.length}/${upstream.length} 个上游任务（strategy=${selection.strategy}，根因=${selection.rootTargetIds.join(',')}，级联=${selection.cascadedIds.join(',') || '无'}，保留=${preservedCount}）`
     : `重置全部 ${selectedTasks.length} 个上游任务（strategy=${selection.strategy}）`
 
-  const verifyTrace = appendTrace(verifyTask.trace || '[]', {
-    ts: new Date().toISOString(),
-    event: 'correction',
-    message: `系统验证将重跑（${scopeSummary}）：${note}`,
-    attempt: (verifyTask.correctionCount ?? 0) + 1,
-  })
-  const verifyInv = await invalidateCliSession({
-    taskId: verifyTask.id,
+  const verifyApplied = await resetSingleTaskForRollback({
     sessionId,
-    agentId: verifyTask.assignedAgentId,
+    workspaceRoot,
+    task: verifyTask,
     expectedFrom: ['completed', 'failed'],
-    taskData: {
-      status: 'pending',
-      correctionCount: (verifyTask.correctionCount ?? 0) + 1,
-      trace: verifyTrace,
-      workspacePath: null,
-      result: null,
-    },
+    note: `系统验证将重跑（${scopeSummary}）：${note}`,
+    eventReason: 'verification_retry',
+    includeRetryCount: false,
+    allResults,
+    reviews,
+    cleanupDeferredTaskIds,
+    sendEvent,
   })
-  if (!verifyInv.applied) return false
-  const verifyCleanup = await destroyTaskWorkspace({ sessionId, taskId: verifyTask.id, workspaceRoot })
-  let finalVerifyTrace = verifyTrace
-  if (!verifyCleanup.ok) {
-    finalVerifyTrace = appendTrace(verifyTrace, {
-      ts: new Date().toISOString(),
-      event: 'cleanup',
-      message: `cleanup_pending (${verifyCleanup.attempts} 次尝试${verifyCleanup.slotFreed ? '，已腾退旧槽位' : ''}): ${verifyCleanup.error || '工作树句柄未释放'}`,
-      cleanup: {
-        status: 'cleanup_pending',
-        attempts: verifyCleanup.attempts,
-        error: verifyCleanup.error,
-      },
-    })
-    await prisma.task.updateMany({
-      where: { id: verifyTask.id, status: 'pending' },
-      data: { trace: finalVerifyTrace, workspacePath: verifyCleanup.slotFreed ? null : (verifyTask.workspacePath ?? null) },
-    })
-    if (!verifyCleanup.slotFreed) {
-      cleanupDeferredTaskIds.add(verifyTask.id)
-    }
-  }
-  verifyTask.status = 'pending'
-  verifyTask.correctionCount = (verifyTask.correctionCount ?? 0) + 1
-  verifyTask.trace = finalVerifyTrace
-  verifyTask.cliSessionId = null
-  verifyTask.result = null
-  reviews.set(verifyTask.id, null)
+  if (!verifyApplied) return false
+
   sendEvent({
     agentId: 'orchestrator',
     type: 'text',
     content: `系统验证未通过，${scopeSummary}`,
   })
+  return true
+}
+
+/**
+ * Route cross-task `blocked_reason` reported by a non-verify downstream task
+ * (e.g. a file-scoped or read-only E2E/README task) into targeted upstream
+ * rollback instead of futile single-task self-retries.
+ */
+export async function resetUpstreamForBlockedTask(
+  params: BlockedTaskRollbackParams,
+): Promise<boolean> {
+  const {
+    sessionId,
+    workspaceRoot,
+    blockedTask,
+    blockedReasons,
+    result,
+    maxCorrections = MAX_CORRECTION_RETRIES,
+    tasks,
+    allResults,
+    reviews,
+    cleanupDeferredTaskIds,
+    sendEvent,
+  } = params
+
+  if (isVerificationTaskId(blockedTask.id) || blockedReasons.length === 0) return false
+  if ((blockedTask.correctionCount ?? 0) >= maxCorrections) return false
+
+  const upstream = dependencyClosure(parseList(blockedTask.dependencies), tasks)
+    .map(id => tasks.find(t => t.id === id))
+    .filter((t): t is U14TaskRow =>
+      !!t
+      && t.id !== blockedTask.id
+      && !isVerificationTaskId(t.id)
+      && t.status === 'completed'
+      && parseList(t.declaredFiles).length > 0,
+    )
+  if (upstream.length === 0) return false
+
+  const cascadeCandidates = tasks.filter(
+    t => t.id !== blockedTask.id && !isVerificationTaskId(t.id) && t.status === 'completed',
+  )
+
+  const selection = selectCrossTaskBlockedResetTargets({
+    blockedTaskId: blockedTask.id,
+    blockedTaskDeclaredFiles: parseList(blockedTask.declaredFiles),
+    result,
+    blockedReasons,
+    upstreamTasks: upstream.map(t => ({
+      id: t.id,
+      description: t.description,
+      declaredFiles: parseList(t.declaredFiles),
+      dependencies: parseList(t.dependencies),
+    })),
+    cascadeCandidates: cascadeCandidates.map(t => ({
+      id: t.id,
+      description: t.description,
+      declaredFiles: parseList(t.declaredFiles),
+      dependencies: parseList(t.dependencies),
+    })),
+  })
+  if (!selection || selection.targetIds.length === 0) return false
+
+  const candidateById = new Map<string, U14TaskRow>()
+  for (const t of [...upstream, ...cascadeCandidates]) candidateById.set(t.id, t)
+  const selectedTasks = selection.targetIds
+    .map(id => candidateById.get(id))
+    .filter((t): t is U14TaskRow => !!t)
+  if (selectedTasks.length === 0) return false
+  if (selectedTasks.some(t => t.status !== 'completed' || (t.correctionCount ?? 0) >= maxCorrections)) {
+    return false
+  }
+
+  const blockedSummary = blockedReasons.join('；').slice(0, 1500)
+  const cascadedSet = new Set(selection.cascadedIds)
+
+  for (const task of selectedTasks) {
+    const specificReason = selection.reasonByTaskId[task.id]
+    const taskNote = specificReason
+      ? `下游任务 ${blockedTask.id} 因上游缺陷阻塞（定向修复：${specificReason}）。阻塞说明：${blockedSummary}`
+      : cascadedSet.has(task.id)
+        ? `上游缺陷任务（${selection.rootTargetIds.join('、')}）已因下游任务 ${blockedTask.id} 阻塞反馈定向重置，本任务需基于修复后的上游产出重新执行：${blockedSummary}`
+        : `下游任务 ${blockedTask.id} 报告上游阻塞：${blockedSummary}`
+    const applied = await resetSingleTaskForRollback({
+      sessionId,
+      workspaceRoot,
+      task,
+      expectedFrom: 'completed',
+      note: taskNote,
+      eventReason: 'blocked_upstream_rollback',
+      allResults,
+      reviews,
+      cleanupDeferredTaskIds,
+      sendEvent,
+    })
+    if (!applied) return false
+  }
+
+  const upstreamResetCount = selectedTasks.filter(t => upstream.some(u => u.id === t.id)).length
+  const preservedCount = Math.max(0, upstream.length - upstreamResetCount)
+  const scopeSummary = `定向重置 ${selectedTasks.length} 个上游/级联任务（strategy=${selection.strategy}，根因=${selection.rootTargetIds.join(',')}，级联=${selection.cascadedIds.join(',') || '无'}，保留=${preservedCount}）`
+
+  const blockedApplied = await resetSingleTaskForRollback({
+    sessionId,
+    workspaceRoot,
+    task: blockedTask,
+    expectedFrom: 'reviewing',
+    note: `跨任务阻塞已路由至上游修复（${scopeSummary}），等待上游修复完成后重跑：${blockedSummary}`,
+    eventReason: 'blocked_upstream_wait',
+    allResults,
+    reviews,
+    cleanupDeferredTaskIds,
+    sendEvent,
+  })
+  if (!blockedApplied) return false
+
+  const notice = `任务 "${blockedTask.description}" 报告上游缺陷阻塞，${scopeSummary}`
+  await prisma.message.create({ data: { role: 'orchestrator', rawContent: notice, sessionId } })
   sendEvent({
     agentId: 'orchestrator',
-    type: 'task_status',
-    content: JSON.stringify({ taskId: verifyTask.id, status: 'pending', reason: 'verification_retry' }),
+    type: 'text',
+    content: notice,
   })
   return true
 }

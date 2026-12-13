@@ -408,3 +408,174 @@ export function selectVerificationResetTargets(
     reasonByTaskId,
   }
 }
+
+export type CrossTaskBlockedStrategy =
+  | 'structured_targets'
+  | 'task_id_mention'
+  | 'file_mention'
+
+export interface CrossTaskBlockedTargetSelection {
+  targetIds: string[]
+  rootTargetIds: string[]
+  cascadedIds: string[]
+  strategy: CrossTaskBlockedStrategy
+  reasonByTaskId: Record<string, string>
+}
+
+function extractJsonCandidates(text: string): string[] {
+  const candidates: string[] = []
+  const fenceRegex = /```(?:json|JSON)?\s*([\s\S]*?)```/g
+  let m: RegExpExecArray | null
+  while ((m = fenceRegex.exec(text)) !== null) {
+    candidates.push(m[1].trim())
+  }
+  const lastOpen = text.lastIndexOf('{')
+  const lastClose = text.lastIndexOf('}')
+  if (lastOpen !== -1 && lastClose > lastOpen) {
+    candidates.push(text.slice(lastOpen, lastClose + 1))
+  }
+  return candidates
+}
+
+/**
+ * Parse structured cross-task blocked targets from either a `VERIFY_TARGETS:` line
+ * or a JSON block containing `blocked_targets` / `blockedTargets` /
+ * `upstream_targets` / `upstreamTargets` / `failedTasks` / `failed_tasks`.
+ */
+export function parseBlockedTargets(result: string | null | undefined): VerifyFailureTarget[] {
+  if (!result || typeof result !== 'string') return []
+
+  const fromVerifyLine = parseVerifyFailureTargets(result)
+  if (fromVerifyLine.length > 0) return fromVerifyLine
+
+  for (const raw of extractJsonCandidates(result)) {
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+      const rec = parsed as Record<string, unknown>
+      const rawTargets =
+        rec.blocked_targets
+        ?? rec.blockedTargets
+        ?? rec.upstream_targets
+        ?? rec.upstreamTargets
+        ?? rec.failedTasks
+        ?? rec.failed_tasks
+      if (!rawTargets) continue
+      const normalized = normalizeParsedTargets(rawTargets)
+      if (normalized.length > 0) return normalized
+    } catch {
+      // Ignore non-JSON blocks
+    }
+  }
+  return []
+}
+
+function isOwnedByBlockedTask(file: string, ownDeclaredSet: Set<string>): boolean {
+  const norm = normalizeVerifyPath(file)
+  if (!norm) return false
+  for (const own of ownDeclaredSet) {
+    if (own === norm || own.endsWith(`/${norm}`) || norm.endsWith(`/${own}`)) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Select upstream tasks to roll back when a non-verify downstream task reports a
+ * non-empty `blocked_reason`.
+ *
+ * Unlike `selectVerificationResetTargets`, this function NEVER falls back to
+ * rolling back all upstream tasks: if the block cannot be unambiguously attributed
+ * to an upstream task (excluding the blocked task's own declared files), it returns
+ * `null` so the caller keeps the default single-task correction flow.
+ */
+export function selectCrossTaskBlockedResetTargets(input: {
+  blockedTaskId: string
+  blockedTaskDeclaredFiles: string[]
+  result: string | null | undefined
+  blockedReasons: string[]
+  upstreamTasks: VerificationResetCandidate[]
+  /** Optional wider pool (e.g. completed sibling tasks) used only for downstream cascade expansion. */
+  cascadeCandidates?: VerificationResetCandidate[]
+}): CrossTaskBlockedTargetSelection | null {
+  const {
+    blockedTaskId,
+    blockedTaskDeclaredFiles,
+    result,
+    blockedReasons,
+    upstreamTasks,
+    cascadeCandidates,
+  } = input
+  if (upstreamTasks.length === 0 || blockedReasons.length === 0) return null
+
+  const upstreamIds = new Set(upstreamTasks.map(t => t.id))
+  const ownDeclaredSet = new Set(blockedTaskDeclaredFiles.map(normalizeVerifyPath).filter(Boolean))
+  const reasonByTaskId: Record<string, string> = {}
+
+  const expandPool: VerificationResetCandidate[] = []
+  const seenPool = new Set<string>()
+  for (const t of upstreamTasks) {
+    if (t.id === blockedTaskId || seenPool.has(t.id)) continue
+    seenPool.add(t.id)
+    expandPool.push(t)
+  }
+  for (const t of cascadeCandidates ?? []) {
+    if (t.id === blockedTaskId || seenPool.has(t.id)) continue
+    seenPool.add(t.id)
+    expandPool.push(t)
+  }
+
+  // Tier 1: Explicit structured targets (VERIFY_TARGETS or JSON blocked_targets)
+  const structured = parseBlockedTargets(result)
+  if (structured.length > 0) {
+    const matchedRoots = new Set<string>()
+    for (const item of structured) {
+      if (item.taskId && item.taskId !== blockedTaskId && upstreamIds.has(item.taskId)) {
+        matchedRoots.add(item.taskId)
+        if (item.reason) {
+          reasonByTaskId[item.taskId] = reasonByTaskId[item.taskId]
+            ? `${reasonByTaskId[item.taskId]}；${item.reason}`
+            : item.reason
+        }
+      } else if (item.files && item.files.length > 0) {
+        const externalFiles = item.files.filter(f => !isOwnedByBlockedTask(f, ownDeclaredSet))
+        for (const id of matchTasksByFiles(externalFiles, upstreamTasks)) {
+          if (id === blockedTaskId) continue
+          matchedRoots.add(id)
+          if (item.reason) {
+            reasonByTaskId[id] = reasonByTaskId[id]
+              ? `${reasonByTaskId[id]}；${item.reason}`
+              : item.reason
+          }
+        }
+      }
+    }
+    if (matchedRoots.size > 0) {
+      const expanded = expandWithDownstreamDependents([...matchedRoots], expandPool)
+      return { ...expanded, strategy: 'structured_targets', reasonByTaskId }
+    }
+  }
+
+  const blockedText = blockedReasons.join('\n')
+
+  // Tier 2: Explicit upstream task ID mention in blocked_reason text
+  const idHits = findMentionedTaskIds(blockedText, upstreamTasks).filter(id => id !== blockedTaskId)
+  if (idHits.length > 0) {
+    const expanded = expandWithDownstreamDependents(idHits, expandPool)
+    return { ...expanded, strategy: 'task_id_mention', reasonByTaskId }
+  }
+
+  // Tier 3: Upstream-only file mention in blocked_reason text (never matching own declared files)
+  const upstreamWithExternalFiles = upstreamTasks.map(t => ({
+    ...t,
+    declaredFiles: t.declaredFiles.filter(f => !isOwnedByBlockedTask(f, ownDeclaredSet)),
+  }))
+  const fileHits = findMentionedFileTasks(blockedText, upstreamWithExternalFiles).filter(id => id !== blockedTaskId)
+  if (fileHits.length > 0) {
+    const expanded = expandWithDownstreamDependents(fileHits, expandPool)
+    return { ...expanded, strategy: 'file_mention', reasonByTaskId }
+  }
+
+  return null
+}

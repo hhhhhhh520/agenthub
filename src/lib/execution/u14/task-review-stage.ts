@@ -20,9 +20,11 @@ import { buildReviewEvent, type ReviewEvent } from '@/lib/u14/review'
 import { MAX_CORRECTION_RETRIES } from '@/lib/contracts/state-machine-spec'
 import type { TaskContract } from '@/lib/contracts/task-contract'
 import { appendTrace } from '@/lib/contracts/task-trace'
+import { isVerificationTaskId } from '@/lib/contracts/verification-spec'
 import { auditChangedFiles, normalizePath } from '@/lib/execution/audit'
 import { runCompletionQualityGates } from '@/lib/execution/quality-gates'
 import { changedPaths, parseList, type U14TaskRow } from './graph-helpers'
+import { resetUpstreamForBlockedTask } from './verification-rollback'
 
 export interface WorktreeBatchInfo {
   path: string
@@ -278,6 +280,25 @@ export async function processBatchReviewAndCompletion(
         task.status = 'pending'
         sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'pending', reason: 'audit_unavailable' }) })
         continue
+      }
+
+      if (proof.blockedReasons.length > 0 && !isVerificationTaskId(taskId)) {
+        const routedUpstream = await resetUpstreamForBlockedTask({
+          sessionId,
+          workspaceRoot,
+          blockedTask: task,
+          blockedReasons: proof.blockedReasons,
+          result: outcome.result,
+          maxCorrections,
+          tasks,
+          allResults,
+          reviews,
+          cleanupDeferredTaskIds,
+          sendEvent,
+        })
+        if (routedUpstream) {
+          continue
+        }
       }
 
       if ((task.correctionCount ?? 0) < maxCorrections) {
