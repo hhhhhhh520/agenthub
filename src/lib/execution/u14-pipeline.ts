@@ -24,13 +24,14 @@ import {
   retryPendingWorkspaceCleanups,
 } from '@/lib/u14/lifecycle'
 import { parseReviewState } from '@/lib/u14/review'
-import { getWorkspaceRoot } from '@/lib/contracts/workspace-config'
+import { getMaxParallelTasks, getWorkspaceRoot } from '@/lib/contracts/workspace-config'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import type { TaskContract } from '@/lib/contracts/task-contract'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
 import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
 import { enforceSystemVerification } from '@/lib/execution/verification-gate'
 import { buildTaskAttemptDescription } from '@/lib/execution/retry-input'
+import { extractUpstreamCodeSkeleton } from '@/lib/execution/code-skeleton'
 import {
   changedPaths,
   dependencyClosure,
@@ -169,10 +170,13 @@ export async function handleExecutionU14(
       })
       if (candidateReady.length === 0) break
 
-      // Phase 2.9 pre-dispatch gates: TaskContract hash integrity + capability matching.
+      // Phase 2.9 pre-dispatch gates: TaskContract hash integrity + capability matching,
+      // capped by AGENTHUB_MAX_PARALLEL_TASKS so worktree + node_modules cloning never spikes unboundedly.
+      const maxParallel = getMaxParallelTasks()
       const ready: U14TaskRow[] = []
       const contractByTaskId = new Map<string, TaskContract>()
       for (const task of candidateReady) {
+        if (ready.length >= maxParallel) break
         const resolved = resolveContractForTask(sessionId, task, workspaceRoot)
         if (!resolved.ok) {
           const errMsg = `任务 ${task.id} 契约校验失败：${resolved.reason}`
@@ -294,6 +298,26 @@ export async function handleExecutionU14(
         heartbeats.set(id, heartbeat)
       }
       try {
+        const batchTaskMeta = new Map<string, PriorTaskMeta>(allTaskMeta)
+        for (const id of batchIds) {
+          const t = tasks.find(x => x.id === id)
+          const wtDir = workDirByTaskId.get(id)
+          if (!t || !wtDir) continue
+          for (const depId of parseList(t.dependencies)) {
+            const depTask = tasks.find(x => x.id === depId)
+            if (!depTask) continue
+            const depFiles = parseList(depTask.declaredFiles)
+            if (depFiles.length === 0) continue
+            const skeleton = extractUpstreamCodeSkeleton(wtDir, depFiles)
+            if (!skeleton) continue
+            const prev = batchTaskMeta.get(depId) ?? {
+              description: depTask.description,
+              outputSchema: depTask.outputSchema ?? undefined,
+            }
+            batchTaskMeta.set(depId, { ...prev, codeSkeleton: skeleton })
+          }
+        }
+
         const batchScheduled = batchIds.map(id => {
           const t = tasks.find(x => x.id === id)!
           return {
@@ -314,7 +338,7 @@ export async function handleExecutionU14(
           sessionId,
           projectDir,
           allResults,
-          allTaskMeta,
+          batchTaskMeta,
           workDirByTaskId,
         )
       } catch (err) {

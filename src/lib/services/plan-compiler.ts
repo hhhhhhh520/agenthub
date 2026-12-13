@@ -58,6 +58,7 @@ export type PlanValidationErrorCode =
   | 'MISSING_ACCEPTANCE_COMMAND'
   | 'UNSAFE_ACCEPTANCE_COMMAND'
   | 'TECH_STACK_MISMATCH'
+  | 'MISSING_CROSS_STACK_CONTRACT'
 
 export interface PlanValidationError {
   code: PlanValidationErrorCode
@@ -93,6 +94,8 @@ const CODE_EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|py|java|go|rs|rb|c|cc|cpp|h|hpp|cs
 const BACKEND_FILE_RE = /(?:^|\/)(?:backend|server|api|app)\/.*\.(?:py|ts|js|go|java|rs|rb|cs|php|sql)$|\.(?:py|go|rs|java|rb|php|sql)$/i
 const FRONTEND_FILE_RE = /(?:^|\/)(?:frontend|client|web)\/.*\.(?:tsx|ts|jsx|js|vue|svelte|css|scss|html)$|\.(?:tsx|jsx|vue|svelte|html|css|scss)$/i
 const TEST_FILE_RE = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[a-z0-9]+$/i
+const CONTRACT_FILE_RE = /(?:^|\/)(?:(?:api[_-]?)?contract|openapi|swagger|schema|types)\.(?:md|json|ya?ml|ts|d\.ts|py|graphql|proto)$/i
+const CONTRACT_DESC_RE = /(?:接口契约|api\s*契约|api[_-]?contract|openapi|共享契约|数据契约|schema\s*定义|schema-first)/i
 
 const ALLOWED_COMMAND_BINARIES = new Set([
   'pytest',
@@ -560,6 +563,58 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
           code: 'TECH_STACK_MISMATCH',
           taskId: d.rawKey,
           message: `任务 #${d.rawKey} 声明了前端组件文件 [${tsxFiles.join(', ')}]，与技术栈「${techStack}」不一致`,
+        })
+      }
+    }
+  }
+
+  // Schema-First cross-stack contract guard (2A):
+  // If a plan has both backend and frontend tasks that can run in parallel (no dependency
+  // edge between them), they MUST share a common upstream contract/schema ancestor task
+  // (e.g. docs/api-contract.md, openapi.json, shared/types.ts) to prevent cross-stack drift.
+  if (sortedScheduled.length === draftTasks.length) {
+    const ancestors = buildReachability(sortedScheduled)
+    const draftById = new Map(draftTasks.map(d => [d.scheduled.id, d]))
+    const isContractTask = (d: typeof draftTasks[number]) =>
+      d.scheduled.declaredFiles.some(f => CONTRACT_FILE_RE.test(f.replace(/\\/g, '/')))
+      || (d.scheduled.declaredFiles.length > 0 && CONTRACT_DESC_RE.test(d.scheduled.description))
+    const isBackendCodeTask = (d: typeof draftTasks[number]) =>
+      !isContractTask(d)
+      && d.scheduled.declaredFiles.some(f => BACKEND_FILE_RE.test(f))
+      && !d.scheduled.declaredFiles.some(f => FRONTEND_FILE_RE.test(f))
+    const isFrontendCodeTask = (d: typeof draftTasks[number]) =>
+      !isContractTask(d)
+      && d.scheduled.declaredFiles.some(f => FRONTEND_FILE_RE.test(f))
+      && !d.scheduled.declaredFiles.some(f => BACKEND_FILE_RE.test(f))
+
+    const backendTasks = draftTasks.filter(isBackendCodeTask)
+    const frontendTasks = draftTasks.filter(isFrontendCodeTask)
+
+    if (backendTasks.length > 0 && frontendTasks.length > 0) {
+      const uncontractedPairs: string[] = []
+      for (const fe of frontendTasks) {
+        const feAnc = ancestors.get(fe.scheduled.id) ?? new Set<string>()
+        for (const be of backendTasks) {
+          const beAnc = ancestors.get(be.scheduled.id) ?? new Set<string>()
+          if (feAnc.has(be.scheduled.id) || beAnc.has(fe.scheduled.id)) continue
+          let hasSharedContractAncestor = false
+          for (const ancId of feAnc) {
+            if (!beAnc.has(ancId)) continue
+            const ancDraft = draftById.get(ancId)
+            if (ancDraft && isContractTask(ancDraft)) {
+              hasSharedContractAncestor = true
+              break
+            }
+          }
+          if (!hasSharedContractAncestor) {
+            uncontractedPairs.push(`#${be.rawKey} ↔ #${fe.rawKey}`)
+          }
+        }
+      }
+      if (uncontractedPairs.length > 0) {
+        errors.push({
+          code: 'MISSING_CROSS_STACK_CONTRACT',
+          message: `并行前后端任务 [${uncontractedPairs.join('、')}] 缺少共同的前置共享接口契约任务（如 docs/api-contract.md、openapi.json 或共享 types 文件）或串行依赖；请新增前置契约任务并让前后端共同依赖它，或让前端依赖后端接口任务`,
         })
       }
     }

@@ -101,7 +101,8 @@ ${roleTable}
 3. **文件边界无冲突**：declared_files 必须完整列出该任务会创建或修改的所有相对文件路径。若两个任务存在重叠文件，必须在 dependencies 中声明先后依赖关系；鼓励按目录隔离（如后端在根目录/app/tests，前端在 frontend/）以减少重叠。
 4. **代码任务必带可运行验收命令**：每个代码任务必须提供 acceptance_commands 数组（例如后端 \`{"cwd": ".", "command": "pytest", "args": ["-q"], "timeoutMs": 120000, "required": true}\`，前端 \`{"cwd": "frontend", "command": "npm", "args": ["test"], "timeoutMs": 120000, "required": true}\` 和 \`{"cwd": "frontend", "command": "npm", "args": ["run", "build"], "timeoutMs": 120000, "required": true}\`）。命令只跑单次退出型测试/构建，禁止填 \`uvicorn\` / \`npm run dev\` 等常驻服务命令！
 5. **技术栈一致性约束**：技术方案（techStack）必须与各任务 declared_files 的文件后缀一致及验收命令匹配（例如单栈声明 Node.js+TypeScript 则用 .ts/.tsx，不得写成其他技术栈（如 Python）；全栈项目则如实写清后端与前端各自技术栈，各任务的 declared_files 后缀分别与对应子栈一致）。
-6. **任务粒度精炼**：控制在 3–7 个高内聚可独立验收的任务，避免把半成品拆得过碎导致中间任务无法跑通测试。
+6. **Schema-First 跨栈契约前置**：全栈项目若让前端任务与后端任务并行执行，必须先设立一个前置共享接口契约任务（落盘 \`docs/api-contract.md\`、\`openapi.json\` 或共享类型文件，明确所有接口路径、请求/响应字段名、SSE 事件格式，可设 \`tests: "not-required"\` + \`testsReason\`）并让前后端共同依赖它；或者让前端直接依赖后端接口任务（系统会自动把后端真实代码签名骨架注入前端上下文）。无共享前置契约的裸并行前后端将被直接报 \`MISSING_CROSS_STACK_CONTRACT\` 拦截。
+7. **任务粒度精炼**：控制在 3–7 个高内聚可独立验收的任务，避免把半成品拆得过碎导致中间任务无法跑通测试。
 
 请在回复最后严格按以下 JSON 结构输出代码块（不要省略 \`\`\`json 围栏）：
 \`\`\`json

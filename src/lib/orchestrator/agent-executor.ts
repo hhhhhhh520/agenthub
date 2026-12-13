@@ -19,6 +19,33 @@ import { reasonToString } from './reason'
 import { isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
 import { deriveTaskContractFromTask } from '@/lib/contracts/task-contract'
 import { validateTaskAssignment, isReadOnlyAgent, findBestAgent } from '@/lib/contracts/agent-capabilities'
+import { getMaxParallelTasks } from '@/lib/contracts/workspace-config'
+
+async function runWithConcurrencyLimit<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  if (items.length === 0) return []
+  const effectiveLimit = Math.max(1, Math.min(limit, items.length))
+  const results = new Array<PromiseSettledResult<R>>(items.length)
+  let nextIndex = 0
+
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++
+      try {
+        const value = await worker(items[idx], idx)
+        results[idx] = { status: 'fulfilled', value }
+      } catch (reason) {
+        results[idx] = { status: 'rejected', reason }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: effectiveLimit }, () => runWorker()))
+  return results
+}
 
 const EMPTY_RESPONSE = '[Agent 未返回有效内容]'
 
@@ -39,6 +66,7 @@ const AGENT_BEHAVIOR_RULES = `<role>你是 AgentHub 平台上的独立 Agent，�
     <rule>遇到阻塞立即上报，不要等待超时</rule>
     <rule>依赖其他 Agent 的产出时，明确说明需要什么、格式要求</rule>
     <rule>发现其他 Agent 的产出有问题时，指出问题但不要自行修改</rule>
+    <rule>因上游任务代码缺陷被阻塞且本任务无权修改上游文件时，在 JSON 块中填写 blocked_reason 与 blocked_targets（[{"taskId":"...","files":["..."],"reason":"..."}]），或在末尾附单行 VERIFY_TARGETS: {"failedTasks":[...]}，以便系统自动定向回退上游修复</rule>
     <rule>代码修改后运行相关测试验证</rule>
   </collaboration>
 
@@ -105,6 +133,8 @@ function parseAgentTools(tools?: string): string[] {
 export interface PriorTaskMeta {
   description: string
   outputSchema?: string
+  /** Optional real interface/type/route signature skeleton extracted from upstream worktree files (2A). */
+  codeSkeleton?: string
 }
 
 export async function executeTaskBatch(
@@ -156,8 +186,9 @@ export async function executeTaskBatch(
     batches.set(task.batch, batch)
   }
 
+  const maxParallel = getMaxParallelTasks()
   for (const [, batchTasks] of batches) {
-    const settled = await Promise.allSettled(batchTasks.map(async (task, index) => {
+    const settled = await runWithConcurrencyLimit(batchTasks, maxParallel, async (task, index) => {
       if (chatSessionId && isSessionCancelled(chatSessionId)) {
         throw new SessionCancelledError(chatSessionId)
       }
@@ -220,15 +251,25 @@ export async function executeTaskBatch(
           ? `[任务边界] 只能修改: ${safeDeclaredFiles.join(', ')}。禁止修改其他文件。\n\n`
           : ''
 
+        let hasCodeSkeleton = false
         const depBlocks = task.dependencies
           .map(depId => {
             const upstreamResult = results.get(depId)?.result
-            if (!upstreamResult) return ''
             const meta = taskMetaMap.get(depId)
+            const skeleton = meta?.codeSkeleton?.trim()
+            if (!upstreamResult && !skeleton) return ''
+            if (skeleton) hasCodeSkeleton = true
             const name = escapeContractTags(meta?.description ?? depId)
             const safeOutputSchema = meta?.outputSchema ? escapeContractTags(meta.outputSchema) : ''
             const schemaAttr = safeOutputSchema ? ` output_schema=${JSON.stringify(safeOutputSchema)}` : ''
-            return `<dependency name=${JSON.stringify(name)}${schemaAttr}>\n${escapeContractTags(upstreamResult)}\n</dependency>`
+            const bodyParts: string[] = []
+            if (skeleton) {
+              bodyParts.push(`[上游真实代码/契约签名骨架（以实际代码为准，严禁猜测字段名）]\n${escapeContractTags(skeleton)}`)
+            }
+            if (upstreamResult) {
+              bodyParts.push(escapeContractTags(upstreamResult))
+            }
+            return `<dependency name=${JSON.stringify(name)}${schemaAttr}>\n${bodyParts.join('\n\n')}\n</dependency>`
           })
           .filter(Boolean)
         const depPrefix = depBlocks.length > 0 ? depBlocks.join('\n\n') + '\n\n' : ''
@@ -241,7 +282,7 @@ export async function executeTaskBatch(
         const innerPrompt = depPrefix + fileConstraint + safeDescription + schemaHint
         let prompt = AUTHORITATIVE_HEADER + innerPrompt + AUTHORITATIVE_FOOTER
 
-        const MAX_PROMPT_LEN = 4000
+        const MAX_PROMPT_LEN = hasCodeSkeleton ? 6500 : 4000
         const wrapperLen = AUTHORITATIVE_HEADER.length + AUTHORITATIVE_FOOTER.length
         if (prompt.length > MAX_PROMPT_LEN && depPrefix) {
           const tailLen = (fileConstraint + safeDescription).length
@@ -294,7 +335,7 @@ export async function executeTaskBatch(
       if (!result.trim()) result = EMPTY_RESPONSE
 
       return { taskId: task.id, result, sessionId: capturedSessionId }
-    }))
+    })
 
     for (let i = 0; i < settled.length; i++) {
       const s = settled[i]
