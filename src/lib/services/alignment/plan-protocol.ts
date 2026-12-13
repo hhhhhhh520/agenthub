@@ -1,0 +1,169 @@
+/**
+ * Pure alignment protocol rules: code-task detection, verify-task prompt builder,
+ * deterministic plan ID fingerprinting, explicit approval matching, and replan counting.
+ * Zero DB / filesystem / subprocess I/O.
+ */
+import { createHash } from 'node:crypto'
+import type { ScheduledTask } from '@/lib/orchestrator/scheduler'
+import type { AgentConfig } from '@/lib/adapter/types'
+import type { SendEvent } from '../review'
+import { VERIFY_RESULT_FAIL, VERIFY_RESULT_PASS, VERIFY_TARGETS_PREFIX } from '@/lib/contracts/verification-spec'
+
+export function sendStopped(sendEvent: SendEvent) {
+  sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止' })
+  sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行已停止' })
+}
+
+/** ISSUE-008: 代码文件后缀,用于识别代码任务(自动触发验证) */
+const CODE_EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|py|java|go|rs|rb|c|cc|cpp|h|hpp|cs|php|sh|html|css|scss|less|vue|svelte|sql|kt|swift|lua|pl|dart|scala)$/i
+
+/** 判断任务是否为代码任务:声明文件含代码后缀,或任务描述提到代码文件 */
+export function isCodeTask(task: { description: string; declaredFiles: string[] }): boolean {
+  if (task.declaredFiles.some(f => CODE_EXT_RE.test(f))) return true
+  return CODE_EXT_RE.test(task.description)
+}
+
+/** 构造验证任务描述:列出待验证代码任务及产出文件(依赖结果经 <dependency> 块注入) */
+export function buildVerifyDescription(codeTasks: Array<{ id?: string; description: string; declaredFiles: string[] }>): string {
+  const lines = codeTasks.map(t => {
+    const idTag = t.id ? `[${t.id}] ` : ''
+    return `- ${idTag}${t.description}${t.declaredFiles.length > 0 ? `（产出文件：${t.declaredFiles.join('、')}）` : ''}`
+  })
+  return [
+    `[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正确、能否运行），不要修改任何文件，只检查并报告：`,
+    lines.join('\n'),
+    `逐项说明检查结果。如果验证不通过（FAIL），请在最后一行之前附加一行结构化定位（仅列出需要修改的最小失配任务集合，不要把无问题的上游任务一并列入）：`,
+    `${VERIFY_TARGETS_PREFIX} {"failedTasks":[{"taskId":"<失配任务ID>","reason":"<具体失配原因与修复要求>","files":["<涉及文件>"]}]}`,
+    `最后一行必须只输出 ${VERIFY_RESULT_PASS} 或 ${VERIFY_RESULT_FAIL} 之一，不要加标点、代码块或其它文字；全部通过用 PASS，有任何问题用 FAIL。`,
+  ].join('\n')
+}
+
+/**
+ * 计划 ID：任务 ID 集合的稳定指纹（P2-04）。
+ * 不引入 schema 字段：plan ID 写进架构师计划消息的可见编号行；恢复时按当前任务集重算。
+ */
+export function buildPlanId(taskIds: string[]): string {
+  return createHash('sha256')
+    .update([...taskIds].sort().join('\0'))
+    .digest('hex')
+    .slice(0, 16)
+}
+
+export const PLAN_MARKER_PREFIX = '计划编号：plan-'
+export const PLAN_APPROVAL_PREFIX = '[PLAN_APPROVED]plan-'
+
+const PLAN_APPROVAL_TEXTS = new Set([
+  '执行',
+  '确认执行',
+  '确认',
+  '同意',
+  '同意执行',
+  '批准',
+  '开始执行',
+  '按计划执行',
+  '可以执行',
+  '继续执行',
+  '没问题',
+  '好的',
+  '可以',
+  'ok',
+  'okay',
+  'approve',
+  'approved',
+])
+
+export function formatPlanMessage(planSummary: string, planId: string): string {
+  return `${planSummary}\n\n回复「确认执行」批准该计划。\n\n> ${PLAN_MARKER_PREFIX}${planId}`
+}
+
+/** 结构化确认只认明确肯定短语；否定/修改/提问即使包含“执行”也不能当批准。 */
+export function isExplicitPlanApproval(message: string): boolean {
+  const normalized = message
+    .trim()
+    .toLowerCase()
+    .replace(/[\s，。！、；;：:,.]/g, '')
+  return PLAN_APPROVAL_TEXTS.has(normalized)
+}
+
+export interface PlanMessageLike {
+  role: string
+  agentId?: string | null
+  rawContent: string
+}
+
+export function findPlanMessageIndex(messages: PlanMessageLike[], planId: string): number {
+  const marker = `${PLAN_MARKER_PREFIX}${planId}`
+  let found = -1
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]
+    if (m.role === 'agent' && m.agentId === '架构师' && m.rawContent.endsWith(marker)) found = i
+  }
+  return found
+}
+
+export function findApprovalRecordIndex(messages: PlanMessageLike[], planId: string): number {
+  const marker = `${PLAN_APPROVAL_PREFIX}${planId}`
+  let found = -1
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]
+    if (m.role === 'system' && m.rawContent === marker) found = i
+  }
+  return found
+}
+
+export function findLastUserIndex(messages: PlanMessageLike[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') return i
+  }
+  return -1
+}
+
+function parseStringArray(raw: string | null | undefined): string[] {
+  try {
+    const parsed = JSON.parse(raw || '[]')
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export interface RecoveryTask {
+  id: string
+  description: string
+  assignedAgentId?: string | null
+  dependencies?: string | null
+  declaredFiles?: string | null
+  outputSchema?: string | null
+}
+
+export function toScheduledTask(task: RecoveryTask, agents: AgentConfig[]): ScheduledTask {
+  return {
+    id: task.id,
+    description: task.description,
+    assignedAgent: agents.find(a => a.id === task.assignedAgentId)?.name || task.assignedAgentId || '未分配',
+    dependencies: parseStringArray(task.dependencies),
+    declaredFiles: parseStringArray(task.declaredFiles),
+    outputSchema: task.outputSchema ?? undefined,
+    batch: 0,
+  }
+}
+
+/** replan 硬停：连续拆解失败达到该轮数后不再烧 LLM 调用，直接转人工。 */
+export const MAX_REPLAN_ROUNDS = 3
+
+export interface ReplanHistoryEntry {
+  role: string
+  rawContent: unknown
+}
+
+/** 数连续 [REPLAN] 轮数：倒序走历史，首个非 [REPLAN] 的 orchestrator 消息即停。 */
+export function countConsecutiveReplans(history: ReplanHistoryEntry[]): number {
+  let n = 0
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i]
+    if (m.role !== 'orchestrator') continue
+    if (typeof m.rawContent === 'string' && m.rawContent.startsWith('[REPLAN]')) n++
+    else break
+  }
+  return n
+}

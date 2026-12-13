@@ -27,7 +27,7 @@
  */
 
 import { prisma } from '@/lib/db'
-import { TRANSITIONS, NON_TRANSITIONING, type State, type Action } from './state-machine'
+import { TRANSITIONS, NON_TRANSITIONING, type State, type Action } from '@/lib/contracts/state-machine-spec'
 
 /** 决策轨迹条目（§5.6 六字段 + ts 时间戳） */
 export interface DecisionTraceEntry {

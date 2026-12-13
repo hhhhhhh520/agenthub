@@ -8,7 +8,7 @@ import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { samePath } from '@/lib/u14/paths'
 import { parseReviewState, canAcceptTaskWithGraph, withReviewStatus, isDependencySatisfied, type ReviewEvent } from '@/lib/u14/review'
-import { appendTrace } from '@/lib/execution/trace'
+import { appendTrace } from '@/lib/contracts/task-trace'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
 
 export class ReviewActionError extends Error {

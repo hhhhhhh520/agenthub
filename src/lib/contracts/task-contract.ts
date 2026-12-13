@@ -8,9 +8,9 @@
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { getWorkspaceRoot } from '@/lib/u14/config'
-import { isVerificationTaskId } from '@/lib/execution/verification'
-import { MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
+import { getWorkspaceRoot } from './workspace-config'
+import { isVerificationTaskId } from './verification-spec'
+import { MAX_CORRECTION_RETRIES } from './state-machine-spec'
 
 export function writeJsonAtomic(file: string, data: unknown): void {
   mkdirSync(dirname(file), { recursive: true })

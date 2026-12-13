@@ -1,14 +1,13 @@
 'use client'
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@/lib/hooks/use-chat'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { getAgentStyle } from '@/lib/agent-colors'
-import { parseMessage, stripProtocolMarkers, type ParsedMessage } from '@/lib/message-parser'
+import { parseMessage, stripProtocolMarkers } from '@/lib/message-parser'
 import { normalizeAgentSelfIntro } from '@/lib/agent-identity'
-import { MarkdownMessage } from '@/components/markdown-message'
 import { SessionHeader, type SessionHeaderTaskCounts } from '@/components/session-header'
 import { SystemEventNotice } from '@/components/system-event-notice'
 import { SystemEventDrawer } from '@/components/system-event-drawer'
@@ -20,11 +19,17 @@ import { deriveWaitingReason } from '@/lib/waiting-state'
 import { MessageActionMenu } from '@/components/message-action-menu'
 import { formatMessageClock, formatMessageFullTime } from '@/lib/message-time'
 import { COMPLETION_GUIDE_KEY } from '@/lib/onboarding'
-import { Shield, Pin, Info } from 'lucide-react'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { FileCard } from '@/components/file-card'
+import { Pin, Info } from 'lucide-react'
 import { AttachmentInput, type AttachmentPreview } from '@/components/attachment-input'
 import { toast } from 'sonner'
+import { MessageAttachmentList, MessageContent, MessageErrorBoundary } from './chat/message-content'
+import { LiveActivityStream } from './chat/live-activity-stream'
+import {
+  MentionPickerMenu,
+  PendingPermissionsBar,
+  SlashCommandMenu,
+  TaskRecoveryDialog,
+} from './chat/composer-panels'
 
 const ROLE_STYLES: Record<string, { bg: string; label: string }> = {
   user: {
@@ -63,11 +68,6 @@ interface HeaderTask {
   updatedAt?: string
   trace?: string | null
 }
-
-const COMMANDS = [
-  { name: '/permission auto', description: '切换到自动模式，减少打扰' },
-  { name: '/permission default', description: '切换到默认模式，需要确认' },
-]
 
 export function ChatArea({ sessionId, sessionType }: { sessionId: string | null; sessionType?: string }) {
   const { messages, streaming, loading, send, stop, loadMessages, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls } = useChat(sessionId)
@@ -127,7 +127,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
       if (!cancelled) setMessagesReady(true)
     })
 
-    // 并行请求成员和会话信息
     Promise.all([
       messagesPromise,
       fetch(`/api/sessions/${sessionId}/members`, { signal: controller.signal })
@@ -139,7 +138,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
         .catch(err => {
           if (!cancelled && (err as Error).name !== 'AbortError') console.error(err)
         }),
-      // 会话上下文 + 断点续跑检查
       fetch(`/api/sessions/${sessionId}`, { signal: controller.signal })
         .then(r => r.ok ? r.json() : null)
         .then((session: SessionMeta | null) => {
@@ -161,7 +159,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
     }
   }, [sessionId, loadMessages, applyMembers])
 
-  // AgentPanel 新增/编辑成员后，刷新成员列表，让 OpenCode 权限提示即时出现。
   useEffect(() => {
     if (!sessionId) return
     let cancelled = false
@@ -182,10 +179,8 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
     }
   }, [sessionId, applyMembers])
 
-  // phase 事件只带 phase；页面刷新后 useChat 可能停在 idle，用会话快照兜底。
   const effectivePhase = phase !== 'idle' ? phase : (sessionMeta?.phase || 'idle')
 
-  // Header 只需要当前任务和计数：活跃阶段 5s 轮询，空闲/完成只取一次。
   useEffect(() => {
     if (!sessionId) return
 
@@ -222,7 +217,6 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
     }
   }, [sessionId, effectivePhase])
 
-  // awaitingInput 是实时 phaseStep；刷新时用会话快照的 phaseStep 兜底。
   useEffect(() => {
     if (awaitingInput) setLiveStep(awaitingInput)
   }, [awaitingInput])
@@ -305,14 +299,11 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
     setInput(value)
     setShowCommands(value.startsWith('/'))
 
-    // 检测 @ 触发
     const lastAt = value.lastIndexOf('@')
     if (lastAt !== -1 && lastAt === value.length - 1) {
-      // 刚输入 @，显示所有成员
       setShowMentions(true)
       setMentionQuery('')
     } else if (lastAt !== -1) {
-      // @ 后面有内容，按输入过滤
       const query = value.slice(lastAt + 1)
       if (!query.includes(' ')) {
         setShowMentions(true)
@@ -512,28 +503,7 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
                       />
                     </div>
                     {replyPreview}
-                    {msg.attachments && msg.attachments.length > 0 && (
-                      <div className="flex flex-wrap gap-2 mb-2">
-                        {msg.attachments.map(att => (
-                          att.mimeType.startsWith('image/') ? (
-                            <img
-                              key={att.id}
-                              src={`/api/attachments/${att.id}`}
-                              alt={att.filename}
-                              className="max-w-[300px] max-h-[200px] rounded border object-contain cursor-pointer"
-                              onClick={() => window.open(`/api/attachments/${att.id}`, '_blank')}
-                            />
-                          ) : (
-                            <FileCard
-                              key={att.id}
-                              fileName={att.filename}
-                              fileSize={att.size}
-                              downloadUrl={`/api/attachments/${att.id}`}
-                            />
-                          )
-                        ))}
-                      </div>
-                    )}
+                    <MessageAttachmentList attachments={msg.attachments} />
                     <MessageErrorBoundary><MessageContent parsed={parsed} /></MessageErrorBoundary>
                   </div>
                 </div>
@@ -542,7 +512,7 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
             const style = ROLE_STYLES[msg.role] || ROLE_STYLES.orchestrator
             const roleName = msg.role === 'orchestrator' ? 'Orchestrator' : (msg.agentId || '智能体')
             const parsed = parseMessage(
-              msg.role === 'user' ? msg.rawContent : normalizeAgentSelfIntro(msg.rawContent, roleName)
+              msg.role === 'user' ? msg.rawContent : normalizeAgentSelfIntro(msg.rawContent, roleName),
             )
             const isUser = msg.role === 'user'
             return (
@@ -575,86 +545,17 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
                   />
                 </div>
                 {replyPreview}
-                {msg.attachments && msg.attachments.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mb-2">
-                    {msg.attachments.map(att => (
-                      att.mimeType.startsWith('image/') ? (
-                        <img
-                          key={att.id}
-                          src={`/api/attachments/${att.id}`}
-                          alt={att.filename}
-                          className="max-w-[300px] max-h-[200px] rounded border object-contain cursor-pointer"
-                          onClick={() => window.open(`/api/attachments/${att.id}`, '_blank')}
-                        />
-                      ) : (
-                        <FileCard
-                          key={att.id}
-                          fileName={att.filename}
-                          fileSize={att.size}
-                          downloadUrl={`/api/attachments/${att.id}`}
-                        />
-                      )
-                    ))}
-                  </div>
-                )}
+                <MessageAttachmentList attachments={msg.attachments} />
                 <MessageErrorBoundary><MessageContent parsed={parsed} markdown={msg.role !== 'user'} /></MessageErrorBoundary>
               </div>
             )
           })}
-          {/* Thinking 展示 */}
-          {Object.entries(thinking).map(([agentId, text]) => {
-            if (!text) return null
-            const style = getAgentStyle(agentId, agentColorMap[agentId])
-            return (
-              <div key={`thinking-${agentId}`} className="flex gap-2 max-w-[92%] sm:max-w-[86%]">
-                <Avatar size="sm">
-                  <AvatarFallback className={style.avatarBg}>{style.initial}</AvatarFallback>
-                </Avatar>
-                <div className="rounded-lg p-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-                  <div className="text-xs font-medium mb-1 text-gray-400 dark:text-gray-500">💭 {agentId} 思考中...</div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400 italic whitespace-pre-wrap">{text}</div>
-                </div>
-              </div>
-            )
-          })}
-          {/* Tool Calls 展示 */}
-          {toolCalls.map(tc => (
-            <div key={tc.id} className="flex gap-2 max-w-[92%] sm:max-w-[86%] ml-8">
-              <div className={`rounded-lg p-2 text-xs font-mono border ${tc.status === 'running' ? 'bg-blue-50 dark:bg-blue-950 border-blue-200 dark:border-blue-800' : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                <div className="flex items-center gap-1 mb-1">
-                  {tc.status === 'running' ? (
-                    <span className="animate-spin">⚙️</span>
-                  ) : (
-                    <span>✅</span>
-                  )}
-                  <span className="font-semibold">{tc.toolName}</span>
-                </div>
-                {tc.toolInput && Object.keys(tc.toolInput).length > 0 && (
-                  <pre className="text-xs overflow-x-auto max-w-md">{JSON.stringify(tc.toolInput, null, 2)}</pre>
-                )}
-                {tc.toolResult && (
-                  <div className="mt-1 pt-1 border-t border-gray-200">
-                    <pre className="text-xs overflow-x-auto max-w-md max-h-32 overflow-y-auto">{tc.toolResult}</pre>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-          {/* Streaming 文本展示 */}
-          {Object.entries(streaming).map(([agentId, text]) => {
-            const style = getAgentStyle(agentId, agentColorMap[agentId])
-            return (
-              <div key={agentId} className="flex gap-2 max-w-[92%] sm:max-w-[86%]">
-                <Avatar size="sm">
-                  <AvatarFallback className={style.avatarBg}>{style.initial}</AvatarFallback>
-                </Avatar>
-                <div className={`rounded-lg p-3 ${style.bg}`}>
-                  <div className="text-xs font-medium mb-1 opacity-70">{agentId}</div>
-                  <div className="text-sm whitespace-pre-wrap">{text}<span className="animate-pulse">|</span></div>
-                </div>
-              </div>
-            )
-          })}
+          <LiveActivityStream
+            thinking={thinking}
+            toolCalls={toolCalls}
+            streaming={streaming}
+            agentColorMap={agentColorMap}
+          />
           <div ref={bottomRef} />
         </div>
       </ScrollArea>
@@ -672,80 +573,21 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
           {!['pm_confirm', 'architect_plan', 'agent_qa'].includes(awaitingInput) && '等待你的输入...'}
         </div>
       )}
-      {pendingPermissions.length > 0 && pendingPermissions.map(p => (
-        <div key={p.requestId} className="border-t px-3 py-2 text-sm bg-amber-50 text-amber-800 flex items-center justify-between">
-          <span className="flex items-center gap-1">
-            <Shield className="w-4 h-4" />
-            智能体请求使用 <strong>{p.toolName}</strong>
-            {p.toolName === 'Bash' && !!p.toolInput?.command && (
-              <code className="ml-1 text-xs bg-amber-100 px-1 rounded">
-                {String(p.toolInput.command).slice(0, 80)}
-              </code>
-            )}
-            {p.toolName === 'Write' && !!p.toolInput?.file_path && (
-              <code className="ml-1 text-xs bg-amber-100 px-1 rounded">
-                {String(p.toolInput.file_path)}
-              </code>
-            )}
-          </span>
-          <div className="flex gap-2">
-            <Button size="xs" variant="destructive" onClick={() => respondPermission(p.requestId, 'deny')}>拒绝</Button>
-            <Button size="xs" onClick={() => respondPermission(p.requestId, 'allow')}>允许一次</Button>
-          </div>
-        </div>
-      ))}
+      <PendingPermissionsBar
+        pendingPermissions={pendingPermissions}
+        onRespond={respondPermission}
+      />
       <div className="border-t p-3">
         {showCommands && (
-          <div className="mb-2 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-            {COMMANDS
-              .filter(cmd => cmd.name.startsWith(input))
-              .map(cmd => (
-                <button
-                  key={cmd.name}
-                  className="w-full px-3 py-2 text-left hover:bg-gray-100 flex items-center gap-2"
-                  onClick={() => handleCommandSelect(cmd.name)}
-                >
-                  <span className="font-mono text-sm text-blue-600">{cmd.name}</span>
-                  <span className="text-xs text-gray-500">{cmd.description}</span>
-                </button>
-              ))
-            }
-          </div>
+          <SlashCommandMenu input={input} onSelect={handleCommandSelect} />
         )}
         {showMentions && (
-          <div className="mb-2 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-            <button
-              className="w-full px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2"
-              onClick={() => handleMentionSelect('所有人')}
-            >
-              <span className="text-lg">👥</span>
-              <span className="text-sm font-medium">所有人</span>
-              <span className="text-xs text-gray-500">让所有智能体参与讨论</span>
-            </button>
-            {agentNames
-              .filter(name => name.toLowerCase().includes(mentionQuery.toLowerCase()))
-              .map(name => (
-                <button
-                  key={name}
-                  className="w-full px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2"
-                  onClick={() => handleMentionSelect(name)}
-                >
-                  <Avatar className="h-5 w-5">
-                    <AvatarFallback
-                      className="text-xs text-white"
-                      style={{ backgroundColor: agentColorMap[name] || '#6b7280' }}
-                    >
-                      {name.charAt(0)}
-                    </AvatarFallback>
-                  </Avatar>
-                  <span className="text-sm font-medium">{name}</span>
-                </button>
-              ))
-            }
-            {agentNames.filter(name => name.toLowerCase().includes(mentionQuery.toLowerCase())).length === 0 && (
-              <div className="px-3 py-2 text-sm text-gray-400">没有匹配的智能体</div>
-            )}
-          </div>
+          <MentionPickerMenu
+            agentNames={agentNames}
+            mentionQuery={mentionQuery}
+            agentColorMap={agentColorMap}
+            onSelect={handleMentionSelect}
+          />
         )}
         <div className="flex gap-2 items-end">
           {sessionId && (
@@ -769,93 +611,17 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
           )}
         </div>
       </div>
-      <Dialog open={showRecovery} onOpenChange={setShowRecovery}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>发现未完成的任务</DialogTitle>
-            <DialogDescription>
-              上次有 {recoveredCount} 个任务未完成，已自动恢复为待执行状态。是否继续执行？
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowRecovery(false)}>跳过</Button>
-            <Button onClick={() => { setShowRecovery(false); send('继续执行未完成的任务') }}>继续执行</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <TaskRecoveryDialog
+        open={showRecovery}
+        recoveredCount={recoveredCount}
+        onOpenChange={setShowRecovery}
+        onContinue={() => { setShowRecovery(false); send('继续执行未完成的任务') }}
+      />
       <SystemEventDrawer
         open={systemDrawerOpen}
         onOpenChange={setSystemDrawerOpen}
         events={systemEvents}
       />
-    </div>
-  )
-}
-
-class MessageErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
-  state = { hasError: false }
-  static getDerivedStateFromError() { return { hasError: true } }
-  render() {
-    if (this.state.hasError) {
-      return <div className="text-xs text-red-500 dark:text-red-400 italic p-2 rounded bg-red-50 dark:bg-red-950">消息渲染失败</div>
-    }
-    return this.props.children
-  }
-}
-
-function MessageContent({ parsed, markdown = true }: { parsed: ParsedMessage; markdown?: boolean }) {
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
-
-  const handleCopy = (code: string, idx: number) => {
-    navigator.clipboard.writeText(code)
-    setCopiedIdx(idx)
-    setTimeout(() => setCopiedIdx(null), 2000)
-  }
-
-  const parts = parsed.text.split(/__(?:CODE_BLOCK|ARTIFACT)_(\d+)__/)
-  return (
-    <div className="text-sm leading-relaxed">
-      {parts.map((part, i) => {
-        if (i % 2 === 1) {
-          const codeBlock = parsed.codeBlocks[parseInt(part)]
-          if (codeBlock) {
-            return (
-              <div key={i} className="relative my-2 rounded bg-gray-900 text-gray-100">
-                <div className="flex items-center justify-between px-3 py-1 text-xs text-gray-400 border-b border-gray-700">
-                  <span>{codeBlock.language}</span>
-                  <button onClick={() => handleCopy(codeBlock.code, i)} className="hover:text-white">
-                    {copiedIdx === i ? '已复制' : '复制'}
-                  </button>
-                </div>
-                <pre className="p-3 overflow-x-auto"><code>{codeBlock.code}</code></pre>
-              </div>
-            )
-          }
-
-          const artifact = parsed.artifacts[parseInt(part)]
-          if (artifact) {
-            if (artifact.type === 'file') {
-              return (
-                <div key={i} className="my-2">
-                  <FileCard
-                    fileName={artifact.meta.fileName || 'file'}
-                    fileSize={artifact.meta.fileSize ? parseInt(artifact.meta.fileSize) : undefined}
-                    downloadUrl={artifact.meta.downloadUrl}
-                  />
-                </div>
-              )
-            }
-            return <div key={i} className="my-2 text-xs text-gray-500">[{artifact.type}]</div>
-          }
-
-          return null
-        }
-        return part ? (
-          markdown
-            ? <MarkdownMessage key={i} content={part} />
-            : <span key={i} className="whitespace-pre-wrap">{part}</span>
-        ) : null
-      })}
     </div>
   )
 }

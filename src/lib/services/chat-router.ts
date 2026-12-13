@@ -10,7 +10,7 @@ import { TimeoutError } from '@/lib/orchestrator/timeout'
 import { stateFromSession, applyTransitionWithOverride, canonicalCorrect, transitionPhase, idleExecuteGate, isExperimentOff, isSeqgateOn, idlePrematureDoneGate, applyTransition } from '@/lib/orchestrator/state-machine'
 import { appendDecisionTrace, type DecisionTraceEntry } from '@/lib/orchestrator/decision-trace'
 import { isSessionCancelled } from '@/lib/cancellation'
-import { evaluateSystemVerification } from '@/lib/execution/verification'
+import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
 
 function sendStopped(sendEvent: SendEvent) {
   sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止' })
