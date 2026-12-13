@@ -12,7 +12,7 @@
 - [U14 固定输入真实 CLI 验收（2026-11-20）](reports/2026-11-20-u14-fixed-input-acceptance/README.md) — 三次全新 DB/项目、依赖链、`VERIFY_RESULT: PASS`、Accept/Reject/Rollback、analytics
 - [U14 收尾批次实现与 harness（2026-11-19）](reports/2026-11-19-u14-closeout/README.md) — `VERIFY_RESULT`、双路径门禁、redo 三段清理、质量门 parity；修复前 0/3 记录
 - [U14 真实 CLI golden path 报告（2026-11-19）](reports/2026-11-19-u14-golden-path/README.md) — 隔离/审查/回滚机制通过；本次系统验证未通过；analytics 基线已存；后续修复记录见报告 §8
-- [功能真相](FEATURE-TRUTH.md) — README 声明的证据与已知缺口（artifact Diff、真实 stop、schema 噪音）
+- [功能真相](FEATURE-TRUTH.md) — README 声明的证据与已知缺口（真实 stop、U14 Diff 审查、schema 噪音、三模型复验边界）
 - [Legacy Inventory](design/legacy-inventory.md) — 已退役/未接线代码清单；删除或复用前先读
 - [测试地图](../tests/README.md) — core-flow / adapters / audit / ui / infra / experiments 分组
 

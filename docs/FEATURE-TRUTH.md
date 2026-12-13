@@ -1,6 +1,6 @@
 # 功能真相对齐（Phase 0.2）
 
-> 日期：2026-12-06 | 基线：ACP 三助手唯一接法 + U14 默认开启 + 三模型自主评测基线 | 方法：代码阅读、测试文件、真实 CLI 三助手混合任务、独立复核、真实供应商/工具探针、独立评测 DB 的三模型复刻评测。
+> 日期：2026-12-12 | 基线：ACP 三助手唯一接法 + U14 默认开启 + Phase 2.9 定向跨栈回退 + P0–P2 瘦身与高内聚低耦合分层重构 | 方法：代码阅读、测试文件、真实 CLI 三助手混合任务、独立复核、真实供应商/工具探针、独立评测 DB 的三模型复刻评测。
 >
 > 目的：README 不再包含“代码里没有、demo 里也没发生”的功能。以后新增功能声明，先在这里补证据。
 
@@ -14,16 +14,15 @@
 | 先对齐再执行：PM 确认 → 架构师拆解 → Agent 提问澄清；拆解失败 3 次硬停 | `alignment.ts`；`MAX_REPLAN_ROUNDS = 3`；`alignment.test.ts` | ✅ 可用 |
 | Contract v1：`<authoritative_input>` / `declaredFiles` / `outputSchema` | `orchestrator/index.ts`、`execution.ts`；`e2e-contract.test.ts`、`escape-contract-tags.test.ts`、`task-result-persistence.test.ts` | ✅ 可用 |
 | 文件边界审计：每批影子 git diff；敏感路径整批失败；普通越界只告警；共享目录不自动删 | `execution.ts`、`shadow-git.ts`；`execution-audit.test.ts`、`shadow-git*.test.ts`；run3 golden path | ✅ 可用 |
-| 双 CLI：Claude Code + OpenCode；工具白名单、default/auto、进程池/配置指纹 | 适配器与 process-registry 测试；run3 同一会话混合平台（前端 Claude Code，后端/测试 OpenCode） | ✅ 可用 |
-| ACP 三助手（OpenCode / Claude Code / Codex；唯一接法） | `src/lib/adapter/acp-*`、`resume-id.ts`、process-registry 外部 entry；Run9 普通混合 + Run11/24/25 U14 混合均 `VERIFY_RESULT: PASS`；Run12 Claude 确认/拒绝/停止；Run15 三家真实失败+redo/刷新恢复；Run16 供应商路由探针；Run17/20 中文路径；Run19 角色改名；Run26 三助手讨论 | ✅ 验收项通过；Codex 任意工具白名单按方案 C 接受差异（仅策略提示，不宣称等价）；详见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md) |
+| ACP 三助手（OpenCode / Claude Code / Codex；唯一接法） | `src/lib/adapter/acp-*`、`resume-id.ts`、`process-registry.ts` 外部进程生命周期；Run9 普通混合 + Run11/24/25 U14 混合均 `VERIFY_RESULT: PASS`；Run12 Claude 确认/拒绝/停止；Run15 三家真实失败+redo/刷新恢复；Run16 供应商路由探针；Run17/20 中文路径；Run19 角色改名；Run26 三助手讨论；2026-12-07 P0 解除 OpenCode `default` 交互权限误锁 | ✅ 验收项通过；Codex 任意工具白名单按方案 C 接受差异（仅策略提示，不宣称等价）；详见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md) |
 | 角色身份与权限护栏 | `agent-identity.ts`、`project-permissions.ts`、`opencode-permissions.ts`；相关测试 | ✅ 可用 |
 | 会话管理：搜索、分组、重命名、自动标题、批量归档/删除 | `session-list.ts`、`session-sidebar.tsx`；`session-list.test.ts`、`api-sessions-*.test.ts` | ✅ 可用（UI 细节未在本轮重走） |
 | 任务与系统事件：批次/进度/系统校验分层，告警进抽屉，trace 可下载 | `task-card.tsx`、`system-event-drawer.tsx`、`task-trace-dialog.tsx`（含 `handleDownload`）；`system-events.test.ts`、`task-card.test.ts` | ✅ 可用 |
 | 新手引导：Setup Wizard 后 3 步 checklist、示例需求、对齐三拍 | `onboarding.ts`、`setup-wizard.tsx`、`empty-state.tsx`；`onboarding.test.ts` | ✅ 可用（UI 未在本轮重走） |
-| 可停止、可恢复：同会话串行；stop/delete 等真实退出；失败/阻塞可 redo | `session-lock.ts`、`cancellation.ts`、`stop/route.ts`；`session-stop-delete.test.ts`；**本轮真实 stop 测试** | ✅ 可用，有 1 个 UX 小缺口（见 §2） |
+| 可停止、可恢复：同会话串行；stop/delete 等真实退出；失败/阻塞可 redo | `session-lock.ts`、`cancellation.ts`、`stop/route.ts`；`session-stop-delete.test.ts`；真实 stop 测试；私聊 stop 文案已于 `f4cb3a5` 收口 | ✅ 可用 |
 | 流式与回放：SSE；过程事件落库；断线/刷新按 seq 补发 | `event-log.ts`、`events-replay.ts`、`use-chat.ts`；`event-log-*.test.ts`、`events-replay.test.ts` | ✅ 可用（未做真实断网演练） |
-| 内联产物：代码块、Web 预览、文件卡片、Diff（Accept/Reject）、Monaco 编辑器 | 解析器/组件/旧 accept API 存在；任务级 U14 路径见 §3 | ⚠️ **部分**：任务级 Accept/Reject 默认启用；artifact diff 未接线；Monaco 实际是 Diff 预览，不是通用编辑器 |
-| 复杂任务自主执行（三模型评测） | 2026-11-26 基线未进入编码（[基线报告](reports/2026-11-26-three-model-autonomous-eval/README.md)）；2026-12-06 Phase 2.9 复跑：5/5 实现任务（Codex 后端 ×2、OpenCode 前端 ×2、Claude E2E ×1）全部编码通过并落盘 56 个文件（`pytest` 31 passed、`vitest` 7 文件全过、`vite build` 0 错误），随后 `verify-*` 诚实拦下前后端 `CompareResponse` 字段偏差，全量上游重跑触发单请求 60 分钟上限 | ⚠️ **部分达成（可验证执行已打通，不宣称全自动一次交付复杂项目）**；证据见 [Phase 2.9 评测报告](reports/2026-12-06-phase29-three-model-eval/README.md) |
+| 内联产物与任务审查：代码块、附件文件卡片、U14 任务级 Diff / Accept / Reject / Rollback | 旧 `code-diff.tsx` / `web-preview.tsx` / `/api/sessions/[id]/files/accept` 已于 2026-12-07（`74ea830`）正式退役；任务级 U14 路径见 §3 | ✅ 可用（代码审查统一走 U14 任务级 Diff） |
+| 复杂任务自主执行（三模型评测） | 2026-11-26 基线未进入编码（[基线报告](reports/2026-11-26-three-model-autonomous-eval/README.md)）；2026-12-06 Phase 2.9 复跑：5/5 实现任务全部落盘并过测（[Phase 2.9 报告](reports/2026-12-06-phase29-three-model-eval/README.md)）；2026-12-07 复验：`VERIFY_TARGETS` 实测定向重置 3/5 失配上游（保留 2 健康后端零重跑），4 核心任务 Accept 写回后 23 pytest / 32 vitest / `vite build` 全绿（[定向回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)） | ⚠️ **部分达成（可验证执行与定向回退已打通，不宣称全自动一次交付大型复杂项目）** |
 | 任务完成语义 | Phase 2.9 已改为 `pending → in_progress → reviewing → completed`：`task-proof.ts` 校验文件存在、三态 diff（`audit_unavailable / no_change / changed`）、`blocked_reason` 为空、schema、真实命令退出码与文件边界，落盘 `proofs/<sessionId>/<taskId>.json`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树与腾退 `cleanup_pending` | ✅ **单任务完成已证明**；设计见 [任务执行契约](design/task-execution-contract.md) |
 
 ---
@@ -42,20 +41,17 @@
 - stop 后 SSE 流结束，锁释放，`GET /api/sessions/[id]` 可正常读取。
 - 没有把半成品 Agent 输出写成 `Message`；测试会话随后通过 DELETE 清理。
 - **测试边界**：本次在 `tool_use` 之前停止（进程已 spawn，但仍在启动/重试），验证的是 stop 路由 + ProcessRegistry 的真实退出确认；**不等于长工具执行中的中断**。mid-tool stop 留给 U14 验收补测。
-- **UX 小缺口**：私聊分支在 stop 时先发出 `执行失败: Session ... cancelled`，而不是统一的“执行已停止”。原因是 `chat/route.ts` 的 private 分支 catch 先于外层取消判断发错。本轮不改代码，记录为后续小修。
+- **UX 小缺口（已于 `f4cb3a5` 修复）**：2026-11-17 实测时私聊分支在 stop 时先发 `执行失败: ... cancelled`，后续已改为统一按取消路径收尾。
 
 **结论**：README 的“stop/delete 会取消执行并等待进程真实退出”成立；真实进程退出已从 ProcessRegistry 返回值确认。
 
 ---
 
-## 3. Diff Accept / Reject：artifact 未接线；任务级 U14 默认启用
+## 3. Diff Accept / Reject：旧 artifact 链已退役；任务级 U14 为唯一路径
 
-**旧 artifact 路径（仍未接线）**：
+**旧 artifact 路径（2026-12-07 `74ea830` 已正式退役）**：
 
-1. 解析器支持 `<!-- artifact:diff ... -->...<!-- /artifact -->`（`message-parser.ts`）。
-2. 聊天区有 `CodeDiff` + Accept/Reject 按钮，Accept 调 `POST /api/sessions/[id]/files/accept`（`chat-area.tsx`）。
-3. **没有任何 prompt 指示 Agent 输出 `artifact:diff`**；DB 实测 `artifact:%` = 0。
-4. accept 路由的写入根是 `process.cwd()/workspaces/<sessionId>`，**不是** `Session.projectDir`；`target=project` 已被 403 禁用。
+- 历史 `CodeDiff` / `WebPreview` 组件、`/api/sessions/[id]/files/accept`、`workspace.ts` 及 `@monaco-editor/react`、`dompurify` 已删除（从未接入任何 prompt，且写入根是旧 `workspaces/<sessionId>` 而非 `projectDir`）。详见 [Legacy Inventory](design/legacy-inventory.md)。
 
 **任务级 U14 路径（默认启用）**：
 
@@ -69,7 +65,7 @@
 - 跨文件契约：U14 通过显式依赖链让下游读取上游实际 id/class；若验证仍失败，会把验证报告作为 correction 写回上游代码任务并自动重跑验证（`tests/u14-verification-correction.test.ts`）。U14 默认开启，`off` 为逃生门。
 - 设计/实现入口：[u14-isolated-workspace.md](design/u14-isolated-workspace.md) + `src/lib/u14/`。
 
-**结论**：README 不再说“Accept/Reject 完全没有”；准确说法是“任务级 Accept/Reject 默认启用；artifact diff 仍未接线”。
+**结论**：代码 Diff 审查与 Accept/Reject/Rollback 统一走 U14 任务级路径（默认开启）；旧内联 artifact diff 链已移除。
 
 ---
 
@@ -98,7 +94,7 @@
 - “警告 + 纠偏”是结构化监控转正后的预期链路，直接删一条会改变纠正行为；
 - 更合适的优化是“同一信号去重/合并展示”，应与 U14/P2 的 trace/消息整理一起做，而不是 Phase 0 临时改执行层。
 
-**建议**：后续可在 `execution.ts` 把 schema 警告与纠偏消息合并为一条系统事件（保留 trace 两条），或让前端系统事件抽屉按 `taskId + signal` 聚合。未拍板前不要动。
+**2026-12-07 补充（`537649a`）**：U14 路径已透传 `TaskContract.acceptance.schemaMode` 至 `structuredMonitorVerdict`，`soft`/`none` 模式下 S2 不再误升级为纠偏；且 `verifyTaskProof` 通过后跳过冗余的 LLM review（legacy 逃生门路径维持原行为）。
 
 ---
 

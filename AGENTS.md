@@ -8,12 +8,12 @@
 4. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14 已默认开启，`AGENTHUB_U14_ISOLATION=off` 可回退；U15 待做）
 5. Prisma 操作前确认 v7 API（不是 v5/v6）；schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢数据）
 
-## 下一阶段（2026-12-06）
+## 下一阶段（2026-12-07）
 
-- ACP 三助手（OpenCode / Claude Code / Codex）是**唯一接法**：SDK 随项目，两个转接包在 `D:\agenthub-acp`，启动时不联网下载。验收项通过；Codex 任意工具白名单按用户决定采用 C（接受差异，仅策略提示，不宣称等价）；证据见 `docs/reports/2026-11-22-acp-three-agent-acceptance/`。旧 Claude/OpenCode CLI adapter 已删除，`AGENTHUB_AGENT_TRANSPORT` 开关已移除。
-- U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）在 `feature/acp-agent-transport` 实现；固定输入 Run11/24/25 3/3 PASS；**2026-11-26 起默认开启，`AGENTHUB_U14_ISOLATION=off` 是逃生门**。删除 worktree 前按路径/task ID 清理后台残留进程。
-- 接手先读 `docs/TODO-NEXT.md` Phase 2.7（U14）、Phase 2.8（ACP）与 **Phase 2.9（任务执行可信化）**；任务型会话默认走隔离 worktree，只有显式 `AGENTHUB_U14_ISOLATION=off` 才直接写 `Session.projectDir`。ACP 硬规则见 `CLAUDE.md`「ACP 接法」。
-- **Phase 2.9（任务执行可信化）已落地 v1**：单任务须经 `TaskContract` + `Proof of Done`（`reviewing → completed` + `proof.json`）才标 `completed`，worktree 清理统一走 `src/lib/u14/lifecycle.ts`（严禁外部直调 `removeTaskWorktree*`）。跨栈验证回退当前仍按全量上游重跑，**不要宣称可零人工介入自主完成大型复杂项目，也不要宣称三家工具限制完全等价**。设计见 `docs/design/task-execution-contract.md`，复跑报告见 `docs/reports/2026-12-06-phase29-three-model-eval/`。
+- ACP 三助手（OpenCode / Claude Code / Codex）是**唯一接法**：SDK 随项目，两个转接包在 `D:\agenthub-acp`，启动时不联网下载。三助手均支持 `default` 逐次确认与 `auto`（2026-12-07 P0 已解除 OpenCode `default` 误锁）；Codex 任意工具白名单按方案 C 接受差异（仅策略提示，不宣称等价）。证据见 `docs/reports/2026-11-22-acp-three-agent-acceptance/`。
+- U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）默认开启，`AGENTHUB_U14_ISOLATION=off` 为逃生门；删除 worktree 前统一经 `src/lib/u14/lifecycle.ts` 清理进程树与 Windows CWD 孤儿进程。
+- **Phase 2.9（任务执行可信化）已落地 v1 并完成定向回退复验**：单任务须经 `TaskContract` + `Proof of Done`（`reviewing → completed` + `proof.json`）才标 `completed`；跨栈验证失败优先按 `VERIFY_TARGETS` 定向重置失配上游子集（无标记回退全量上游）；worktree 清理严禁外部直调 `removeTaskWorktree*`。**仍不宣称可零人工介入自主完成大型复杂项目，也不宣称三家工具限制完全等价**。设计见 `docs/design/task-execution-contract.md`，复验见 `docs/reports/2026-12-07-targeted-rollback-eval/`。
+- `ProcessRegistry` 仅承载 ACP 外部进程生命周期；已退役历史模块与保留项以 `docs/design/legacy-inventory.md` 为准，勿重新引入。接手先读 `docs/TODO-NEXT.md` 与 `CLAUDE.md`。
 
 ## UX 身份与权限红线
 
@@ -23,13 +23,7 @@
 
 ## CI 门禁（GitHub Actions）
 
-改动的 .ts/.tsx 必须过 eslint 0-error（tests/ 的 no-explicit-any 已放宽）；phase 写入架构守卫会拦截绕过 state-machine 的写法。test job 跑 windows-latest（测试是 Windows 平台假设）。详见 `CLAUDE.md`「CI 门禁」节与 `.github/workflows/ci.yml`。
-
-## OpenCode CLI 兼容性（2026-11）
-
-- 本机 opencode v2.2.5 已移除 `run --dir`：工作目录只靠 `spawn.cwd` + `PWD`，不要再加 `--dir`。
-- 动态 agent 文件必须带 `--standalone`：后台服务会缓存 agent 列表，否则报 `Agent not found`。
-- 决策/结构化调用要 `rawSystemPrompt`，不要套身份 + behavior 包装；工作目录用 `tmpdir()/agenthub-analysis`，避免加载项目 `AGENTS.md` 带偏 JSON 输出。
+改动的 .ts/.tsx 必须过 eslint 0-error（tests/ 的 no-explicit-any 已放宽）；静态架构守卫会拦截绕过 state-machine 的 phase 写入、绕过 `u14/lifecycle.ts` 的 worktree 清理、循环依赖、跨层反向 import 以及单文件超 800 行膨胀（`architecture-phase-guard` / `architecture-cohesion-coupling`）。test job 跑 windows-latest（测试是 Windows 平台假设）。详见 `CLAUDE.md`「CI 与平台门禁」节与 `.github/workflows/ci.yml`。
 
 ## 禁止行为
 
@@ -40,7 +34,7 @@
 ## 依赖说明
 
 - `@prisma/adapter-libsql` — Prisma v7 SQLite 适配器（必须）
-- `@monaco-editor/react` — 代码 Diff 编辑器（客户端动态加载）
+- `@agentclientprotocol/sdk` — ACP v1 客户端 SDK（唯一传输层）
 - `shadcn/ui` 组件在 `src/components/ui/`，通过 `components.json` 配置
 
 ## 环境变量

@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1791%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1605%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -25,11 +25,11 @@
 
 ## 这是什么
 
-AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务，Orchestrator 把任务拆给 PM、架构师、前端、后端、测试等角色；每个 Agent 通过 Claude Code 或 OpenCode CLI 在真实项目目录里读写代码。
+AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务，Orchestrator 把任务拆给 PM、架构师、前端、后端、测试等角色；每个 Agent 通过 ACP v1（Claude Code / OpenCode / Codex）在真实项目目录或隔离 worktree 里读写代码。
 
 它不是模型，也不是 IDE，而是 **agent CLI 之上的编排与边界控制层**：负责选人、拆任务、串行执行、文件边界审计、权限审批和失败重试。
 
-**适合：** 已经在用 Claude Code / OpenCode，想让多个 Agent 围绕同一个仓库协作的开发者；尤其适合 Windows 用户（测试跑在 `windows-latest`）。
+**适合：** 已经在用 Claude Code / OpenCode / Codex，想让多个 Agent 围绕同一个仓库协作的开发者；尤其适合 Windows 用户（测试跑在 `windows-latest`）。
 
 **不适合：** 需要多租户、企业权限或公网部署的团队——当前是单用户、本地运行，没有认证。
 
@@ -47,7 +47,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **新手引导** — Setup Wizard 完成后的 3 步 checklist、空工作区示例需求、对齐三拍说明和首次产物提示。
 - **可停止、可恢复** — 同会话串行执行；stop/delete 会取消执行并等待进程真实退出；失败/阻塞任务可编辑后重做并级联下游。
 - **流式与回放** — SSE 推送输出；过程事件落库，断线/刷新后按 seq 补发。
-- **内联产物** — 代码块、Web 预览、文件卡片、Monaco Diff 预览；任务级 Accept/Reject 默认启用（U14），artifact diff 仍未接线。
+- **内联产物与任务审查** — 聊天区支持代码块与附件文件卡片；代码改动统一走 U14 任务级 Diff 审查与 Accept / Reject / Rollback（默认开启）。
 
 ## 快速开始
 
@@ -86,11 +86,11 @@ Next.js App（SSE）
   ├── Orchestrator：对齐 → DAG 拆解 → 分批执行 → 越界审计 → 验证/纠偏
   ├── Contract v1：权威输入 / declaredFiles / outputSchema / CLI session
   ├── Session lock & cancellation：串行执行、停止/删除的退出确认
-  ├── Adapters：Claude Code CLI / OpenCode CLI（NDJSON）
+  ├── Adapters：统一 ACP v1（Claude Code / OpenCode / Codex）
   └── MCP server：read_artifact / list_files / list_tasks / post_message / read_messages
 ```
 
-技术栈：Next.js 16 · TypeScript · TailwindCSS 4 + shadcn/ui · Prisma 7 + SQLite · Monaco。
+技术栈：Next.js 16 · TypeScript · TailwindCSS 4 + shadcn/ui · Prisma 7 + SQLite · ACP SDK。
 
 ## 测试与 CI
 
@@ -99,11 +99,11 @@ npm test          # Vitest 全量 + 覆盖率
 npm run test:e2e  # Playwright UI E2E
 ```
 
-基线（2026-12-06）：**191 个测试文件（189 passed / 2 skipped），1,791 passed / 5 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫；每次 push/PR 都会触发。
+基线（2026-12-12）：**178 个测试文件（176 passed / 2 skipped），1,605 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫；每次 push/PR 都会触发。
 
 ## 路线
 
-- [x] 多 Agent 编排、Contract v1、文件边界审计、双 CLI 适配
+- [x] 多 Agent 编排、Contract v1、文件边界审计、ACP 三助手统一接入、U14 任务级隔离与 Phase 2.9 交付证明
 - [ ] 发布 v0.1.0 GitHub Release 与升级说明
 - [ ] 多用户隔离与认证（团队/公网部署前）
 - [ ] macOS / Linux 验证

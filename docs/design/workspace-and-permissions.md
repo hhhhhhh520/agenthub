@@ -1,8 +1,11 @@
 # 工作区与权限模式设计
 
-> 创建时间: 2026-05-22 | 最后更新: 2026-11-17 | 状态: 已完成（双维度权限，2026-10-20 修订；U14 隔离设计见 u14-isolated-workspace.md）
+> 创建时间: 2026-05-22 | 最后更新: 2026-12-07 | 状态: 历史设计（早期直接 CLI 接法，已被 ACP v1 + U14 默认隔离取代）
 >
-> 2026-11-26 注：U14 隔离工作区/任务级回滚已实现于 `src/lib/u14/`，并已默认开启；`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。见 [`u14-isolated-workspace.md`](u14-isolated-workspace.md)。
+> **2026-12-07 现行口径**：
+> - 工作区隔离：U14 隔离工作区/任务级回滚已默认开启（`AGENTHUB_U14_ISOLATION=off` 可回退），详见 [`u14-isolated-workspace.md`](u14-isolated-workspace.md)。
+> - 权限协议：三助手（Claude Code / OpenCode / Codex）已统一走 ACP v1 `session/request_permission`；**OpenCode 不再受下方旧 `opencode run` headless 限制**，三家均支持 `default` 逐次确认与 `auto`（2026-12-07 `537649a` 已解除 UI/路由对 OpenCode `default` 模式的拦截）。现行接法见 [`acp-agent-transport.md`](acp-agent-transport.md)。
+> - 下文二节保留为 2026-10-20 旧 CLI 实测历史参考，勿当现行启动参数使用。
 
 ---
 

@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1791%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1605%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -25,14 +25,14 @@ English | [简体中文](README.md)
 
 ## What it is
 
-AgentHub is a local-first workspace where you describe a task in chat and an Orchestrator assembles a team of role agents — PM, architect, frontend, backend, test, and design — to work on a real repository. Each agent runs through the Claude Code CLI or the OpenCode CLI.
+AgentHub is a local-first workspace where you describe a task in chat and an Orchestrator assembles a team of role agents — PM, architect, frontend, backend, test, and design — to work on a real repository. Each agent runs over ACP v1 (Claude Code, OpenCode, or Codex).
 
 It is not a model and not an IDE. It is the **orchestration and boundary layer above agent CLIs**: agent selection, task decomposition, serialized execution, file-boundary audits, permission approvals, and retries.
 
 ## Who it is for
 
-- Developers already using Claude Code or OpenCode who want multiple agents to collaborate on one repository.
-- Windows users: the test suite runs on `windows-latest`, and the adapters handle npm `.cmd` shims, `shell:true`, and process-tree cleanup.
+- Developers already using Claude Code, OpenCode, or Codex who want multiple agents to collaborate on one repository.
+- Windows users: the test suite runs on `windows-latest`, and the adapters handle npm `.cmd` shims and Windows process-tree / CWD orphan cleanup.
 - **Not yet** for multi-tenant, enterprise-permission, or public deployments. The current app is single-user, local, and has no authentication.
 
 ## What it does
@@ -49,7 +49,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Guided onboarding** — a setup checklist, example prompts in an empty workspace, alignment-flow explanation, and a first-deliverable hint.
 - **Stop and recover** — one session runs serially; stop/delete cancels work and waits for real process exit; failed or blocked tasks can be edited, retried, and cascaded downstream.
 - **Streaming and replay** — SSE output with persisted process events and sequence-based replay after reconnect.
-- **Inline artifacts** — code blocks, web preview, file cards, and Monaco diff preview. Task-level Accept/Reject is on by default (U14; set `AGENTHUB_U14_ISOLATION=off` to fall back); inline artifact diffs are not wired yet.
+- **Inline outputs & task review** — code blocks and attachment file cards in chat; code diffs use task-level U14 Diff / Accept / Reject / Rollback (on by default; set `AGENTHUB_U14_ISOLATION=off` to fall back).
 
 ## Quick start
 
@@ -84,11 +84,11 @@ Next.js app (SSE)
   |-- Orchestrator: align -> DAG decomposition -> batched execution -> boundary audit -> verify/correct
   |-- Contract v1: authoritative input / declaredFiles / outputSchema / CLI session
   |-- Session lock & cancellation: serial execution, confirmed process exit on stop/delete
-  |-- Adapters: Claude Code CLI / OpenCode CLI (NDJSON)
+  |-- Adapters: unified ACP v1 (Claude Code / OpenCode / Codex)
   `-- MCP server: read_artifact / list_files / list_tasks / post_message / read_messages
 ```
 
-Stack: Next.js 16 · TypeScript · TailwindCSS 4 + shadcn/ui · Prisma 7 + SQLite · Monaco.
+Stack: Next.js 16 · TypeScript · TailwindCSS 4 + shadcn/ui · Prisma 7 + SQLite · ACP SDK.
 
 ## Testing and CI
 
@@ -97,11 +97,11 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2026-12-06): **191 test files (189 passed / 2 skipped), 1,791 passed / 5 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
+Baseline (2026-12-12): **178 test files (176 passed / 2 skipped), 1,605 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
 
 ## Status and roadmap
 
-- [x] Multi-agent orchestration, Contract v1, file-boundary audits, dual CLI adapters
+- [x] Multi-agent orchestration, Contract v1, file-boundary audits, unified ACP three-assistant transport, U14 isolation, and Phase 2.9 Proof of Done
 - [ ] v0.1.0 GitHub Release with install and upgrade notes
 - [ ] Multi-user isolation and authentication (required before team or public deployments)
 - [ ] macOS and Linux validation

@@ -136,9 +136,9 @@ done + ""                     → done
 `structuredMonitorVerdict` 用代码信号与三态 diff（`audit_unavailable / no_change / changed`）判断任务是否“声称完成但没产出”：
 
 - **S1 `declared_files_untouched`**：声明了文件且未显式 `allowNoChange` 时，`no_change` 或 `declared ∩ changed = ∅` 均触发；`audit_unavailable` 不视为空 diff 跳过。
-- **S2 `output_schema_violation`**：`outputSchema` 校验失败（no-json / parse-error / missing-fields）。
+- **S2 `output_schema_violation`**：`outputSchema` 校验失败（no-json / parse-error / missing-fields）；遵循 `schemaMode`（`soft`/`none` 模式下仅告警不升级纠偏）。
 
-默认 **on**（未设 env 即启用），显式 `EXPERIMENT_STRUCTURED_MONITOR=off` 才关闭。U14 路径先跑 `task-proof.ts` 硬校验，再跑结构化监控与审查。
+默认 **on**（未设 env 即启用），显式 `EXPERIMENT_STRUCTURED_MONITOR=off` 才关闭。U14 路径先跑 `task-proof.ts` 硬校验，通过后 `runCompletionQualityGates` 按 `proofVerified` 跳过冗余 LLM review。
 
 ### TaskContract / Proof of Done / cleanup_pending（Phase 2.9）
 
@@ -188,7 +188,7 @@ done + ""                     → done
 | 名字 | 是什么 | 存在哪里 |
 |---|---|---|
 | **Session** | AgentHub 的聊天会话（群聊 / 私聊），有 `phase`、`projectDir`、`permissionMode` | `Session` 表 |
-| **CLI session** | Claude Code `--resume` / OpenCode `--session` 的原生会话 ID | `Task.cliSessionId`、`SessionMember.cliSessionId` |
+| **CLI session** | ACP 统一恢复标识 `acp:v1:<platform>:<cwdScope>:<sessionId>`（历史 `cli:` 已停止产生） | `Task.cliSessionId`、`SessionMember.cliSessionId` |
 | **member** | 某个 Agent 在某个 Session 中的成员关系，带 per-session 状态 | `SessionMember` 表 |
 | **agent** | 全局 Agent 配置：名称、平台、模型、systemPrompt、工具白名单 | `Agent` 表 |
 

@@ -1,6 +1,6 @@
-# AgentHub 下一阶段 TODO（2026-12-06）
+# AgentHub 下一阶段 TODO（2026-12-07）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化已实现并通过三模型复跑校验（单任务完成可证明、清理可恢复；跨栈验证失败仍按全量上游重跑，不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport`（未推送） | 基线：**191 files (189 passed / 2 skipped) / 1791 passed / 5 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化与 `VERIFY_TARGETS` 定向跨栈回退已实现并完成三模型复验，P0–P2 代码瘦身与高内聚低耦合分层重构已收口（不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**178 files (176 passed / 2 skipped) / 1,605 passed / 4 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -161,7 +161,7 @@
 - [x] analytics DFG/conformance 基线已保存（state sequence/conformance 与 U13 一致；边权受本次重试影响，不能直接比计数）
 - [x] `npm test` / `npm run build` / UI 3100 检查（UI 截图已存档；发现系统验证任务 no-file pending 显示缺口）
 - [x] 更新 README / docs 索引 / `legacy-inventory`（U14 现状与默认 on 已同步）
-- [ ] 提交并推送（已提交本地分支，未推送）
+- [x] 提交并推送（已推送至 `origin/feature/acp-agent-transport`）
 
 **Phase 2 当前结果（2026-11-19）**：
 
@@ -269,7 +269,9 @@
 - [x] **回归测试**：`tests/task-contract.test.ts`、`tests/task-proof.test.ts`、`tests/u14-cleanup.test.ts`、`tests/chat-router.test.ts` 全绿（含静态架构守卫禁止外部直调 `removeTaskWorktree*`）。
 - [x] **重跑评测**：同一份 `EVAL_SPEC.md`，计划含 FastAPI 后端、React 前端、Codex 任务；只读角色 0 写任务；5/5 实现任务经 `reviewing → completed` 落盘 `proof.json`（31 项 `pytest`、7 个 `vitest` 文件、`vite build` 退出码全 `0`），10+ 次工作树清理 0 `EPERM` 阻塞；`verify-*` 进一步拦截并行前后端 `CompareResponse` 字段偏差。
 
-**门**：单任务 `completed` 已具备 `TaskContract + Proof of Done` 磁盘证据；但跨栈验证失败当前仍全量重置上游任务，**仍不宣称“可零人工介入自主完成大型复杂项目”或“三家工具限制完全等价”**。
+- [x] **定向跨栈验证回退（2026-12-07）**：`verify-*` 失败支持单行 `VERIFY_TARGETS` JSON 定向重置失配上游及下游闭包（无标记时回退全量上游）；`process-tree.ts` 增加 Windows PEB `CurrentDirectory` 孤儿进程清理；复验见 [`reports/2026-12-07-targeted-rollback-eval`](reports/2026-12-07-targeted-rollback-eval/README.md)。
+
+**门**：单任务 `completed` 已具备 `TaskContract + Proof of Done` 磁盘证据，跨栈验证失败支持定向回退；**仍不宣称“可零人工介入自主完成大型复杂项目”或“三家工具限制完全等价”**。
 
 ## Phase 3 — LATER（触发式，不主动做）
 

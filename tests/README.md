@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-06）：**191 个测试文件（189 passed / 2 skipped）/ 1791 passed / 5 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-12）：**178 个测试文件（176 passed / 2 skipped）/ 1,605 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -46,19 +46,18 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `task-conditional-write.test.ts`
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
 
-### adapters（CLI / 进程 / 权限）
+### adapters（ACP / 进程生命周期 / 权限）
 
-改 Claude Code、OpenCode、ProcessRegistry、工具白名单、权限模式时跑这组。
+改 ACP 适配器（Claude Code / OpenCode / Codex）、ProcessRegistry、工具白名单、权限模式时跑这组。
 
 代表文件：
 
 - `adapter.test.ts`
+- `acp-adapter.test.ts`、`acp-agents.test.ts`、`acp-batch-wiring.test.ts`、`acp-platform.test.ts`
+- `acp-process-registry.test.ts`、`acp-close-process-tree.test.ts`、`process-tree.test.ts`
+- `process-registry-cancel.test.ts`、`process-registry-tree-races.test.ts`
+- `permission-mode.test.ts`、`opencode-permissions.test.ts`、`opencode-provider-config.test.ts`
 - `claude-code-env.test.ts`、`claude-cfg-maintenance-sweep.test.ts`
-- `opencode-permissions.test.ts`、`opencode-provider-config.test.ts`
-- `process-registry.test.ts`、`process-registry-extended.test.ts`、`process-registry-ndjson.test.ts`
-- `process-registry-retry.test.ts`、`process-registry-cancel.test.ts`、`process-registry-graceful-kill.test.ts`
-- `process-registry-tree-races.test.ts`、`process-registry-provider.test.ts`、`process-registry-refactor.test.ts`
-- `spawn-arg-safety.test.ts`、`tool-restriction.test.ts`
 - `multi-provider-isolation.test.ts`
 - `cli-detect.test.ts`、`cli-session-*.test.ts`
 
@@ -74,7 +73,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `structured-monitor.test.ts`、`structured-monitor-wiring.test.ts`、`monitoring-prompt-audit.test.ts`
 - `schema-validator.test.ts`
 - `preflight-verify.test.ts`、`preflight-wiring.test.ts`
-- `api-files-accept.test.ts`、`attachments-path-guard.test.ts`、`path-safety.test.ts`
+- `attachments-path-guard.test.ts`、`path-safety.test.ts`
 - `execution-audit.test.ts`（也属 core-flow）
 
 ### ui（展示与交互）
@@ -106,7 +105,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `api-providers-*.test.ts`、`provider-api.test.ts`、`provider-import-integration.test.ts`
 - `app-config.test.ts`、`app-config-extended.test.ts`、`cc-switch-import.test.ts`
 - `event-log.test.ts`、`event-log-seq.test.ts`、`event-log-replay-order.test.ts`、`event-log-wiring.test.ts`
-- `architecture-phase-guard.test.ts`、`ci-coverage-gate.test.ts`
+- `architecture-phase-guard.test.ts`、`architecture-cohesion-coupling.test.ts`、`ci-coverage-gate.test.ts`
 - `api-safety.test.ts`、`http-error.test.ts`、`url-safety.test.ts`、`utils.test.ts`
 - `p5-config.test.ts`（只校验实验配置，不跑 p5 harness）
 
@@ -171,7 +170,7 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 | `alignment.ts` / `plan-compiler.ts` | `alignment`、`task-contract`、`state-machine`、`transition-*`、`architect-output-schema` |
 | `u14-pipeline.ts` / `task-proof.ts` / `u14/lifecycle.ts` | `task-proof`、`u14-cleanup`、`u14-*`、`execution-*`、`structured-monitor*` |
 | `state-machine.ts` | `state-machine`、`transition-*`、`decision-trace`、`architecture-phase-guard` |
-| `adapter/*` | `adapter`、`claude-code-*`、`opencode-*`、`process-registry-*` |
+| `adapter/*` | `adapter`、`acp-*`、`permission-mode`、`opencode-*`、`claude-code-env`、`process-registry-*` |
 | `review.ts` | `review*`、`monitoring-prompt-audit`、`chat-router` |
 | UI 组件 | 对应组件测试 + `ui-regression-guards` + `markdown-message` / `message-parser` |
 | Prisma schema / API | 对应 `api-*` + `database` + `migration-v2-backfill` |
