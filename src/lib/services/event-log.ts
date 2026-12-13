@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { sessionEventBus, type SessionBusEvent } from './session-event-bus'
 
 /**
  * roadmap §3.1（已拍板修彻底）：四类过程事件持久化 + SSE 重放。
@@ -167,13 +168,21 @@ export async function createEventLogger(
       if (!PERSISTED_EVENT_TYPES.has(data.type)) {
         // 非持久化类型不占 seq：text/error 等成品由 Message 表承载，
         // 保持重放游标只覆盖事件表语义
-        opts?.stream?.(data as SequencedEvent)
+        if (opts?.stream) {
+          opts.stream(data as SequencedEvent)
+        } else {
+          sessionEventBus.publish(sessionId, data as SessionBusEvent)
+        }
         return
       }
       const event: SequencedEvent = { ...data, seq: seqState.currentSeq + 1 }
       seqState.currentSeq = event.seq
       enqueueWrite(event)
-      opts?.stream?.(event)
+      if (opts?.stream) {
+        opts.stream(event)
+      } else {
+        sessionEventBus.publish(sessionId, event as SessionBusEvent)
+      }
     },
     async flush(opts) {
       const timeoutMs = opts?.timeoutMs ?? FLUSH_TIMEOUT_MS

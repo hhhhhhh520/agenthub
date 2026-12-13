@@ -1,17 +1,20 @@
 import { prisma } from '@/lib/db'
 import { NextResponse } from 'next/server'
+import { sessionEventBus, type SessionBusEvent } from '@/lib/services/session-event-bus'
 
 const DEFAULT_POLL_INTERVAL_MS = 500
 
 /**
- * roadmap §3.1 SSE 重放端点：GET /api/sessions/[id]/events
+ * roadmap §3.1 + 2C SSE 重放与实时订阅端点：GET /api/sessions/[id]/events
  *
  * 游标语义：EventSource 断线重连自动携带 Last-Event-ID 头；首次连接可用
  * ?after= 显式指定。两者都在时 Last-Event-ID 优先（断线重连语义）。
  *
- * 结构：先补发存量（seq > after 按序），再轮询 DB 推增量——状态全在 DB，
- * 多实例共享 dev.db 时同样工作（无进程内 bus 依赖）。帧带 `id: <seq>` 行，
- * EventSource 据此自动维护 Last-Event-ID。
+ * 结构：
+ * 1. 先补发 DB 存量（seq > after 按序，带 replay: true）；
+ * 2. 订阅进程内 SessionEventBus 实现零延迟推送（带 seq 推进游标；当 ?live=1 时
+ *    同步转发后台 SessionRunner 的非持久化实时帧如 text/status/phase_transition/done）；
+ * 3. 保留 DB 定时轮询作为跨实例/多进程兜底（只查 seq > cursor，已由总线推过的不会重复）。
  *
  * ?pollMs= 仅测试注入用（默认 500ms）。
  */
@@ -29,6 +32,7 @@ export async function GET(
   const lastEventId = request.headers.get('last-event-id')
   const cursorFromHeader = lastEventId !== null ? Number.parseInt(lastEventId, 10) : NaN
   const cursorFromQuery = Number.parseInt(url.searchParams.get('after') ?? '', 10)
+  const liveEnabled = url.searchParams.get('live') === '1'
   // 下界钳制防热轮询（无鉴权端点 + 本机任意进程可达，审查发现）
   const pollMs = Math.max(
     Number.parseInt(url.searchParams.get('pollMs') ?? '', 10) || DEFAULT_POLL_INTERVAL_MS,
@@ -46,16 +50,25 @@ export async function GET(
       // 清理监听必须在任何 await 之前注册（审查发现：backlog 期间客户端断开时
       // abort 已派发，后补监听器收不到 → setInterval 泄漏）；abort 先于注册
       // 触发的窗口由下方 signal.aborted 主动检查兜底。
-      // timer 装进容器对象：声明与赋值分离且赋值前有读取（cleanup 可先触发），
-      // 直接 let 会被 prefer-const 拦（CI 实测）。
-      const poll: { timer?: ReturnType<typeof setInterval> } = {}
+      const poll: { timer?: ReturnType<typeof setInterval>; unsubscribe?: () => void } = {}
       const cleanup = () => {
         if (closed) return
         closed = true
         if (poll.timer !== undefined) clearInterval(poll.timer)
+        poll.unsubscribe?.()
+        poll.unsubscribe = undefined
         try { controller.close() } catch { /* 已关闭 */ }
       }
       request.signal.addEventListener('abort', cleanup)
+
+      const enqueueSafe = (frame: string) => {
+        if (closed) return
+        try {
+          controller.enqueue(encoder.encode(frame))
+        } catch {
+          cleanup()
+        }
+      }
 
       const send = (row: { seq: number; type: string; agentId: string; content: string; data: string }, replay: boolean) => {
         const payload = {
@@ -67,8 +80,34 @@ export async function GET(
           // 补发帧统一标记（前端据此不重新弹 permission 确认框等交互动作）
           ...(replay ? { replay: true } : {}),
         }
-        controller.enqueue(encoder.encode(`id: ${row.seq}\ndata: ${JSON.stringify(payload)}\n\n`))
+        enqueueSafe(`id: ${row.seq}\ndata: ${JSON.stringify(payload)}\n\n`)
       }
+
+      const dispatchBusEvent = (ev: SessionBusEvent) => {
+        if (closed) return
+        if (typeof ev.seq === 'number') {
+          if (ev.seq <= cursor) return
+          cursor = ev.seq
+          enqueueSafe(`id: ${ev.seq}\ndata: ${JSON.stringify(ev)}\n\n`)
+          return
+        }
+        if (liveEnabled) {
+          enqueueSafe(`data: ${JSON.stringify(ev)}\n\n`)
+        }
+      }
+
+      // Buffer live bus events emitted during the async DB backlog query so no
+      // event is lost in the handoff window between DB replay and live streaming.
+      let replaying = true
+      const bufferedLive: SessionBusEvent[] = []
+      poll.unsubscribe = sessionEventBus.subscribe(sessionId, (ev) => {
+        if (closed) return
+        if (replaying) {
+          bufferedLive.push(ev)
+        } else {
+          dispatchBusEvent(ev)
+        }
+      })
 
       // 1. 补发存量（封顶 MAX_EVENTS_PER_SESSION 天然限制补发体量）
       try {
@@ -84,14 +123,17 @@ export async function GET(
         console.warn(`[events] 补发查询失败 sessionId=${sessionId}:`, err instanceof Error ? err.message : err)
       }
       if (closed || request.signal.aborted) {
-        // 补发期间客户端已断开（含 abort 先于监听注册触发的窗口）
         cleanup()
         return
       }
 
-      // 2. 增量轮询（失败静默，下一轮重试——重放是 best-effort）
-      // in-flight 护栏：慢查询超过 pollMs 时跳过本轮，避免两个查询并发推进
-      // 同一 cursor 造成重复发送/游标竞争。
+      replaying = false
+      for (const ev of bufferedLive) {
+        dispatchBusEvent(ev)
+      }
+      bufferedLive.length = 0
+
+      // 2. 增量轮询兜底（跨实例共享 dev.db 时仍可补发，已由总线推送的 seq 会跳过）
       let polling = false
       poll.timer = setInterval(async () => {
         if (closed || polling) return
@@ -103,6 +145,7 @@ export async function GET(
           })
           if (closed || request.signal.aborted) return
           for (const row of rows) {
+            if (row.seq <= cursor) continue
             send(row, false)
             cursor = row.seq
           }
@@ -112,6 +155,9 @@ export async function GET(
           polling = false
         }
       }, pollMs)
+    },
+    cancel() {
+      // Stream cancelled by consumer
     },
   })
 

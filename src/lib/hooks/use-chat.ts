@@ -244,14 +244,26 @@ export function useChat(sessionId: string | null) {
     }
   }, [sessionId])
 
-  // §3.1: 重放通道——连接内断线由 EventSource 原生自动重连（带 Last-Event-ID）；
-  // 页面刷新后游标经 sessionStorage 恢复（?after=）
+  // §3.1 + 2C: 重放与后台 Runner 实时接管通道——连接内断线由 EventSource 原生自动重连
+  // （带 Last-Event-ID）；页面刷新/多标签页后游标经 sessionStorage 恢复（?after=&live=1），
+  // 当本地无活跃 POST 流时无缝接管后台 SessionRunner 的实时事件。
   useEffect(() => {
     if (!sessionId) return
-    const es = new EventSource(`/api/sessions/${sessionId}/events?after=${seqGateRef.current.current()}`)
+    const es = new EventSource(`/api/sessions/${sessionId}/events?after=${seqGateRef.current.current()}&live=1`)
     es.onmessage = (e) => {
       try {
-        applyEvent(JSON.parse(e.data) as SSEEvent)
+        const event = JSON.parse(e.data) as SSEEvent
+        // Non-sequenced live events are already delivered on the active local POST stream;
+        // only consume them over EventSource when detached (page reload, second tab, or redo).
+        if (event.seq === undefined && abortRef.current !== null) return
+        if (event.seq === undefined) {
+          if (event.type === 'text' || event.type === 'status') {
+            setLoading(true)
+          } else if (event.type === 'done' || event.type === 'error' || event.type === 'awaiting_user_input') {
+            setLoading(false)
+          }
+        }
+        applyEvent(event)
       } catch { /* 非 JSON 帧忽略 */ }
     }
     return () => es.close()

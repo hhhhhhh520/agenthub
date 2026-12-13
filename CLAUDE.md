@@ -31,9 +31,9 @@ src/
 ├── lib/
 │   ├── adapter/           # ACP 唯一接法（acp-adapter / acp-agents / process-registry / process-tree / opencode-* / claude-code-env）
 │   ├── contracts/         # L0 纯契约与规则（task-contract / state-machine-spec / verification-spec / agent-capabilities / task-trace / plan-schema / json-extract / workspace-config）
-│   ├── execution/         # u14-pipeline + u14/* / pipeline（legacy 逃生门）/ audit / quality-gates / trace / verification*
+│   ├── execution/         # u14-pipeline + u14/* / pipeline（legacy 逃生门）/ code-skeleton / audit / quality-gates / trace / verification*
 │   ├── orchestrator/      # index + llm-gateway / planner / agent-executor / state-machine / prompts / decision-llm / decision-trace / timeout / scheduler
-│   ├── services/          # chat-router / alignment + alignment/* / plan-compiler + architect-plan-prompts / task-proof / review / reconcile / cli-session / shadow-git / event-log
+│   ├── services/          # chat-router / alignment + alignment/* / plan-compiler + architect-plan-prompts / task-proof / review / reconcile / cli-session / shadow-git / event-log / session-event-bus / session-runner
 │   ├── u14/               # lifecycle / workspace / actions / review / reconcile / config
 │   └── hooks/             # use-chat / use-sessions / use-chat-fab / use-mounted
 └── mcp-server/            # stdio MCP 工具服务（read_artifact / list_files / list_tasks / post_message / read_messages）
@@ -78,7 +78,8 @@ src/
 - **Phase 2.9 与 U14**：
   - 默认开启 U14（`AGENTHUB_U14_ISOLATION=off` 为逃生门，勿删隔离或回退代码）。
   - 单任务顺序 `pending → in_progress → reviewing → completed`：必须通过 `verifyTaskProof` 并落盘 `proofs/<sessionId>/<taskId>.json` 才写 `completed`；U14 `proofVerified` 通过后跳过冗余 LLM review，且 `structuredMonitorVerdict` 尊重 `schemaMode`。
-  - 跨栈验证失败优先按 `VERIFY_TARGETS` 定向重置失配上游子集（无标记回退全量上游）；仍**不宣称可零人工介入完成大型复杂项目**。
+  - 跨栈验证失败优先按 `VERIFY_TARGETS` 定向重置失配上游子集（无标记回退全量上游）；非 `verify-*` 下游任务的跨任务 `blocked_reason` / `blocked_targets` 同样路由至上游定向回退（绝不盲退全量）；并行前后端任务须有共同前置共享契约（`MISSING_CROSS_STACK_CONTRACT`），下游自动注入上游真实代码签名骨架；仍**不宣称可零人工介入完成大型复杂项目**。
+  - 后台执行经 `SessionRunner` + `SessionEventBus` 与单次 HTTP SSE 连接解耦（刷新/多标签页经 `GET /api/sessions/[id]/events?live=1` 实时接管），同批并发受 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 `3`）闸门控制。
   - 所有 worktree 销毁统一经 `src/lib/u14/lifecycle.ts`（含 Windows 进程树与 PEB CWD 孤儿进程清理、腾退 `cleanup_pending` 不把内容任务标 `failed`）。
   - 启动 `reconcileInterruptedSessions()` 恢复 `in_progress` 与 `reviewing` 任务；`GET /api/sessions/[id]` 5 分钟兜底保留 `status: 'in_progress'` 前置条件。
 - **Session Lock 与取消**：
@@ -107,6 +108,7 @@ src/
 | `DATABASE_URL` | SQLite 路径（默认 `file:./dev.db`） |
 | `AGENTHUB_U14_ISOLATION` | U14 隔离开关（默认 `on`，显式 `off` 回退共享目录） |
 | `AGENTHUB_WORKSPACE_ROOT` | U14 worktree / contracts / proofs 根目录 |
+| `AGENTHUB_MAX_PARALLEL_TASKS` | 同批任务并发上限 semaphore（默认 `3`，范围 `1–32`） |
 | `AGENTHUB_ACP_HOME` | 外部 ACP 转接包目录（默认 `D:\agenthub-acp`，启动不联网下载） |
 | `AGENTHUB_DECISION_MODEL` | 启用 `decision-llm.ts` 快通道的模型名（配套 `_BASE_URL` / `_API_KEY`） |
 | `AGENTHUB_AGENT_TASK_TIMEOUT_MS` | 单批任务超时（默认 15min） |

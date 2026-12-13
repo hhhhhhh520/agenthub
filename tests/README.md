@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-12）：**178 个测试文件（176 passed / 2 skipped）/ 1,605 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-12）：**181 个测试文件（179 passed / 2 skipped）/ 1,624 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -45,6 +45,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `session-lock.test.ts`、`chat-lock-release.test.ts`、`session-stop-delete.test.ts`
 - `task-conditional-write.test.ts`
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
+- `u14-blocked-upstream-rollback.test.ts`、`cross-stack-contract-and-skeleton.test.ts`、`runner-bus-semaphore.test.ts`
 
 ### adapters（ACP / 进程生命周期 / 权限）
 

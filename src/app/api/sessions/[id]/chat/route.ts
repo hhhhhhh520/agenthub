@@ -3,7 +3,8 @@ import { executeSingleAgent } from '@/lib/orchestrator'
 import { acquireSessionLock } from '@/lib/session-lock'
 import { handleCreateAgent } from '@/lib/services/agent-factory'
 import { handleOrchestratorDecision, handleMentionAllDiscussion, handleDirectAgentChat, isCreateAgentIntent } from '@/lib/services/chat-router'
-import { createEventLogger, type EventLogger } from '@/lib/services/event-log'
+import { sessionEventBus } from '@/lib/services/session-event-bus'
+import { startSessionRun } from '@/lib/services/session-runner'
 import { maybeAutoTitleSession } from '@/lib/services/session-title'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
@@ -168,158 +169,127 @@ export async function POST(
     const encoder = new TextEncoder()
     const SSE_TIMEOUT_MS = 60 * 60_000
     const globalDeadline = Date.now() + 50 * 60 * 1000
-    // P2-06: 客户端取消/超时/推流异常后只停止推流，后台执行继续；锁仍由 start 的 finally 释放。
+    // 2C: Execute in durable background SessionRunner decoupled from this HTTP SSE
+    // response. Closing/aborting/timing out this stream only unsubscribes from
+    // SessionEventBus; SessionRunner keeps running, flushes EventLogger, and owns releaseLock().
     let streamClosed = false
     let sseTimeout: ReturnType<typeof setTimeout> | undefined
-    const stream = new ReadableStream({
-      async start(controller) {
-        const safeEnqueue = (event: unknown): boolean => {
-          if (streamClosed) return false
-          try {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`))
-            return true
-          } catch {
-            // 客户端已取消/流已关闭：不能再让 enqueue 异常穿透到业务 handler。
-            streamClosed = true
-            return false
-          }
-        }
-        let eventLogger: EventLogger | undefined
+    let unsubscribeBus: (() => void) | undefined
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
 
-        try {
-          // roadmap §3.1: 四类过程事件持久化 + 帧 seq 化（eventLogger.stream 即推流）。
-          // 持久化与推流解耦：streamClosed 后仍落库、只是不推流——刷新后按 seq 补发的前提。
-          eventLogger = await createEventLogger(sessionId, {
-            stream: (event) => {
-              safeEnqueue(event)
-            },
-          })
-          const sendEvent = eventLogger.sendEvent
+    const closeStream = () => {
+      if (streamClosed) return
+      streamClosed = true
+      if (sseTimeout) {
+        clearTimeout(sseTimeout)
+        sseTimeout = undefined
+      }
+      unsubscribeBus?.()
+      unsubscribeBus = undefined
+      try { streamController?.close() } catch { /* 已关闭 */ }
+    }
 
-          sseTimeout = setTimeout(() => {
-            if (streamClosed) return
-            safeEnqueue({ agentId: 'orchestrator', type: 'error', content: '请求超时（60分钟），请重试' })
-            streamClosed = true
-            try { controller.close() } catch {}
-          }, SSE_TIMEOUT_MS)
-          if (streamClosed) {
-            clearTimeout(sseTimeout)
-            sseTimeout = undefined
-          }
+    const safeEnqueue = (event: unknown): boolean => {
+      if (streamClosed || !streamController) return false
+      try {
+        streamController.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`))
+        return true
+      } catch {
+        // 客户端已取消/流已关闭：退订总线，后台 SessionRunner 继续执行。
+        closeStream()
+        return false
+      }
+    }
 
-          const existingMembers = await prisma.sessionMember.findMany({
-            where: { sessionId },
-            include: { agent: true },
-          })
-          const existingAgents = existingMembers.filter(m => !m.agent.isOrchestrator).map(m => m.agent)
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller
+        // Subscribe before starting the background run so no early frame can be missed.
+        unsubscribeBus = sessionEventBus.subscribe(sessionId, (event) => {
+          safeEnqueue(event)
+        })
 
-          if (regenerate) {
-            const original = await prisma.message.findUnique({ where: { id: regenerate }, include: { attachments: true } })
-            if (!original || original.sessionId !== sessionId) {
-              sendEvent({ agentId: 'orchestrator', type: 'error', content: '原消息不存在' })
-            } else {
-              const agent = original.agentId ? existingAgents.find(a => a.name === original.agentId) : null
-              const agentName = agent?.name || 'orchestrator'
-              sendEvent({ agentId: agentName, type: 'status', content: '重新生成中...' })
+        sseTimeout = setTimeout(() => {
+          if (streamClosed) return
+          safeEnqueue({ agentId: 'orchestrator', type: 'error', content: '请求超时（60分钟），请重试' })
+          closeStream()
+        }, SSE_TIMEOUT_MS)
 
-              const { result } = await executeSingleAgent(
-                { id: agent?.id, name: agentName, systemPrompt: agent?.systemPrompt || '', platform: agent?.platform || 'claude-code', model: agent?.model || undefined, baseUrl: agent?.baseUrl, apiKey: agent?.apiKey, workDir, permissionMode },
-                original.rawContent,
-                '',
-                (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),
-                sessionId,
-                workDir,
-                original.attachments as TaskAttachment[]
-              )
+        const run = startSessionRun({
+          sessionId,
+          releaseLock,
+          execute: async (sendEvent) => {
+            const existingMembers = await prisma.sessionMember.findMany({
+              where: { sessionId },
+              include: { agent: true },
+            })
+            const existingAgents = existingMembers.filter(m => !m.agent.isOrchestrator).map(m => m.agent)
 
-              // P2-02: 执行期间可能已被 stop/delete 取消；取消后不得把结果写回原消息或发成功 done。
-              if (isSessionCancelled(sessionId)) {
-                sendEvent({ agentId: agentName, type: 'text', content: '执行已停止' })
-                return
+            if (regenerate) {
+              const original = await prisma.message.findUnique({ where: { id: regenerate }, include: { attachments: true } })
+              if (!original || original.sessionId !== sessionId) {
+                sendEvent({ agentId: 'orchestrator', type: 'error', content: '原消息不存在' })
+              } else {
+                const agent = original.agentId ? existingAgents.find(a => a.name === original.agentId) : null
+                const agentName = agent?.name || 'orchestrator'
+                sendEvent({ agentId: agentName, type: 'status', content: '重新生成中...' })
+
+                const { result } = await executeSingleAgent(
+                  { id: agent?.id, name: agentName, systemPrompt: agent?.systemPrompt || '', platform: agent?.platform || 'claude-code', model: agent?.model || undefined, baseUrl: agent?.baseUrl, apiKey: agent?.apiKey, workDir, permissionMode },
+                  original.rawContent,
+                  '',
+                  (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),
+                  sessionId,
+                  workDir,
+                  original.attachments as TaskAttachment[]
+                )
+
+                // P2-02: 执行期间可能已被 stop/delete 取消；取消后不得把结果写回原消息或发成功 done。
+                if (isSessionCancelled(sessionId)) {
+                  sendEvent({ agentId: agentName, type: 'text', content: '执行已停止' })
+                  return
+                }
+
+                await prisma.message.update({ where: { id: regenerate }, data: { rawContent: result } })
+                sendEvent({ agentId: agentName, type: 'done', content: result, messageId: regenerate })
               }
-
-              await prisma.message.update({ where: { id: regenerate }, data: { rawContent: result } })
-              sendEvent({ agentId: agentName, type: 'done', content: result, messageId: regenerate })
-            }
-          } else if (mentionAll && existingAgents.length > 0) {
-            await handleMentionAllDiscussion(message, sessionId, existingAgents, sendEvent, workDir)
-          } else if (targetAgent) {
-            const agent = existingAgents.find(a => a.name === targetAgent)
-            if (!agent) {
-              sendEvent({ agentId: 'orchestrator', type: 'error', content: `未找到名为 ${targetAgent} 的 Agent` })
+            } else if (mentionAll && existingAgents.length > 0) {
+              await handleMentionAllDiscussion(message, sessionId, existingAgents, sendEvent, workDir)
+            } else if (targetAgent) {
+              const agent = existingAgents.find(a => a.name === targetAgent)
+              if (!agent) {
+                sendEvent({ agentId: 'orchestrator', type: 'error', content: `未找到名为 ${targetAgent} 的 Agent` })
+              } else {
+                await handleDirectAgentChat(agent, message, sessionId, sendEvent, workDir, permissionMode, msgAttachments)
+              }
+            } else if (currentSession.type === 'private' && existingAgents.length > 0) {
+              try {
+                await handleDirectAgentChat(existingAgents[0], message, sessionId, sendEvent, workDir, permissionMode, msgAttachments)
+              } catch (err) {
+                // 用户点停止/删除触发的取消应走外层统一「执行已停止」分支，不闪现 error 帧。
+                if (isSessionCancelled(sessionId)) throw err
+                sendEvent({ agentId: existingAgents[0].name, type: 'error', content: `执行失败: ${err instanceof Error ? err.message : String(err)}` })
+              }
             } else {
-              await handleDirectAgentChat(agent, message, sessionId, sendEvent, workDir, permissionMode, msgAttachments)
-            }
-          } else if (currentSession.type === 'private' && existingAgents.length > 0) {
-            try {
-              await handleDirectAgentChat(existingAgents[0], message, sessionId, sendEvent, workDir, permissionMode, msgAttachments)
-            } catch (err) {
-              // 用户点停止/删除触发的取消应走外层统一「执行已停止」分支，不闪现 error 帧。
-              if (isSessionCancelled(sessionId)) throw err
-              sendEvent({ agentId: existingAgents[0].name, type: 'error', content: `执行失败: ${err instanceof Error ? err.message : String(err)}` })
-            }
-          } else {
-            const isCreateIntent = isCreateAgentIntent(message)
+              const isCreateIntent = isCreateAgentIntent(message)
 
-            if (isCreateIntent) {
-              await handleCreateAgent(message, sessionId, sendEvent)
-            } else {
-              await handleOrchestratorDecision(message, sessionId, existingAgents, sendEvent, { phase: currentSession.phase, phaseStep: currentSession.phaseStep, decisionTrace: currentSession.decisionTrace }, msgAttachments, workDir, permissionMode, globalDeadline)
+              if (isCreateIntent) {
+                await handleCreateAgent(message, sessionId, sendEvent)
+              } else {
+                await handleOrchestratorDecision(message, sessionId, existingAgents, sendEvent, { phase: currentSession.phase, phaseStep: currentSession.phaseStep, decisionTrace: currentSession.decisionTrace }, msgAttachments, workDir, permissionMode, globalDeadline)
+              }
             }
-          }
-        } catch (error) {
-          // 用户 stop / delete 时，进程被杀会以 send 错误形式冒出来；不要把停止说成系统故障。
-          if (isSessionCancelled(sessionId)) {
-            const stopped = '执行已停止'
-            if (eventLogger) {
-              eventLogger.sendEvent({ agentId: 'orchestrator', type: 'text', content: stopped })
-              eventLogger.sendEvent({ agentId: 'orchestrator', type: 'done', content: stopped })
-            } else {
-              safeEnqueue({ agentId: 'orchestrator', type: 'text', content: stopped })
-              safeEnqueue({ agentId: 'orchestrator', type: 'done', content: stopped })
-            }
-            return
-          }
+          },
+        })
+        lockHandedOff = true
 
-          console.error('[Chat API] Error:', error)
-          const errMsg = error instanceof Error ? error.message : String(error)
-          // 对用户友好的提示，隐藏技术细节
-          let friendlyMsg = '处理消息时出错，请稍后重试'
-          if (errMsg.includes('400') || errMsg.includes('Param')) {
-            friendlyMsg = 'AI 服务暂时不可用，请检查 API 配置后重试'
-          } else if (errMsg.includes('timeout') || errMsg.includes('超时')) {
-            friendlyMsg = '请求超时，请稍后重试'
-          } else if (errMsg.includes('ECONNREFUSED') || errMsg.includes('fetch')) {
-            friendlyMsg = '无法连接到 AI 服务，请检查网络连接'
-          }
-          if (eventLogger) {
-            eventLogger.sendEvent({ agentId: 'orchestrator', type: 'error', content: friendlyMsg })
-          } else {
-            // eventLogger 创建失败时仍要尽量给客户端一个帧；失败则只关闭流。
-            safeEnqueue({ agentId: 'orchestrator', type: 'error', content: friendlyMsg })
-          }
-        } finally {
-          if (sseTimeout) clearTimeout(sseTimeout)
-          // §3.1: 流关闭前排空持久化写队列，保证断线补发不缺尾部。
-          // flush 失败/异常不能跳过锁释放（锁泄漏会让该会话后续请求永久 429）。
-          try {
-            if (eventLogger) await eventLogger.flush()
-          } catch (err) {
-            console.warn('[Chat API] eventLogger.flush failed:', err instanceof Error ? err.message : err)
-          }
-          // 超时/取消/推流异常路径可能已关闭/失效；二次 close 抛 TypeError 必须吞掉，
-          // 不能跳过锁释放（锁泄漏会让该会话后续请求永久 429）。
-          try { controller.close() } catch { /* 已关闭 */ }
-          releaseLock()
-        }
+        void run.beforeLockRelease.then(() => {
+          closeStream()
+        })
       },
       cancel() {
-        // 客户端主动取消 body：只停止推流，不释放锁、不取消后台执行。
-        streamClosed = true
-        if (sseTimeout) {
-          clearTimeout(sseTimeout)
-          sseTimeout = undefined
-        }
+        // 客户端主动取消 body：只退订总线停止推流，不释放锁、不取消后台 SessionRunner。
+        closeStream()
       },
     })
 
@@ -330,8 +300,6 @@ export async function POST(
         'Connection': 'keep-alive',
       },
     })
-    // 从这里开始锁归 stream 的 finally 所有；外层 finally 不再释放。
-    lockHandedOff = true
     return response
   } finally {
     if (!lockHandedOff) releaseLock()

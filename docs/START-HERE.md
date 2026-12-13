@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-12-12）：**178 个测试文件（176 passed / 2 skipped）/ 1,605 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身与高内聚低耦合分层解耦已落地。
+> 当前基线（2026-12-12）：**181 个测试文件（179 passed / 2 skipped）/ 1,624 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C（跨任务 `blocked_reason` 上游定向回退、Schema-First 跨栈契约前置 + 上游代码签名骨架注入、`AGENTHUB_MAX_PARALLEL_TASKS` 并发闸门 + `SessionRunner`/`SessionEventBus` 后台解耦）已全部落地。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -205,4 +205,4 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 2. U14 核心与收尾批次代码已实现，**默认开启**；固定输入真实 CLI Run11/24/25 3/3 PASS。`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。
 3. ACP 三助手是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
 4. Phase 2.9（TaskContract / Proof of Done / Resource Ownership）已落地 v1 并完成三模型复跑校验与定向跨栈回退复验（`VERIFY_TARGETS` 实测定向重置 3/5 上游、保留 2 个健康后端零重跑，4 核心任务 Accept 写回后实跑全栈测试与构建全绿）。设计见 [任务执行契约](design/task-execution-contract.md)，报告见 [Phase 2.9 评测报告](reports/2026-12-06-phase29-three-model-eval/README.md) 与 [定向跨栈回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)。
-5. 后续重点：按需处理非 `verify-*` 只读 E2E 任务跨任务 `blocked_reason` 向上游定向回退的桥接，以及 `AGENTHUB_MAX_PARALLEL_TASKS` 并发闸门。仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成大型复杂项目”，不做 P2–P6 独立重构。
+5. 后续重点：按需归档/撤除 `EXPERIMENT_PREFLIGHT_VERIFY` 等已被 Phase 2.9 取代的历史实验开关，并持续在真实多栈项目上观测 2A/2B/2C 闭环效果。仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成大型复杂项目”，不做 P2–P6 独立重构。

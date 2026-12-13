@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-12-07）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化与 `VERIFY_TARGETS` 定向跨栈回退已实现并完成三模型复验，P0–P2 代码瘦身与高内聚低耦合分层重构已收口（不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**178 files (176 passed / 2 skipped) / 1,605 passed / 4 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化、P0–P2 代码瘦身、4 层单向分层重构及 2B/2A/2C 能力升级已收口（不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**181 files (179 passed / 2 skipped) / 1,624 passed / 4 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -110,7 +110,7 @@
 - [x] `Task.workspacePath` 写入实际路径；失效 fail closed
 - [x] 非 git 项目同路径（私有 git）；git 不可用 fail closed
 - [x] `node_modules` per-task 复制（默认）或 none；不做 junction
-- [ ] `AGENTHUB_MAX_PARALLEL_TASKS`（默认 3）semaphore 尚未实现（当前同批仍全并行）
+- [x] `AGENTHUB_MAX_PARALLEL_TASKS`（默认 3）semaphore 已实现（`workspace-config.ts` + `agent-executor.ts` 并发池 + `u14-pipeline.ts` worktree 批次窗口）
 - [x] direct/private 空 `projectDir` 改 scratch，不回落 `process.cwd()`
 
 ### 2.4 Diff Accept / Reject + 回滚
@@ -270,6 +270,10 @@
 - [x] **重跑评测**：同一份 `EVAL_SPEC.md`，计划含 FastAPI 后端、React 前端、Codex 任务；只读角色 0 写任务；5/5 实现任务经 `reviewing → completed` 落盘 `proof.json`（31 项 `pytest`、7 个 `vitest` 文件、`vite build` 退出码全 `0`），10+ 次工作树清理 0 `EPERM` 阻塞；`verify-*` 进一步拦截并行前后端 `CompareResponse` 字段偏差。
 
 - [x] **定向跨栈验证回退（2026-12-07）**：`verify-*` 失败支持单行 `VERIFY_TARGETS` JSON 定向重置失配上游及下游闭包（无标记时回退全量上游）；`process-tree.ts` 增加 Windows PEB `CurrentDirectory` 孤儿进程清理；复验见 [`reports/2026-12-07-targeted-rollback-eval`](reports/2026-12-07-targeted-rollback-eval/README.md)。
+- [x] **能力上限升级 2B / 2A / 2C（2026-12-12）**：
+  - **2B**：非 `verify-*` 下游任务的跨任务 `blocked_reason` / `blocked_targets` 自动路由至 `resetUpstreamForBlockedTask`（定向重置失配上游 + 级联兄弟/下游，无上游归因时不盲退全量、受 `maxCorrections` 防死循环护栏约束）；
+  - **2A**：`plan-compiler.ts` 增加 `MISSING_CROSS_STACK_CONTRACT` Schema-First 跨栈契约守卫；新增 `src/lib/execution/code-skeleton.ts` 自动从下游 worktree 抽取上游 FastAPI/Pydantic/TS/契约真实签名骨架注入 `<dependency>` 顶部；
+  - **2C**：实现 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 3）双层并发闸门，新增 `SessionEventBus` + `SessionRunner` 将执行生命周期与单次 HTTP SSE 连接彻底解耦（`GET /api/sessions/[id]/events?live=1` 支持刷新/多标签页实时接管）。
 
 **门**：单任务 `completed` 已具备 `TaskContract + Proof of Done` 磁盘证据，跨栈验证失败支持定向回退；**仍不宣称“可零人工介入自主完成大型复杂项目”或“三家工具限制完全等价”**。
 
