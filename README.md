@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1605%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1624%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -46,7 +46,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **可读的任务与系统事件** — 任务按批次/进度/系统校验分层，告警合并进右侧系统事件抽屉，trace 可下载；旧规则文案会标记为历史记录，原始内容保留。
 - **新手引导** — Setup Wizard 完成后的 3 步 checklist、空工作区示例需求、对齐三拍说明和首次产物提示。
 - **可停止、可恢复** — 同会话串行执行；stop/delete 会取消执行并等待进程真实退出；失败/阻塞任务可编辑后重做并级联下游。
-- **流式与回放** — SSE 推送输出；过程事件落库，断线/刷新后按 seq 补发。
+- **流式与回放** — 执行在后台继续。断线、刷新或从另一标签页打开同一会话后，可以接着看进度。
 - **内联产物与任务审查** — 聊天区支持代码块与附件文件卡片；代码改动统一走 U14 任务级 Diff 审查与 Accept / Reject / Rollback（默认开启）。
 
 ## 快速开始
@@ -99,7 +99,7 @@ npm test          # Vitest 全量 + 覆盖率
 npm run test:e2e  # Playwright UI E2E
 ```
 
-基线（2026-12-12）：**178 个测试文件（176 passed / 2 skipped），1,605 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫；每次 push/PR 都会触发。
+基线（2026-12-12）：**181 个测试文件（179 passed / 2 skipped），1,624 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫；每次 push/PR 都会触发。
 
 ## 路线
 

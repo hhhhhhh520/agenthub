@@ -1,8 +1,8 @@
 # AgentHub 项目进度
-> 创建时间: 2026-05-22 | 最后更新: 2026-11-22
+> 创建时间: 2026-05-22 | 进度记录更新至: 2026-12-12
 
 ## 项目概述
-**项目地址**: <repo> | **技术选型**: Next.js 16 + Prisma 7 + SQLite + Claude Code CLI + OpenCode CLI | **目标**: IM 风格多 Agent 协作平台
+**项目地址**: <repo> | **技术选型**: Next.js 16 + Prisma 7 + SQLite + ACP v1（Claude Code / OpenCode / Codex） | **目标**: IM 风格多 Agent 协作平台
 
 ## 核心规约
 
@@ -359,13 +359,15 @@
 | U14 默认开启 | `isU14Enabled()` 改为未设置即开启，显式 `AGENTHUB_U14_ISOLATION=off` 才回退旧路径；新增 `tests/u14-config.test.ts` 覆盖默认/off/on；8 个 legacy execution 测试显式 stub off，保持旧流水线断言。全量 188 files / 1774 passed / 5 skipped，build ✓，改动文件 ESLint 0 error | 2026-11-26 |
 | 三模型自主复刻评测（失败基线） | 独立 DB/项目；OpenCode HungerG Free + Claude 本地 DeepSeek v4.1flash + Codex gpt-6-luna。11 任务中 1 个名义完成但 `docs/requirements.md` 不存在、1 个 failed、9 个 pending；计划回退丢失 FastAPI/Codex；纠偏清理遇 `EPERM`，task 级 mempalace 残留进程持有 worktree；未进入编码。根因归类为 TaskContract / Proof of Done / Resource Ownership 缺失；设计见 `docs/design/task-execution-contract.md` | 2026-11-26 |
 
+| Phase 2.9 任务契约与交付证明 | 任务计划先经过契约校验。任务产物、文件改动和验收命令通过后才标记完成，并保存 `proof.json`。定向复验重置 3/5 个上游任务，保留两个正常的后端任务。四个核心任务合入后，前后端测试和构建通过，整场会话仍停在执行阶段。[评测复验](docs/reports/2026-12-07-targeted-rollback-eval/README.md) | 2026-12-07 |
+| 分层整理与协作升级 | 代码按四层单向依赖组织。前后端并行前需要共享接口契约，下游任务可获得上游真实代码签名，已定位上游任务的阻塞可触发定向重做。单批默认并行上限为 3，刷新页面或切换标签页后可接续后台运行的进度。代码基线 `f1db4f0`。[执行清单](docs/TODO-NEXT.md) | 2026-12-12 |
+
 ### ⏳ 进行中
 
 | 任务 | 状态 |
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
-| U14 隔离工作区 / 任务级回滚 / Diff Accept | **核心与收尾批次实现完成；2026-11-26 起默认开启（`off` 为逃生门）；确定性 parity harness 已过；固定输入真实 CLI 3/3 PASS** |
-| Phase 2.9 任务执行可信化 | **设计已出，未实现**：TaskContract + Plan Compiler、Proof of Done、Resource Ownership；完成前不宣称可自主完成大型复杂项目 |
+| 复杂项目完整验收 | 最新归档的三助手复验通过了定向重做和核心任务合入。后续发现的展示字段差异阻止了会话进入 `done`。12-12 升级后仍待同规格实跑确认整场会话可自动完成。 |
 
 ### 📋 待办（2026-09-20 更新）
 

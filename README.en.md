@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1605%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1624%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -48,7 +48,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Readable tasks & system events** — batched task progress with system checks separated, warnings consolidated into a system-event drawer, and downloadable traces. Legacy system copy is marked as historical while the raw record stays intact.
 - **Guided onboarding** — a setup checklist, example prompts in an empty workspace, alignment-flow explanation, and a first-deliverable hint.
 - **Stop and recover** — one session runs serially; stop/delete cancels work and waits for real process exit; failed or blocked tasks can be edited, retried, and cascaded downstream.
-- **Streaming and replay** — SSE output with persisted process events and sequence-based replay after reconnect.
+- **Streaming and replay** — sessions keep running in the background. Reconnect after a refresh or open the same session in another tab to follow live progress.
 - **Inline outputs & task review** — code blocks and attachment file cards in chat; code diffs use task-level U14 Diff / Accept / Reject / Rollback (on by default; set `AGENTHUB_U14_ISOLATION=off` to fall back).
 
 ## Quick start
@@ -97,7 +97,7 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2026-12-12): **178 test files (176 passed / 2 skipped), 1,605 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
+Baseline (2026-12-12): **181 test files (179 passed / 2 skipped), 1,624 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
 
 ## Status and roadmap
 
