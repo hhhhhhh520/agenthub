@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-12-07）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化、P0–P2 代码瘦身、4 层单向分层重构及 2B/2A/2C 能力升级已收口（不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**181 files (179 passed / 2 skipped) / 1,624 passed / 4 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化、P0–P2 代码瘦身、4 层单向分层重构及 2B/2A/2C 能力升级已收口；2026-12-24 双平台预跑（OpenCode 免费 + 本地 Spark，无 Codex）2A/2C 实测通过、2B 未自然触发并暴露计划契约可满足性缺口（不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**181 files (179 passed / 2 skipped) / 1,624 passed / 4 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -274,6 +274,7 @@
   - **2B**：非 `verify-*` 下游任务的跨任务 `blocked_reason` / `blocked_targets` 自动路由至 `resetUpstreamForBlockedTask`（定向重置失配上游 + 级联兄弟/下游，无上游归因时不盲退全量、受 `maxCorrections` 防死循环护栏约束）；
   - **2A**：`plan-compiler.ts` 增加 `MISSING_CROSS_STACK_CONTRACT` Schema-First 跨栈契约守卫；新增 `src/lib/execution/code-skeleton.ts` 自动从下游 worktree 抽取上游 FastAPI/Pydantic/TS/契约真实签名骨架注入 `<dependency>` 顶部；
   - **2C**：实现 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 3）双层并发闸门，新增 `SessionEventBus` + `SessionRunner` 将执行生命周期与单次 HTTP SSE 连接彻底解耦（`GET /api/sessions/[id]/events?live=1` 支持刷新/多标签页实时接管）。
+- [x] **双平台预跑复验（2026-12-24）**：Codex 额度耗尽时改用 OpenCode `opencode/deepseek-v4.1-flash-free` + Claude Code 本地 Spark X2.6（`spark2_5`，`127.0.0.1:8012`）跑同一份 `EVAL_SPEC.md`：5/5 任务落盘 `proof.json`（`pytest` 60 passed、`vitest` 19 passed、`vite build` 36 modules，全部退出码 0），`VERIFY_RESULT: PASS → phase=done`，共享 `projectDir` 零污染；**2A 计划/结果层通过（骨架注入触发但依赖块被截断）、2C 并发 2 任务 + `?live=1` 接管 500 replay + 48 live 通过、2B 未自然触发**。暴露 P0 计划缺口（验收命令 `pytest`/`npm test` 未要求声明测试文件，任务 A 不可满足契约纠偏循环 4 次；人工补声明后才继续）与 P1（`redo` 传 `declaredFiles` 会重派生空 `acceptance.commands`、不可满足契约无快速失败）。报告：[`reports/2026-12-24-two-platform-prerun`](reports/2026-12-24-two-platform-prerun/README.md)。
 
 **门**：单任务 `completed` 已具备 `TaskContract + Proof of Done` 磁盘证据，跨栈验证失败支持定向回退；**仍不宣称“可零人工介入自主完成大型复杂项目”或“三家工具限制完全等价”**。
 

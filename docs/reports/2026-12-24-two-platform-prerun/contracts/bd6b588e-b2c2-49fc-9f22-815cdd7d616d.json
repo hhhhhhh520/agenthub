@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "taskId": "bd6b588e-b2c2-49fc-9f22-815cdd7d616d",
+  "requirementIds": [
+    "req-backend",
+    "req-frontend"
+  ],
+  "intent": {
+    "goal": "端到端验收与交付确认：运行规格给定的验收命令（后端 pytest -q、前端 npm test、前端 npm run build），校验预算过滤、品牌过滤、场景排序、无结果澄清、对比接口、规则兜底、前端聊天/SSE/卡片/对比/状态及响应式均满足，输出真实验收结果、已实现功能与未完成项。不执行 uvicorn/npm run dev 等常驻服务命令。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Bash"
+    ],
+    "allowedPaths": [],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "hard",
+    "allowNoChange": true
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

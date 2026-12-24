@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "taskId": "f588f877-b52b-476d-b174-01811c13690b",
+  "requirementIds": [
+    "req-backend"
+  ],
+  "intent": {
+    "goal": "后端完整 API 实现与测试：实现 app/main.py（FastAPI 装配与路由注册）、app/api/chat.py（POST /api/chat，SSE 流式事件序列：session/intent/question/phones/content/done，规则兜底优先、LLM 不可用不返回 503）、app/api/phones.py（GET /api/phones，预算/品牌/场景过滤）、app/api/compare.py（POST /api/compare，结构化对比），以及 tests/test_api.py 覆盖预算过滤不超预算、品牌过滤、游戏/拍照/续航排序、无结果澄清、对比接口、规则兜底不依赖 LLM，并落盘根 README.md（启动/测试/数据与规则说明）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/main.py",
+      "app/api/chat.py",
+      "app/api/phones.py",
+      "app/api/compare.py",
+      "app/schemas.py",
+      "tests/test_api.py",
+      "README.md"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/chat.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/phones.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/compare.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/schemas.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "README.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "hard",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

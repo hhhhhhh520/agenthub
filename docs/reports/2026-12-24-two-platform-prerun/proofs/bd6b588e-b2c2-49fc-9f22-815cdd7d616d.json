@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "contractHash": "4132d36357bb35728327c3ee58f0be166597cff0ab44e5251d40206407950e0a",
+  "diffState": "no_change",
+  "deliverables": [],
+  "commands": [
+    {
+      "command": "pytest -q",
+      "cwd": ".",
+      "exitCode": 0,
+      "durationMs": 6901,
+      "required": true,
+      "outputSummary": "............................................................             [100%]\r\n60 passed in 3.08s\nD:\\python\\project\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:247: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\"\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))"
+    },
+    {
+      "command": "npm test",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 9503,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run\n\n\n RUN  v2.1.9 D:/agenthub-eval-phone-pick-20261224/workspaces/f3ce0f29-b62e-43e4-8417-bd6897ef3101/tasks/bd6b588e-b2c2-49fc-9f22-815cdd7d616d/frontend\n\n ✓ src/components/StatusViews.test.tsx (4 tests) 323ms\n ✓ src/components/PhoneCard.test.tsx (4 tests) 460ms\n ✓ src/components/CompareView.test.tsx (6 tests) 581ms\n ✓ src/App.test.tsx (5 tests) 3483ms\n   ✓ App 端到端交互 > 完成聊天发送、SSE 渲染、多选手机与对比查看全流程 1193ms\n   ✓ App 端到端交互 > 发送后展示加载态，并按 SSE 顺序增量渲染结果 597ms\n   ✓ App 端到端交互 > 网络错误展示错误提示，重试成功后继续提问会复用会话 ID 1095ms\n   ✓ App 端到端交互 > SSE 流在 done 前意外结束时给出可重试的错误提示 475ms\n\n Test Files  4 passed (4)\n      Tests  19 passed (19)\n   Start at  07:57:32\n   Duration  6.63s (transform 356ms, setup 2.05s, collect 1.14s, tests 4.85s, environment 5.43s, prepare 999ms)"
+    },
+    {
+      "command": "npm run build",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 7133,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 build\n> tsc --noEmit && vite build\n\nvite v5.4.21 building for production...\ntransforming...\n✓ 36 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                   0.56 kB │ gzip:   0.46 kB\ndist/assets/index-CteTvLnM.css   30.44 kB │ gzip:   7.10 kB\ndist/assets/index-DsLOEe5J.js   418.54 kB │ gzip: 112.40 kB\n✓ built in 1.55s"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-24T15:57:47.864Z"
+}
