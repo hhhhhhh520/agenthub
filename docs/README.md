@@ -5,6 +5,7 @@
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
 - [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化已落地 v1
+- [主流多 Agent 项目差距调研（2026-12-25）](reports/2026-12-25-mainstream-multi-agent-gap/README.md) — AgentHub vs Multica / OpenHands / DeerFlow / LangGraph / CrewAI / MetaGPT / 本地 worktree 管理器：可验证交付是单点护城河，平台层/生态层/成熟度落后 1–2 代；附分层差距与 P0–P2 路线
 - [双平台预跑评测（2026-12-24）](reports/2026-12-24-two-platform-prerun/README.md) — OpenCode 免费 `deepseek-v4.1-flash-free` + 本地 Spark X2.6（无 Codex）：5/5 任务 proof 退出码全 0、`VERIFY_RESULT: PASS → phase=done`；**2A/2C 实测通过，2B 未自然触发**；暴露计划契约可满足性缺口（测试验收命令未声明测试文件）需人工介入一次
 - [定向跨栈回退与 Accept 闭环复验（2026-12-07）](reports/2026-12-07-targeted-rollback-eval/README.md) — `VERIFY_TARGETS` 实测命中定向重置 3/5 上游任务（保留 2 个健康后端零重跑）；4 个核心任务任务级 Accept 写回后实跑 23 pytest / 32 vitest / `vite build` 全过；当场根治 Windows CWD 孤儿进程锁目录、回退分裂态、`slotFreed` 卡死 Accept、续跑误判 `delegate` 四处隐患
 - [Phase 2.9 三模型复跑评测（2026-12-06）](reports/2026-12-06-phase29-three-model-eval/README.md) — 5/5 实现任务经 `reviewing → completed` 落盘 `proof.json`（56 文件、31 pytest、7 vitest、`vite build` 退出码全 0），10+ 次清理 0 `EPERM`；`verify-*` 诚实拦下前后端 `CompareResponse` 字段偏差
