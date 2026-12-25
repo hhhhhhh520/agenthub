@@ -108,7 +108,7 @@ export interface TaskContract {
 - 技术栈、`declaredFiles` 后缀、验收命令一致。
 - 禁止“规格要求后端，计划只有前端”这类覆盖缺口。
 
-> **已知缺口（2026-12-25 根因调研）**：① 未校验验收命令与声明文件的可满足性（`pytest`/`npm test` 未声明测试文件、`npm run build` 缺入口文件会导致不可满足契约与纠偏死循环）；② `requirements` 由架构师自写、覆盖校验是自证的，规格只做关键词检测且截断 8,000/12,000 字符；③ 架构方案只进聊天消息不落盘，下游只拿被截断到 4,000–6,500 字符的依赖块；④ 纠偏是清空 worktree + 作废 CLI 会话 + 整任务重写而非增量修复。详见 [任务失败根因调研](../reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 Phase 2.10（`docs/TODO-NEXT.md`）。
+> **已知缺口（2026-12-25 根因调研）**：① 未校验验收命令与声明文件的可满足性（`pytest`/`npm test` 未声明测试文件、`npm run build` 缺入口文件会导致不可满足契约与纠偏死循环）；② `requirements` 由架构师自写、覆盖校验是自证的，规格只做关键词检测且截断 8,000/12,000 字符；③ 架构方案只进聊天消息不落盘，下游只拿被截断到 4,000–6,500 字符的依赖块；④ 纠偏是清空 worktree + 作废 CLI 会话 + 整任务重写而非增量修复。详见 [任务失败根因调研](../reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 Phase 2.10（`docs/TODO-NEXT.md`）。**2026-12-25 Batch 1–3 进展**：已落地验收命令可满足性硬校验、规格 32k 上限+原文件 Read 指针、架构方案落盘共享事实源、依赖块骨架优先配额截断（含骨架 12k）、默认 `schemaMode=soft` + `blocked_reason` 约束、增量纠偏与同因两连击止损、Gate 2 上限明确 failed、redo 保留契约 acceptance、`allowedScopes` 目录范围审计、显式执行意图确定性入口；仍余规格小节需求自动派生、结构化结果独立通道、验证左移/2B 实跑、更广路由守卫收敛及 A/B 复验（待确认模型/额度）。
 
 ### 3.3 禁止有损回退
 

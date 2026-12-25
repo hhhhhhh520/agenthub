@@ -26,6 +26,8 @@ export interface RawPlanTask {
   requirement_ids?: string[]
   declared_files?: string[]
   declaredFiles?: string[]
+  allowed_scopes?: string[]
+  allowedScopes?: string[]
   output_schema?: string[]
   outputSchema?: string[]
   required_tools?: string[]

@@ -28,6 +28,8 @@ import type {
   RawPlanTask,
   RawArchitectPlan,
 } from '@/lib/contracts/plan-schema'
+import { normalizeScopePattern, scopesOverlap } from '@/lib/contracts/file-scopes'
+import { checkTaskAcceptanceSatisfiability } from './plan-satisfiability'
 
 export type {
   PlanRequirement,
@@ -56,8 +58,11 @@ export type PlanValidationErrorCode =
   | 'CAPABILITY_MISMATCH'
   | 'OVERLAPPING_FILES_WITHOUT_DEPENDENCY'
   | 'MISSING_ACCEPTANCE_COMMAND'
+  | 'UNSATISFIABLE_ACCEPTANCE_COMMAND'
   | 'UNSAFE_ACCEPTANCE_COMMAND'
   | 'TECH_STACK_MISMATCH'
+  | 'INVALID_ALLOWED_SCOPE'
+  | 'OVERLAPPING_ALLOWED_SCOPES'
   | 'MISSING_CROSS_STACK_CONTRACT'
 
 export interface PlanValidationError {
@@ -348,6 +353,24 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
       .filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
       .map(f => f.trim())
 
+    const rawScopes = rawTask.allowed_scopes ?? rawTask.allowedScopes ?? []
+    const allowedScopes: string[] = []
+    if (Array.isArray(rawScopes)) {
+      for (const rawScope of rawScopes) {
+        if (typeof rawScope !== 'string' || !rawScope.trim()) continue
+        const normalized = normalizeScopePattern(rawScope)
+        if (!normalized) {
+          errors.push({
+            code: 'INVALID_ALLOWED_SCOPE',
+            taskId: rawKey,
+            message: `任务 #${rawKey} 的 allowedScopes 不合法（须为工作区内相对目录范围，如 tests/** 或 frontend/src/**）：${rawScope}`,
+          })
+          continue
+        }
+        if (!allowedScopes.includes(normalized)) allowedScopes.push(normalized)
+      }
+    }
+
     const outputSchemaArr = (rawTask.output_schema ?? rawTask.outputSchema ?? [])
       .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
 
@@ -383,7 +406,10 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
       derivedTools.add('Bash')
     }
 
-    const schemaMode = rawTask.schema_mode ?? rawTask.schemaMode ?? (outputSchemaArr.length > 0 ? 'hard' : 'none')
+    // Default schemaMode is `soft`: real deliverables/commands are enforced hard by
+    // proof-of-done, while missing trailing JSON blocks only warn instead of failing
+    // a whole task (Phase 2.10 P0). Explicit `schema_mode: "hard"` is still honored.
+    const schemaMode = rawTask.schema_mode ?? rawTask.schemaMode ?? (outputSchemaArr.length > 0 ? 'soft' : 'none')
 
     const contract: TaskContract = {
       version: 1,
@@ -396,6 +422,7 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
       capabilities: {
         requiredTools: [...derivedTools],
         allowedPaths: declaredFiles,
+        ...(allowedScopes.length > 0 ? { allowedScopes } : {}),
         allowNetwork: false,
         allowBackgroundProcesses: false,
       },
@@ -446,6 +473,7 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
       assignedAgent: assignedName,
       dependencies: mappedDeps,
       declaredFiles,
+      ...(allowedScopes.length > 0 ? { allowedScopes } : {}),
       outputSchema: outputSchemaArr.length > 0 ? JSON.stringify(outputSchemaArr) : undefined,
       batch: 0,
     }
@@ -464,31 +492,63 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     })
   }
 
-  // Overlapping files must have an explicit dependency edge (direct or transitive)
+  let ancestors = new Map<string, Set<string>>()
+  let draftById = new Map<string, (typeof draftTasks)[number]>()
   if (sortedScheduled.length === draftTasks.length) {
-    const ancestors = buildReachability(sortedScheduled)
+    ancestors = buildReachability(sortedScheduled)
+    draftById = new Map(draftTasks.map(d => [d.scheduled.id, d]))
     for (let i = 0; i < draftTasks.length; i++) {
       for (let j = i + 1; j < draftTasks.length; j++) {
         const a = draftTasks[i]
         const b = draftTasks[j]
+        const ordered =
+          ancestors.get(a.scheduled.id)?.has(b.scheduled.id)
+          || ancestors.get(b.scheduled.id)?.has(a.scheduled.id)
+        if (ordered) continue
+
         const aFiles = new Map(a.scheduled.declaredFiles.map(f => [normalizeFileKey(f), f]))
         const shared: string[] = []
         for (const f of b.scheduled.declaredFiles) {
           const k = normalizeFileKey(f)
           if (aFiles.has(k)) shared.push(f)
         }
-        if (shared.length === 0) continue
-        const ordered =
-          ancestors.get(a.scheduled.id)?.has(b.scheduled.id)
-          || ancestors.get(b.scheduled.id)?.has(a.scheduled.id)
-        if (!ordered) {
+        if (shared.length > 0) {
           errors.push({
             code: 'OVERLAPPING_FILES_WITHOUT_DEPENDENCY',
             taskId: `${a.rawKey},${b.rawKey}`,
             message: `任务 #${a.rawKey} 与 #${b.rawKey} 声明了重叠文件 [${shared.join(', ')}]，但彼此没有依赖顺序`,
           })
         }
+
+        const aScopes = a.contract.capabilities.allowedScopes ?? []
+        const bScopes = b.contract.capabilities.allowedScopes ?? []
+        const overlappingScopes: string[] = []
+        for (const sa of aScopes) {
+          for (const sb of bScopes) {
+            if (scopesOverlap(sa, sb)) overlappingScopes.push(sa === sb ? sa : `${sa} ↔ ${sb}`)
+          }
+        }
+        if (overlappingScopes.length > 0) {
+          errors.push({
+            code: 'OVERLAPPING_ALLOWED_SCOPES',
+            taskId: `${a.rawKey},${b.rawKey}`,
+            message: `并行任务 #${a.rawKey} 与 #${b.rawKey} 的 allowedScopes 存在重叠 [${[...new Set(overlappingScopes)].join(', ')}]，但彼此没有依赖顺序；请改为互斥目录范围或声明串行依赖`,
+          })
+        }
       }
+    }
+
+    // Acceptance-command satisfiability: each command must be satisfiable from
+    // this task's + its dependency closure's declared files.
+    for (const d of draftTasks) {
+      const closureIds = [d.scheduled.id, ...(ancestors.get(d.scheduled.id) ?? [])]
+      const closureDeclaredFiles = closureIds.flatMap(id => draftById.get(id)?.scheduled.declaredFiles ?? [])
+      errors.push(...checkTaskAcceptanceSatisfiability({
+        taskId: d.rawKey,
+        commands: d.contract.acceptance.commands,
+        closureDeclaredFiles,
+        techStack,
+      }))
     }
   }
 
@@ -573,8 +633,6 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
   // edge between them), they MUST share a common upstream contract/schema ancestor task
   // (e.g. docs/api-contract.md, openapi.json, shared/types.ts) to prevent cross-stack drift.
   if (sortedScheduled.length === draftTasks.length) {
-    const ancestors = buildReachability(sortedScheduled)
-    const draftById = new Map(draftTasks.map(d => [d.scheduled.id, d]))
     const isContractTask = (d: typeof draftTasks[number]) =>
       d.scheduled.declaredFiles.some(f => CONTRACT_FILE_RE.test(f.replace(/\\/g, '/')))
       || (d.scheduled.declaredFiles.length > 0 && CONTRACT_DESC_RE.test(d.scheduled.description))

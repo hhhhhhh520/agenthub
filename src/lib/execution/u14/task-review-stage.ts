@@ -23,6 +23,11 @@ import { appendTrace } from '@/lib/contracts/task-trace'
 import { isVerificationTaskId } from '@/lib/contracts/verification-spec'
 import { auditChangedFiles, normalizePath } from '@/lib/execution/audit'
 import { runCompletionQualityGates } from '@/lib/execution/quality-gates'
+import { isPathInAllowedScopes } from '@/lib/contracts/file-scopes'
+import {
+  computeProofFailureFingerprint,
+  countConsecutiveSameProofFailures,
+} from '@/lib/execution/proof-fingerprint'
 import { changedPaths, parseList, type U14TaskRow } from './graph-helpers'
 import { resetUpstreamForBlockedTask } from './verification-rollback'
 
@@ -86,7 +91,13 @@ export async function processBatchReviewAndCompletion(
       sendEvent({ agentId: 'orchestrator', type: 'text', content: `[敏感路径越界] ${taskId}: ${sensitive.join(', ')}` })
       continue
     }
-    const undeclaredForQuarantine = [...undeclared]
+    const allowedScopes = contractByTaskId.get(taskId)?.capabilities.allowedScopes
+    const inScopeUndeclared = new Set(
+      undeclared
+        .filter(f => isPathInAllowedScopes(f, allowedScopes))
+        .map(f => normalizePath(f)),
+    )
+    const undeclaredForQuarantine = undeclared.filter(f => !inScopeUndeclared.has(normalizePath(f)))
     quarantineUndeclared(
       info.path,
       ownDeclared,
@@ -103,6 +114,7 @@ export async function processBatchReviewAndCompletion(
     const task = tasks.find(t => t.id === taskId)!
     const info = worktreeInfo.get(taskId)!
     const contract = contractByTaskId.get(taskId)!
+    const allowedScopes = contract.capabilities.allowedScopes
 
     const outcome = batchResults.results.get(taskId)
     if (!outcome || batchResults.failedTaskIds.includes(taskId)) {
@@ -148,8 +160,20 @@ export async function processBatchReviewAndCompletion(
 
     const maxCorrections = Math.min(contract.budget.maxCorrections, MAX_CORRECTION_RETRIES)
 
-    const applyCorrection = async (correctionNote: string): Promise<void> => {
-      const correctionMsg = `Orchestrator 纠偏：任务 "${task.description}" ${correctionNote}`
+    /**
+     * Correction callback.
+     * - incremental: keep the task worktree + CLI session and only reset state to
+     *   pending so the next attempt repairs on top of existing code.
+     * - reset: invalidate CLI session + destroy worktree, then rebuild from accepted.
+     * Returns true when the task was actually reset to pending; false when budget
+     * was exhausted (task is explicitly failed) or a conditional write lost a race.
+     */
+    const applyCorrection = async (
+      correctionNote: string,
+      opts?: { mode?: 'incremental' | 'reset' },
+    ): Promise<boolean> => {
+      const mode = opts?.mode ?? 'incremental'
+      const correctionMsg = `Orchestrator 纠偏（${mode === 'incremental' ? '增量修复' : '重建'}）：任务 "${task.description}" ${correctionNote}`
       await prisma.message.create({ data: { role: 'orchestrator', rawContent: correctionMsg, sessionId } })
       sendEvent({ agentId: 'orchestrator', type: 'text', content: correctionMsg })
 
@@ -160,7 +184,31 @@ export async function processBatchReviewAndCompletion(
           type: 'text',
           content: `任务 "${task.description}" 纠偏重试已达上限(${maxCorrections}次)`,
         })
-        return
+        // Never silently complete a task whose gate still demands correction.
+        if (task.status === 'reviewing') {
+          const limitNote = `纠偏重试已达上限(${maxCorrections}次)，任务停止并标记失败：${correctionNote}`
+          const failedTrace = appendTrace(task.trace || '[]', {
+            ts: new Date().toISOString(),
+            event: 'error',
+            message: limitNote,
+          })
+          const failed = await prisma.task.updateMany({
+            where: { id: taskId, status: 'reviewing' },
+            data: { status: 'failed', trace: failedTrace },
+          })
+          if (failed.count === 1) {
+            allResults.delete(taskId)
+            task.status = 'failed'
+            task.trace = failedTrace
+            sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${taskId} ${limitNote}` })
+            sendEvent({
+              agentId: 'orchestrator',
+              type: 'task_status',
+              content: JSON.stringify({ taskId, status: 'failed', reason: 'max_corrections' }),
+            })
+          }
+        }
+        return false
       }
 
       const correctionTrace = appendTrace(task.trace || '[]', {
@@ -168,7 +216,38 @@ export async function processBatchReviewAndCompletion(
         event: 'correction',
         message: correctionNote,
         attempt: retryCount + 1,
+        mode,
       })
+
+      if (mode === 'incremental') {
+        const reset = await prisma.task.updateMany({
+          where: { id: taskId, status: 'reviewing' },
+          data: {
+            status: 'pending',
+            correctionCount: retryCount + 1,
+            trace: correctionTrace,
+          },
+        })
+        if (reset.count !== 1) {
+          sendEvent({
+            agentId: 'orchestrator',
+            type: 'error',
+            content: `任务 ${taskId} 增量纠偏退回被条件写拦下（状态已被其他写者转移），弃权`,
+          })
+          return false
+        }
+        allResults.delete(taskId)
+        task.status = 'pending'
+        task.correctionCount = retryCount + 1
+        task.trace = correctionTrace
+        reviews.set(taskId, null)
+        sendEvent({
+          agentId: 'orchestrator',
+          type: 'task_status',
+          content: JSON.stringify({ taskId, status: 'pending', retryCount: retryCount + 1, mode: 'incremental' }),
+        })
+        return true
+      }
 
       const inv = await invalidateCliSession({
         taskId,
@@ -188,7 +267,7 @@ export async function processBatchReviewAndCompletion(
           type: 'error',
           content: `任务 ${taskId} 纠偏退回被条件写拦下（状态已被其他写者转移），弃权`,
         })
-        return
+        return false
       }
 
       const cleanup = await destroyTaskWorkspace({ sessionId, taskId, workspaceRoot })
@@ -225,18 +304,22 @@ export async function processBatchReviewAndCompletion(
       task.correctionCount = retryCount + 1
       task.trace = finalTrace
       task.cliSessionId = null
+      task.workspacePath = null
       reviews.set(taskId, null)
       sendEvent({
         agentId: 'orchestrator',
         type: 'task_status',
-        content: JSON.stringify({ taskId, status: 'pending', retryCount: retryCount + 1 }),
+        content: JSON.stringify({ taskId, status: 'pending', retryCount: retryCount + 1, mode: 'reset' }),
       })
+      return true
     }
 
     // Gate 1: Hard Proof of Done verification
     const ownNormalized = new Set(ownDeclared.map(normalizePath))
     const attributed = diff.files.filter(f => ownNormalized.has(normalizePath(f)))
     const undeclaredInDiff = diff.files.filter(f => !ownNormalized.has(normalizePath(f)))
+    const forbiddenInDiff = undeclaredInDiff.filter(f => !isPathInAllowedScopes(f, allowedScopes))
+    const traceBeforeProof = task.trace || '[]'
 
     const proof = await verifyTaskProof({
       contract,
@@ -247,16 +330,18 @@ export async function processBatchReviewAndCompletion(
       changedFiles: diff.files,
       outputSchema: task.outputSchema,
       auditStatus: audit.status,
-      undeclaredFiles: undeclaredInDiff,
+      undeclaredFiles: forbiddenInDiff,
     })
     const savedProof = saveTaskProof(sessionId, taskId, proof, workspaceRoot)
+    const failureFingerprint = proof.ok ? null : computeProofFailureFingerprint(proof)
     const proofSummary = proof.ok
       ? `PASS (${proof.diffState}, deliverables=${proof.deliverables.length}, commands=${proof.commands.length})`
       : `FAIL: ${proof.failureReasons.join('；').slice(0, 300)}`
-    const proofTrace = appendTrace(task.trace || '[]', {
+    const proofTrace = appendTrace(traceBeforeProof, {
       ts: new Date().toISOString(),
       event: 'proof',
       message: `${proofSummary} [sha256:${savedProof.hash.slice(0, 12)}]`,
+      ...(failureFingerprint ? { fingerprint: failureFingerprint.fingerprint } : {}),
       proof: {
         hash: savedProof.hash,
         ok: proof.ok,
@@ -301,16 +386,27 @@ export async function processBatchReviewAndCompletion(
         }
       }
 
-      if ((task.correctionCount ?? 0) < maxCorrections) {
-        await applyCorrection(proof.failureReasons.join('；'))
-        if (task.status === 'pending') continue
+      const fpInfo = failureFingerprint!
+      const previousSameFingerprint = countConsecutiveSameProofFailures(traceBeforeProof, fpInfo.fingerprint)
+      const repeatedSameCause = previousSameFingerprint >= 1
+
+      if (!repeatedSameCause && (task.correctionCount ?? 0) < maxCorrections) {
+        // Regular content/test/deliverable failures keep the worktree + CLI session
+        // (incremental repair); audit violations/unknown diff reset the workspace.
+        const correctionMode = proof.audit === 'pass' ? 'incremental' : 'reset'
+        await applyCorrection(proof.failureReasons.join('；'), { mode: correctionMode })
+        continue
       }
 
-      const failNote = `Proof of Done 未通过：${proof.failureReasons.join('；')}`
+      const classificationNote = repeatedSameCause
+        ? `；同因止损：连续命中相同失败指纹 [${fpInfo.fingerprint}]，分类=${fpInfo.label}（${fpInfo.classification}）——${fpInfo.hint}`
+        : `；失败指纹 [${fpInfo.fingerprint}]，分类=${fpInfo.label}（${fpInfo.classification}）`
+      const failNote = `Proof of Done 未通过：${proof.failureReasons.join('；')}${classificationNote}`
       const failedTrace = appendTrace(task.trace || '[]', {
         ts: new Date().toISOString(),
         event: 'error',
         message: failNote,
+        ...(repeatedSameCause ? { stopLoss: { fingerprint: fpInfo.fingerprint, classification: fpInfo.classification } } : {}),
       })
       await prisma.task.updateMany({
         where: { id: taskId, status: 'reviewing' },
@@ -320,7 +416,7 @@ export async function processBatchReviewAndCompletion(
       task.status = 'failed'
       task.trace = failedTrace
       sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${taskId} ${failNote}` })
-      sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed' }) })
+      sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed', ...(repeatedSameCause ? { reason: 'stop_loss_same_fingerprint', classification: fpInfo.classification } : {}) }) })
       continue
     }
 
@@ -359,6 +455,7 @@ export async function processBatchReviewAndCompletion(
       declaredFiles: ownDeclared,
       undeclared: [],
       cleanedUndeclared: [],
+      allowedScopes,
     })
     const successTrace = appendTrace(task.trace || '[]', { ts: new Date().toISOString(), event: 'success' })
     const reviewTrace = appendTrace(successTrace, review)

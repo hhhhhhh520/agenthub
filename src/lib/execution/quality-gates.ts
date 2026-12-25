@@ -29,7 +29,7 @@ import { isVerificationTaskId } from './verification'
  */
 
 /** A correction callback owned by the pipeline (it mutates task state / allResults / progress). */
-export type ApplyCorrection = (note: string) => Promise<void>
+export type ApplyCorrection = (note: string) => Promise<boolean | void>
 
 /** Minimal in-memory task shape the gates read or mutate. */
 export interface GateTask {

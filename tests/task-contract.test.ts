@@ -302,7 +302,7 @@ describe('TaskContract & Plan Compiler', () => {
             description: '实现 React 前端聊天与对比视图、组件测试及根目录 README.md',
             assignedAgent: '前端工程师',
             dependencies: [1],
-            declared_files: ['frontend/package.json', 'frontend/src/App.tsx', 'README.md'],
+            declared_files: ['frontend/package.json', 'frontend/index.html', 'frontend/src/App.tsx', 'frontend/src/App.test.tsx', 'README.md'],
             acceptance_commands: [
               { cwd: 'frontend', command: 'npm', args: ['test'], timeoutMs: 60_000, required: true },
               { cwd: 'frontend', command: 'npm', args: ['run', 'build'], timeoutMs: 60_000, required: true },

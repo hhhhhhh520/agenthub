@@ -176,26 +176,23 @@ afterEach(() => {
 })
 
 describe('U14 correction retry transaction', () => {
-  it('resets, invalidates, removes the worktree and stops at MAX_CORRECTION_RETRIES', async () => {
+  it('uses incremental Gate 2 corrections, keeps worktree/session, injects notes, and stops at MAX_CORRECTION_RETRIES', async () => {
     await handleExecutionU14('', 's1', [], event => state.events.push(event))
 
     expect(state.correctionCalls).toEqual(['code', 'code', 'code'])
-    expect(state.cleanupCalls).toEqual(['code', 'code', 'code'])
+    expect(state.cleanupCalls).toEqual([])
+    expect(state.invalidations).toEqual([])
     const codeAttempts = state.attemptDescriptions.filter(a => a.id === 'code')
     expect(codeAttempts).toHaveLength(4)
     expect(codeAttempts[0].description).not.toContain('[上次问题]')
+    expect(codeAttempts[1].description).toContain('[增量修复]')
     expect(codeAttempts[1].description).toContain('[上次问题] gate-1')
     expect(codeAttempts[2].description).toContain('[上次问题] gate-2')
     expect(codeAttempts[3].description).toContain('[上次问题] gate-3')
-    expect(state.invalidations).toHaveLength(3)
-    for (const data of state.invalidations) {
-      expect(data).toMatchObject({
-        status: 'pending',
-        workspacePath: null,
-        correctionCount: expect.any(Number),
-      })
-      expect(data.trace).toContain('"event":"correction"')
-    }
+    const codeTrace = JSON.parse(String(state.rows.get('code')?.trace || '[]'))
+    const corrections = codeTrace.filter((e: { event?: string }) => e.event === 'correction')
+    expect(corrections).toHaveLength(3)
+    for (const c of corrections) expect(c.mode).toBe('incremental')
 
     expect(state.rows.get('code')?.status).toBe('completed')
     expect(state.rows.get('code')?.correctionCount).toBe(0)

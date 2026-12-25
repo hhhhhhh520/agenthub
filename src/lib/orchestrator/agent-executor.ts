@@ -4,7 +4,7 @@
  */
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { prisma } from '@/lib/db'
 import { createAdapter, type StreamChunk, type AdapterConfig } from '../adapter'
 import { processRegistry } from '../adapter/process-registry'
@@ -18,6 +18,8 @@ import { buildAgentSystemPrompt } from './agent-identity'
 import { reasonToString } from './reason'
 import { isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
 import { deriveTaskContractFromTask } from '@/lib/contracts/task-contract'
+import { getSessionArchitecturePath } from '@/lib/contracts/session-artifacts'
+import { composeDependencyPrefix } from './dependency-budget'
 import { validateTaskAssignment, isReadOnlyAgent, findBestAgent } from '@/lib/contracts/agent-capabilities'
 import { getMaxParallelTasks } from '@/lib/contracts/workspace-config'
 
@@ -66,7 +68,7 @@ const AGENT_BEHAVIOR_RULES = `<role>你是 AgentHub 平台上的独立 Agent，�
     <rule>遇到阻塞立即上报，不要等待超时</rule>
     <rule>依赖其他 Agent 的产出时，明确说明需要什么、格式要求</rule>
     <rule>发现其他 Agent 的产出有问题时，指出问题但不要自行修改</rule>
-    <rule>因上游任务代码缺陷被阻塞且本任务无权修改上游文件时，在 JSON 块中填写 blocked_reason 与 blocked_targets（[{"taskId":"...","files":["..."],"reason":"..."}]），或在末尾附单行 VERIFY_TARGETS: {"failedTasks":[...]}，以便系统自动定向回退上游修复</rule>
+    <rule>blocked_reason 仅填写阻断当前任务自身验收的真实缺陷或外部阻塞；因上游任务代码缺陷被阻塞且本任务无权修改上游文件时，在 JSON 块中填写 blocked_reason 与 blocked_targets（[{"taskId":"...","files":["..."],"reason":"..."}]），或在末尾附单行 VERIFY_TARGETS: {"failedTasks":[...]}，以便系统自动定向回退上游修复；属于后续下游任务尚未实现的功能一律不要写入 blocked_reason，必须留空字符串 ""</rule>
     <rule>代码修改后运行相关测试验证</rule>
   </collaboration>
 
@@ -243,57 +245,69 @@ export async function executeTaskBatch(
 
         const safeDescription = escapeContractTags(task.description)
         const safeDeclaredFiles = task.declaredFiles?.map(f => escapeContractTags(f)) ?? []
+        const safeAllowedScopes = task.allowedScopes?.map(s => escapeContractTags(s)) ?? []
         const schemaHint = task.outputSchema
-          ? `\n\n[产出格式] 在最终回复末尾附上一个 \`\`\`json 代码块，字段必须包含：${escapeContractTags(task.outputSchema)}`
-          : ''
+          ? `\n\n[产出格式]（建议，soft 非硬门）如方便，请在最终回复末尾附上一个 \`\`\`json 代码块，字段包含：${escapeContractTags(task.outputSchema)}。blocked_reason 仅在阻断当前任务自身验收时填写，属于下游任务的未实现项必须留空字符串 ""。`
+          : '\n\n[阻塞约定] 若当前任务被真实缺陷或外部条件阻塞无法验收，请在回复末尾附 ```json 代码块并填写非空 blocked_reason；属于后续下游任务尚未实现的功能不要填 blocked_reason。'
 
         const fileConstraint = safeDeclaredFiles.length > 0
-          ? `[任务边界] 只能修改: ${safeDeclaredFiles.join(', ')}。禁止修改其他文件。\n\n`
+          ? `[任务边界] 只能修改: ${safeDeclaredFiles.join(', ')}。禁止修改其他文件${safeAllowedScopes.length > 0 ? `；允许在目录范围 [${safeAllowedScopes.join(', ')}] 内新增普通文件（敏感路径除外）` : ''}。\n\n`
           : ''
 
+        let sharedTruthConstraint = ''
+        if (chatSessionId) {
+          try {
+            const archPath = getSessionArchitecturePath(chatSessionId)
+            if (existsSync(archPath)) {
+              sharedTruthConstraint = `[共享事实源] 架构方案已落盘：${escapeContractTags(archPath)}（动手前先 Read 该文件）。若工作区存在 docs/api-contract.md 或共享契约/类型文件，接口路径、字段名、SSE 事件名以这些实际文件为准。\n\n`
+            }
+          } catch {
+            // Best effort: missing/unreadable workspace root never blocks task dispatch.
+          }
+        }
+
         let hasCodeSkeleton = false
-        const depBlocks = task.dependencies
+        const depParts = task.dependencies
           .map(depId => {
             const upstreamResult = results.get(depId)?.result
             const meta = taskMetaMap.get(depId)
             const skeleton = meta?.codeSkeleton?.trim()
-            if (!upstreamResult && !skeleton) return ''
+            if (!upstreamResult && !skeleton) return null
             if (skeleton) hasCodeSkeleton = true
             const name = escapeContractTags(meta?.description ?? depId)
             const safeOutputSchema = meta?.outputSchema ? escapeContractTags(meta.outputSchema) : ''
             const schemaAttr = safeOutputSchema ? ` output_schema=${JSON.stringify(safeOutputSchema)}` : ''
-            const bodyParts: string[] = []
-            if (skeleton) {
-              bodyParts.push(`[上游真实代码/契约签名骨架（以实际代码为准，严禁猜测字段名）]\n${escapeContractTags(skeleton)}`)
+            return {
+              name,
+              schemaAttr,
+              skeleton: skeleton ? escapeContractTags(skeleton) : undefined,
+              summary: upstreamResult ? escapeContractTags(upstreamResult) : undefined,
             }
-            if (upstreamResult) {
-              bodyParts.push(escapeContractTags(upstreamResult))
-            }
-            return `<dependency name=${JSON.stringify(name)}${schemaAttr}>\n${bodyParts.join('\n\n')}\n</dependency>`
           })
-          .filter(Boolean)
-        const depPrefix = depBlocks.length > 0 ? depBlocks.join('\n\n') + '\n\n' : ''
+          .filter((d): d is NonNullable<typeof d> => !!d)
 
         const AUTHORITATIVE_HEADER =
           '<authoritative_input>\n' +
           '以下是 orchestrator 本轮注入的权威输入(依赖产出 + 任务边界 + 任务描述)。\n' +
           '如与你之前会话历史冲突,**以下内容为准**,历史记录作废。\n\n'
         const AUTHORITATIVE_FOOTER = '\n</authoritative_input>'
-        const innerPrompt = depPrefix + fileConstraint + safeDescription + schemaHint
-        let prompt = AUTHORITATIVE_HEADER + innerPrompt + AUTHORITATIVE_FOOTER
-
-        const MAX_PROMPT_LEN = hasCodeSkeleton ? 6500 : 4000
+        const MAX_PROMPT_LEN = hasCodeSkeleton ? 12_000 : 4_000
         const wrapperLen = AUTHORITATIVE_HEADER.length + AUTHORITATIVE_FOOTER.length
-        if (prompt.length > MAX_PROMPT_LEN && depPrefix) {
-          const tailLen = (fileConstraint + safeDescription).length
-          const allowedDepLen = Math.max(0, MAX_PROMPT_LEN - tailLen - wrapperLen)
-          const truncatedDep = depPrefix.slice(0, allowedDepLen)
-          const truncationNote = allowedDepLen < depPrefix.length
-            ? '\n[...依赖内容已截断...]\n\n'
-            : ''
-          prompt = AUTHORITATIVE_HEADER + truncatedDep + truncationNote + fileConstraint + safeDescription + AUTHORITATIVE_FOOTER
-          console.warn(`[executeTaskBatch] 依赖块已截断: ${depPrefix.length} -> ${truncatedDep.length} 字符`)
+        const tailLen = (fileConstraint + sharedTruthConstraint + safeDescription + schemaHint).length
+        const depBudget = Math.max(0, MAX_PROMPT_LEN - wrapperLen - tailLen)
+        const composedDeps = composeDependencyPrefix(depParts, depBudget)
+        if (composedDeps.truncated) {
+          console.warn(
+            `[executeTaskBatch] 依赖块已按依赖配额截断: skeleton=${composedDeps.skeletonChars} chars, summary=${composedDeps.summaryChars} chars, deps=${depParts.length}`,
+          )
         }
+        const prompt = AUTHORITATIVE_HEADER
+          + composedDeps.prefix
+          + fileConstraint
+          + sharedTruthConstraint
+          + safeDescription
+          + schemaHint
+          + AUTHORITATIVE_FOOTER
 
         try {
           for await (const chunk of withTimeout(

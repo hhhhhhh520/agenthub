@@ -4,6 +4,8 @@ export interface ScheduledTask {
   assignedAgent: string
   dependencies: string[]
   declaredFiles: string[]
+  /** Optional directory scopes (`dir/**`) allowed for extra non-sensitive outputs. */
+  allowedScopes?: string[]
   outputSchema?: string  // contract v1 §1.2 a: 简化版 JSON schema，架构师拆任务时声明
   batch: number
   /** Per-task CLI/ACP resume identifier (Task.cliSessionId). */

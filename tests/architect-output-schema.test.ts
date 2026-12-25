@@ -118,7 +118,7 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
           description: '写登录组件',
           assignedAgent: '前端',
           dependencies: [],
-          declared_files: ['src/login.tsx'],
+          declared_files: ['src/login.tsx', 'src/login.test.tsx'],
           output_schema: ['component_path:string - 组件路径', 'exports:string[] - 导出名'],
           acceptance_commands: ['npm test'],
         },
@@ -148,7 +148,7 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
           description: '写登录组件',
           assignedAgent: '前端',
           dependencies: [],
-          declared_files: ['src/login.tsx'],
+          declared_files: ['src/login.tsx', 'src/login.test.tsx'],
           acceptance_commands: ['npm test'],
           // 没有 output_schema
         },
@@ -166,8 +166,8 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
     mocks.mockExecuteSingleAgent.mockResolvedValue({ result: 'mock-arch-output' })
     mocks.mockParseJSON.mockReturnValue({
       tasks: [
-        { id: 1, description: 't1', assignedAgent: '前端', dependencies: [], declared_files: ['a.ts'], output_schema: ['x:string - x 含义'], acceptance_commands: ['npm test'] },
-        { id: 2, description: 't2', assignedAgent: '后端', dependencies: [1], declared_files: ['b.ts'], output_schema: ['y:number - y 含义'], acceptance_commands: ['npm test'] },
+        { id: 1, description: 't1', assignedAgent: '前端', dependencies: [], declared_files: ['a.ts', 'a.test.ts'], output_schema: ['x:string - x 含义'], acceptance_commands: ['npm test'] },
+        { id: 2, description: 't2', assignedAgent: '后端', dependencies: [1], declared_files: ['b.ts', 'b.test.ts'], output_schema: ['y:number - y 含义'], acceptance_commands: ['npm test'] },
       ],
     })
 
@@ -190,7 +190,7 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
           description: '写登录组件',
           assignedAgent: '前端',
           dependencies: [],
-          declared_files: ['src/login.tsx'],
+          declared_files: ['src/login.tsx', 'src/login.test.tsx'],
           acceptance_commands: ['npm test'],
         },
       ],

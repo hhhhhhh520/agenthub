@@ -1,4 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  loadTaskContract,
+  saveTaskContract,
+  type TaskContract,
+} from '@/lib/contracts/task-contract'
 
 const {
   mockTaskFindUnique, mockTaskUpdate, mockTaskFindMany, mockTaskUpdateMany,
@@ -503,6 +511,70 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
     const resTraversal = await POST(makeReq({ declaredFiles: ['../secret.env'] }), params)
     expect(resTraversal.status).toBe(400)
     expect(mockHandleExecution).not.toHaveBeenCalled()
+  })
+
+  it('preserves stored contract acceptance.commands / requirementIds / schemaMode when redo patches declaredFiles', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'agenthub-redo-contract-'))
+    try {
+      vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+      vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', tempRoot)
+      const storedContract: TaskContract = {
+        version: 1,
+        taskId: 't1',
+        requirementIds: ['req-1'],
+        intent: { goal: '实现页面并跑测试', nonGoals: [] },
+        capabilities: {
+          requiredTools: ['Read', 'Write', 'Bash'],
+          allowedPaths: ['src/a.ts'],
+          allowedScopes: ['src/**'],
+          allowNetwork: false,
+          allowBackgroundProcesses: false,
+        },
+        deliverables: [
+          { path: 'src/a.ts', kind: 'file', required: true, mustChange: true },
+        ],
+        acceptance: {
+          commands: [{ cwd: '.', command: 'pytest', args: ['-q'], timeoutMs: 60_000, required: true }],
+          schemaMode: 'soft',
+          allowNoChange: false,
+        },
+        budget: { maxCorrections: 3, deadlineMs: 900_000 },
+        cleanup: { worktree: true, terminateProcesses: true },
+      }
+      const saved = saveTaskContract('s1', storedContract, tempRoot)
+      const trace = JSON.stringify([
+        { ts: '2026-12-25T00:00:00.000Z', event: 'contract', message: `v1 sha256:${saved.hash.slice(0, 12)}`, contract: { contractId: 't1', hash: saved.hash, version: 1, path: saved.path } },
+        { ts: '2026-12-25T00:00:01.000Z', event: 'proof', fingerprint: 'cmd:pytest:exit=5', proof: { hash: 'h', ok: false, diffState: 'changed', summary: 'FAIL' } },
+      ])
+      mockTaskFindUnique
+        .mockResolvedValueOnce({
+          id: 't1', sessionId: 's1', status: 'failed', description: '实现页面并跑测试',
+          assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+          declaredFiles: '["src/a.ts"]', outputSchema: null, trace,
+        })
+        .mockResolvedValueOnce({ id: 't1', status: 'completed' })
+      mockTaskFindMany.mockResolvedValue([])
+      mockTaskUpdate.mockResolvedValue({})
+
+      const res = await POST(makeReq({ declaredFiles: ['src/a.ts', 'src/a.test.ts'] }), params)
+      expect(res.status).toBe(200)
+
+      const updated = loadTaskContract('s1', 't1', tempRoot)
+      expect(updated).not.toBeNull()
+      expect(updated!.acceptance.commands).toEqual([
+        { cwd: '.', command: 'pytest', args: ['-q'], timeoutMs: 60_000, required: true },
+      ])
+      expect(updated!.acceptance.schemaMode).toBe('soft')
+      expect(updated!.requirementIds).toEqual(['req-1'])
+      expect(updated!.capabilities.allowedPaths).toEqual(['src/a.ts', 'src/a.test.ts'])
+      expect(updated!.capabilities.allowedScopes).toEqual(['src/**'])
+      expect(updated!.deliverables).toEqual([
+        { path: 'src/a.ts', kind: 'file', required: true, mustChange: true },
+        { path: 'src/a.test.ts', kind: 'test', required: true, mustChange: true },
+      ])
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
   })
 
   it('still rejects ordinary completed task redo even when declaredFiles is provided', async () => {

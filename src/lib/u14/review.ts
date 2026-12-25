@@ -5,6 +5,8 @@
  * changes. The latest `event: "review"` entry wins.
  */
 
+import { isPathInAllowedScopes } from '@/lib/contracts/file-scopes'
+
 export type ReviewStatus = 'pending' | 'accepted' | 'rejected' | 'rolled_back' | 'not_applicable'
 
 export interface ReviewEvent {
@@ -31,10 +33,17 @@ export interface BuildReviewEventInput {
   declaredFiles: string[]
   undeclared: string[]
   cleanedUndeclared: string[]
+  /** Optional allowed directory scopes covering extra in-scope outputs. */
+  allowedScopes?: string[]
 }
 
 /** Build the review event written together with Task.completed in one DB write. */
 export function buildReviewEvent(input: BuildReviewEventInput): ReviewEvent {
+  const inAllowedScope =
+    input.files.length > 0
+    && input.declaredFiles.length === 0
+    && isPathInAllowedScopes(input.files[0], input.allowedScopes)
+    && input.files.every(f => isPathInAllowedScopes(f, input.allowedScopes))
   const review: ReviewEvent = {
     ts: new Date().toISOString(),
     event: 'review',
@@ -51,7 +60,7 @@ export function buildReviewEvent(input: BuildReviewEventInput): ReviewEvent {
     undeclared: input.undeclared,
     cleanedUndeclared: input.cleanedUndeclared,
   }
-  if (input.declaredFiles.length === 0 && input.files.length > 0) {
+  if (input.declaredFiles.length === 0 && input.files.length > 0 && !inAllowedScope) {
     review.acceptBlockedReason = 'no_declared_files'
   }
   return review

@@ -6,6 +6,8 @@
  * - `task-review-stage.ts`: quarantine, Proof of Done, secondary quality gates, correction retry
  * - `verification-rollback.ts`: targeted cross-stack verification failure rollback
  */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { prisma } from '@/lib/db'
 import { executeTaskBatch, type PriorTaskMeta } from '@/lib/orchestrator'
 import { enforceFileOverlap } from '@/lib/orchestrator/scheduler'
@@ -19,6 +21,7 @@ import {
   readMeta,
   writeMeta,
 } from '@/lib/u14/workspace'
+import { getWorkspacePaths, samePath } from '@/lib/u14/paths'
 import {
   destroyTaskWorkspace,
   retryPendingWorkspaceCleanups,
@@ -122,6 +125,8 @@ export async function handleExecutionU14(
   let cancelled = false
   const reviews = reviewByTask(tasks)
   const cleanupDeferredTaskIds = new Set<string>()
+  /** Original per-task baseline sha (dependency closure commit) for reused incremental worktrees. */
+  const baseShaByTaskId = new Map<string, string>()
 
   const refreshTasks = async () => {
     tasks = await prisma.task.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' } }) as U14TaskRow[]
@@ -147,10 +152,6 @@ export async function handleExecutionU14(
     iteration = 0
     while (iteration < maxIterations) {
       if (isSessionCancelled(sessionId)) { cancelled = true; break }
-      if (Date.now() > deadline) {
-        sendEvent({ agentId: 'orchestrator', type: 'error', content: '执行阶段超时，部分任务未完成' })
-        break
-      }
       iteration++
 
       try {
@@ -169,6 +170,10 @@ export async function handleExecutionU14(
         return parseList(t.dependencies).every(dep => tasks.find(x => x.id === dep)?.status === 'completed')
       })
       if (candidateReady.length === 0) break
+      if (Date.now() > deadline) {
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: '执行阶段超时，部分任务未完成' })
+        break
+      }
 
       // Phase 2.9 pre-dispatch gates: TaskContract hash integrity + capability matching,
       // capped by AGENTHUB_MAX_PARALLEL_TASKS so worktree + node_modules cloning never spikes unboundedly.
@@ -234,7 +239,33 @@ export async function handleExecutionU14(
       const workDirByTaskId = new Map<string, string>()
       const worktreeInfo = new Map<string, WorktreeBatchInfo>()
       try {
+        const tasksDir = getWorkspacePaths(sessionId, workspaceRoot).tasksDir
         for (const task of ready) {
+          const expectedPath = join(tasksDir, task.id)
+          const rememberedBase = baseShaByTaskId.get(task.id)
+          const reusable = !!task.workspacePath
+            && !!rememberedBase
+            && existsSync(task.workspacePath)
+            && samePath(task.workspacePath, expectedPath)
+          if (reusable) {
+            // Incremental correction: keep the existing worktree (with previous code)
+            // and continue repairing on the same branch; baseSha stays the original baseline.
+            workDirByTaskId.set(task.id, task.workspacePath!)
+            worktreeInfo.set(task.id, {
+              path: task.workspacePath!,
+              baseSha: rememberedBase!,
+              branch: `task/${task.id}`,
+            })
+            continue
+          }
+          if (existsSync(expectedPath) && !rememberedBase) {
+            // Stale/unknown worktree (e.g. after restart without reconcile): fail safe by removing it first.
+            try {
+              await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot, retryDelaysMs: [] })
+            } catch {
+              // createTaskWorktree below fails closed if the residual cannot be removed.
+            }
+          }
           const info = await createTaskWorktree({
             sessionId,
             taskId: task.id,
@@ -242,9 +273,11 @@ export async function handleExecutionU14(
             projectDir,
             workspaceRoot,
           })
+          baseShaByTaskId.set(task.id, info.baseSha)
           workDirByTaskId.set(task.id, info.path)
           worktreeInfo.set(task.id, info)
           await prisma.task.update({ where: { id: task.id }, data: { workspacePath: info.path } })
+          task.workspacePath = info.path
         }
       } catch (err) {
         const message = `隔离工作区创建失败：${err instanceof Error ? err.message : String(err)}`
@@ -326,6 +359,7 @@ export async function handleExecutionU14(
             assignedAgent: executionAgents.find(a => a.id === t.assignedAgentId)?.name || '',
             dependencies: parseList(t.dependencies),
             declaredFiles: parseList(t.declaredFiles),
+            allowedScopes: contractByTaskId.get(t.id)?.capabilities.allowedScopes,
             outputSchema: t.outputSchema ?? undefined,
             batch: 0,
             sessionId: t.cliSessionId || undefined,

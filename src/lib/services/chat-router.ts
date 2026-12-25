@@ -11,6 +11,9 @@ import { stateFromSession, applyTransitionWithOverride, canonicalCorrect, transi
 import { appendDecisionTrace, type DecisionTraceEntry } from '@/lib/orchestrator/decision-trace'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
+import { classifyExplicitIntent, resolveExplicitIntentAction } from './explicit-intent'
+
+export { isCreateAgentIntent } from './explicit-intent'
 
 function sendStopped(sendEvent: SendEvent) {
   sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止' })
@@ -29,72 +32,6 @@ export function parseDeclaredFiles(raw: string | null): string[] {
   } catch {
     return []
   }
-}
-
-const EXPLICIT_RESUME_EXECUTION_RE = /^(?:继续执行|继续|继续跑|恢复执行|开始执行|按计划执行|执行剩余任务|执行任务|resume|continue|execute)[\s，。！!]*$/i
-
-function isExplicitResumeExecutionIntent(message: string): boolean {
-  return EXPLICIT_RESUME_EXECUTION_RE.test(message.trim())
-}
-
-/**
- * 判断消息是否是"创建 Agent"意图（chat route 的路由启发式）。
- *
- * 严格约束：
- * 1. 创建动词与 Agent/智能体/助手 必须在同一分句构成直接动宾关系（排除“创建可运行代码…实现手机选购助手”跨子句误判）；
- * 2. 目标词后紧接“Web 应用/网站/项目/系统/小程序/App”等软件产物时属于开发业务系统，不是添加平台角色；
- * 3. 包含“可运行代码/验收命令/EVAL_SPEC”等项目实施规格，或目标仅是泛化的“XX助手”且伴随前后端技术栈描述时，一律走编排流程。
- */
-export function isCreateAgentIntent(message: string): boolean {
-  if (!message) return false
-  const text = message.trim()
-  if (!text) return false
-
-  // 含项目规格或明确要求产出可运行代码时，必然是开发任务而非新建 Agent 配置
-  if (/可运行代码|验收命令|EVAL_SPEC/i.test(text)) return false
-
-  const softwareContextRe = /(?:前后端|前端|后端|数据库|接口|fastapi|flask|django|express|react|vue|vite|sqlite|pytest|vitest)/i
-  const appArtifactSuffixRe = /^\s*(?:["”'’）)]*\s*)?(?:web\s*)?(?:应用|网站|项目|系统|小程序|服务|页面|前端|后端|代码|仓库|app)\b/i
-
-  const clauses = text.split(/[。！？!?\r\n；;]+/)
-  for (const clause of clauses) {
-    const trimmed = clause.trim()
-    if (!trimmed) continue
-
-    // 英文显式句式：create/add a [role] agent（\b 词边界排除 AgentHub / helloAgent）
-    const enMatch = /\b(?:create|add)\s+(?:a\s+|an\s+|the\s+|new\s+)?(?:[a-z0-9_-]+\s+){0,3}agent\b/i.exec(trimmed)
-    if (enMatch) {
-      const rest = trimmed.slice(enMatch.index + enMatch[0].length)
-      if (!/^\s+(?:app|application|website|project|system|service|repo|repository)\b/i.test(rest)) {
-        return true
-      }
-    }
-
-    // 中文显式动宾句式：创建/新建/添加 + (量词/简短修饰语，不含“代码/文件/项目/实现”等词) + (智能体|agent|角色|助手)
-    const zhMatch = /(?:创建|新建|添加|新增|帮我建|建一?个)\s*(?:一?[个名位]\s*)?(?:新的?\s*)?([a-z0-9_\-\u4e00-\u9fa5\s]{0,16}?)(智能体|\bagent\b|角色|助手)/i.exec(trimmed)
-    if (!zhMatch) continue
-
-    const modifier = zhMatch[1] || ''
-    const targetNoun = zhMatch[2] || ''
-    const afterTarget = trimmed.slice(zhMatch.index + zhMatch[0].length)
-
-    // 修饰语中若已经出现代码/文件/目录/实现等宾语或二次动词，说明“创建”修饰的不是后面的角色词
-    if (/代码|文件|目录|项目|应用|网站|系统|接口|组件|页面|脚本|实现|开发|复刻|编写/.test(modifier)) {
-      continue
-    }
-    // 目标词后面紧跟“Web 应用 / 项目 / 网站”等软件形态词 -> 是在开发一个“XX助手应用”
-    if (appArtifactSuffixRe.test(afterTarget)) {
-      continue
-    }
-    // 仅命中模糊词“助手”（未显式说 Agent/智能体/角色）且上下文带有前后端开发技术栈 -> 开发业务助手项目
-    if (targetNoun === '助手' && softwareContextRe.test(text)) {
-      continue
-    }
-
-    return true
-  }
-
-  return false
 }
 
 export async function handleOrchestratorDecision(
@@ -205,6 +142,28 @@ export async function handleOrchestratorDecision(
       }
     }
 
+    // 显式执行意图入口（收敛后）：LLM 可能把「继续执行 / 确认执行」判成 self/delegate/align_*；
+    // 只要存在待执行任务且状态机允许进入 exec，由确定性表直接纠正为 execute。
+    const explicitIntent = classifyExplicitIntent(message)
+    if (
+      (explicitIntent === 'resume_execution' || explicitIntent === 'confirm_execution')
+      && decision.action !== 'execute'
+    ) {
+      const executeAllowed = applyTransition(state, 'execute').ok
+      if (executeAllowed) {
+        const pendingTaskCount = await prisma.task.count({ where: { sessionId, status: 'pending' } })
+        const override = resolveExplicitIntentAction(explicitIntent, {
+          state,
+          pendingTasks: pendingTaskCount,
+          executeTransitionAllowed: executeAllowed,
+        })
+        if (override) {
+          corrections.push({ from: decision.action, to: override.action, reason: override.reason })
+          decision = { ...decision, action: override.action, reason: override.reason }
+        }
+      }
+    }
+
     // P9-乙 序列闸门（spec v3.1）：idle 态过早 done 且零任务 → redirect 补走拆解。
     // 插入约束（F6）：canonicalCorrect 之后、与 idleExecuteGate 同层；OFF 大开关下整块跳过。
     // 【审查 A 必补】redirect 目标表内断言（F6 条款落地，防未来 TRANSITIONS 改动后静默落 escalate）：
@@ -244,18 +203,12 @@ export async function handleOrchestratorDecision(
       }
     }
 
-    // If delegate is chosen in execution phase while pending tasks remain and the user explicitly
-    // asked to continue/resume execution, redirect to `execute` instead of bypassing U14 worktrees.
+    // Delegate in execution with pending tasks: keep a visible reason; explicit
+    // 「继续执行/确认执行」 is already overridden deterministically above.
     if (decision.action === 'delegate') {
       const pendingTasks = await prisma.task.count({ where: { sessionId, status: 'pending' } })
       if (pendingTasks > 0) {
-        if (state === 'exec' && isExplicitResumeExecutionIntent(message)) {
-          const reason = `执行阶段用户明确要求继续执行且仍有 ${pendingTasks} 个待执行任务，优先推进任务板`
-          corrections.push({ from: 'delegate', to: 'execute', reason })
-          decision = { ...decision, action: 'execute', reason }
-        } else {
-          decision = { ...decision, reason: `${decision.reason}（另有${pendingTasks}个待执行任务）` }
-        }
+        decision = { ...decision, reason: `${decision.reason}（另有${pendingTasks}个待执行任务）` }
       }
     }
   }

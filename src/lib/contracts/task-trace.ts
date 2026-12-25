@@ -21,6 +21,15 @@ export interface TraceEntry {
   message?: string
   attempt?: number
   duration_ms?: number
+  /** Correction strategy recorded on `event: 'correction'` (2.10 P0). */
+  mode?: 'incremental' | 'reset'
+  /** Normalized Proof failure fingerprint recorded on `event: 'proof'` failures. */
+  fingerprint?: string
+  /** Stop-loss classification when the same fingerprint repeats consecutively. */
+  stopLoss?: {
+    fingerprint: string
+    classification: string
+  }
   verification?: {
     status: 'pass' | 'fail'
     marker: string | null

@@ -209,12 +209,28 @@ describe('U14 Resource Ownership & Lifecycle Cleanup', () => {
 
     vi.doMock('@/lib/orchestrator', () => ({
       executeTaskBatch: async () => ({
-        // Missing trailing JSON block triggers schema correction!
-        results: new Map([['arch-task', { result: '只有自由文本没有 JSON 块', sessionId: 'cli-new' }]]),
+        results: new Map([['arch-task', { result: '产出已落盘但审计越界', sessionId: 'cli-new' }]]),
         preloadedIds: [],
         failedTaskIds: [],
         failedTaskReasons: {},
       }),
+    }))
+    // Phase 2.10 P0: regular proof failures now repair incrementally; audit violation
+    // is the reset path that destroys the task worktree (where EPERM cleanup happens).
+    vi.doMock('@/lib/services/task-proof', () => ({
+      verifyTaskProof: async () => ({
+        ok: false,
+        contractHash: 'contract-hash',
+        diffState: 'changed',
+        deliverables: [],
+        commands: [],
+        schema: 'skipped',
+        audit: 'violation',
+        blockedReasons: [],
+        failureReasons: ['文件边界审计未通过（未声明或敏感文件变更: leaked.ts）'],
+        verifiedAt: new Date().toISOString(),
+      }),
+      saveTaskProof: () => ({ path: join(root, 'proof-arch-task.json'), hash: 'proof-hash' }),
     }))
     vi.doMock('@/lib/orchestrator/scheduler', () => ({ enforceFileOverlap: () => {} }))
     vi.doMock('@/lib/orchestrator/state-machine', () => ({

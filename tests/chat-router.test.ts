@@ -778,3 +778,46 @@ describe('ISSUE-028 决策失败显性回退', () => {
     expect(mockDelegateToAgent).not.toHaveBeenCalled()
   })
 })
+
+describe('Phase 2.10 P0: deterministic explicit execution intent (converged entry)', () => {
+  it('「确认执行」 in align_arch with pending tasks overrides LLM self misroute to execute', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({
+      decision: { action: 'self', message: '我没有上下文', reason: 'unclear' },
+    })
+    mockTaskCount.mockResolvedValueOnce(2)
+
+    await handleOrchestratorDecision('确认执行', 's1', agents, sendEvent, { phase: 'alignment', phaseStep: 'architect_plan' })
+
+    expect(mockTransitionToExecution).toHaveBeenCalledTimes(1)
+    expect(mockExecuteSingleAgent).not.toHaveBeenCalled()
+    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
+    const entry = JSON.parse(traceCall![0].data.decisionTrace)[0]
+    expect(entry.llmProposal).toMatchObject({ action: 'self' })
+    expect(entry.corrections).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: 'self', to: 'execute', reason: expect.stringContaining('显式确认执行意图') }),
+    ]))
+  })
+
+  it('「继续执行」 in exec with pending tasks overrides LLM self misroute to execute', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({
+      decision: { action: 'self', message: '请先确认', reason: 'unclear' },
+    })
+    mockTaskCount.mockResolvedValueOnce(1)
+
+    await handleOrchestratorDecision('继续执行', 's1', agents, sendEvent, { phase: 'execution', phaseStep: '' })
+
+    expect(mockTransitionToExecution).toHaveBeenCalledTimes(1)
+    expect(mockExecuteSingleAgent).not.toHaveBeenCalled()
+  })
+
+  it('does not override non-explicit chat messages even when pending tasks exist', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({
+      decision: { action: 'self', message: '你好', reason: 'greeting' },
+    })
+
+    await handleOrchestratorDecision('帮我看看这个接口', 's1', agents, sendEvent, { phase: 'execution', phaseStep: '' })
+
+    expect(mockExecuteSingleAgent).toHaveBeenCalledTimes(1)
+    expect(mockTransitionToExecution).not.toHaveBeenCalled()
+  })
+})

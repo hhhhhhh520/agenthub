@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest'
+import {
+  classifyExplicitIntent,
+  isCreateAgentIntent,
+  isExplicitConfirmExecutionIntent,
+  isExplicitResumeExecutionIntent,
+  resolveExplicitIntentAction,
+} from '@/lib/services/explicit-intent'
+
+describe('Phase 2.10 P0: explicit intent classifier', () => {
+  it('classifies create-agent intents while rejecting business app development prompts', () => {
+    expect(classifyExplicitIntent('帮我创建一个 Agent，负责代码审查')).toBe('create_agent')
+    expect(classifyExplicitIntent('create an agent for testing')).toBe('create_agent')
+    expect(isCreateAgentIntent('请阅读 EVAL_SPEC.md，创建可运行代码实现手机选购助手')).toBe(false)
+    expect(classifyExplicitIntent('帮我创建一个语音助手项目，包含前端和后端接口')).toBeNull()
+  })
+
+  it('classifies explicit resume/confirm execution commands', () => {
+    expect(classifyExplicitIntent('继续执行')).toBe('resume_execution')
+    expect(classifyExplicitIntent('继续')).toBe('resume_execution')
+    expect(classifyExplicitIntent('resume')).toBe('resume_execution')
+    expect(classifyExplicitIntent('确认执行')).toBe('confirm_execution')
+    expect(classifyExplicitIntent('确认方案并执行')).toBe('confirm_execution')
+    expect(classifyExplicitIntent('再帮我看看这个接口')).toBeNull()
+    expect(isExplicitResumeExecutionIntent('继续执行。')).toBe(true)
+    expect(isExplicitResumeExecutionIntent('确认执行')).toBe(false)
+    expect(isExplicitConfirmExecutionIntent('确认执行！')).toBe(true)
+  })
+})
+
+describe('Phase 2.10 P0: deterministic explicit-intent action table', () => {
+  it('redirects to execute only when pending tasks exist and the state machine allows execute', () => {
+    expect(resolveExplicitIntentAction('resume_execution', {
+      state: 'exec', pendingTasks: 2, executeTransitionAllowed: true,
+    })).toEqual({ action: 'execute', reason: expect.stringContaining('显式继续执行意图') })
+
+    expect(resolveExplicitIntentAction('confirm_execution', {
+      state: 'align_arch', pendingTasks: 1, executeTransitionAllowed: true,
+    })).toEqual({ action: 'execute', reason: expect.stringContaining('显式确认执行意图') })
+
+    expect(resolveExplicitIntentAction('resume_execution', {
+      state: 'exec', pendingTasks: 0, executeTransitionAllowed: true,
+    })).toBeNull()
+    expect(resolveExplicitIntentAction('confirm_execution', {
+      state: 'align_pm', pendingTasks: 2, executeTransitionAllowed: false,
+    })).toBeNull()
+    expect(resolveExplicitIntentAction('resume_execution', {
+      state: 'exec', pendingTasks: 2, executeTransitionAllowed: false,
+    })).toBeNull()
+    expect(resolveExplicitIntentAction('create_agent', {
+      state: 'exec', pendingTasks: 2, executeTransitionAllowed: true,
+    })).toBeNull()
+  })
+})

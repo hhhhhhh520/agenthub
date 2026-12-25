@@ -15,8 +15,17 @@ import { appendTrace } from '@/lib/execution/trace'
 import {
   deriveTaskContractFromTask,
   extractContractTrace,
+  loadTaskContract,
   saveTaskContract,
+  type TaskContract,
+  type TaskContractDeliverable,
 } from '@/lib/contracts/task-contract'
+
+const TEST_FILE_RE = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[a-z0-9]+$/i
+
+function deliverableKey(p: string): string {
+  return p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase()
+}
 
 function normalizeDeclaredFilesInput(raw: unknown): { ok: true; files: string[] } | { ok: false; error: string } {
   if (!Array.isArray(raw)) {
@@ -244,13 +253,41 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
       updateData.result = null
     }
     // Keep stored TaskContract hash aligned when declaredFiles are updated on redo.
-    if (extractContractTrace(task.trace)) {
-      const updatedContract = deriveTaskContractFromTask({
+    // If a contract was already persisted, patch ONLY allowedPaths + deliverables so
+    // acceptance.commands / requirementIds / schemaMode are never dropped by a redo.
+    const traceRef = extractContractTrace(task.trace)
+    let storedContract: TaskContract | null = null
+    try {
+      storedContract = loadTaskContract(sessionId, taskId)
+    } catch {
+      storedContract = null
+    }
+    if (storedContract || traceRef) {
+      const base: TaskContract = storedContract ?? deriveTaskContractFromTask({
         id: task.id,
         description: updateData.description ?? task.description,
         declaredFiles: effectiveDeclaredFiles,
         outputSchema: task.outputSchema ?? null,
       })
+      const existingByKey = new Map(base.deliverables.map(d => [deliverableKey(d.path), d]))
+      const patchedDeliverables: TaskContractDeliverable[] = [
+        ...effectiveDeclaredFiles.map(p => {
+          const previous = existingByKey.get(deliverableKey(p))
+          return previous
+            ? { ...previous, path: p }
+            : { path: p, kind: TEST_FILE_RE.test(p) ? 'test' as const : 'file' as const, required: true, mustChange: true }
+        }),
+        ...base.deliverables.filter(d => d.kind === 'command-result'),
+      ]
+      const updatedContract: TaskContract = {
+        ...base,
+        taskId: task.id,
+        capabilities: {
+          ...base.capabilities,
+          allowedPaths: effectiveDeclaredFiles,
+        },
+        deliverables: patchedDeliverables,
+      }
       const saved = saveTaskContract(sessionId, updatedContract)
       updateData.trace = appendTrace(task.trace || '[]', {
         ts: new Date().toISOString(),

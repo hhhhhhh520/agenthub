@@ -2,8 +2,6 @@
  * Alignment step 2 (`align_decompose`): architect plan generation, JSON repair loop,
  * Plan Compiler validation, atomic Task + verify + TaskContract persistence, and plan presentation.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 import { prisma } from '@/lib/db'
 import { executeSingleAgent, decomposeTasks, parseJSON, formatArchitectPlan } from '@/lib/orchestrator'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
@@ -16,7 +14,9 @@ import {
   saveTaskContract,
   type TaskContract,
 } from '@/lib/contracts/task-contract'
+import { saveSessionArchitecture } from '@/lib/contracts/session-artifacts'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
+import { readProjectSpecIfPresent } from '../project-spec'
 import type { AgentConfig } from '@/lib/adapter/types'
 import type { SendEvent } from '../review'
 import {
@@ -38,23 +38,6 @@ import {
 } from './plan-protocol'
 
 const MAX_PLAN_REPAIR_ATTEMPTS = 2
-
-function readProjectSpecIfPresent(projectDir?: string | null): string | undefined {
-  const dir = projectDir?.trim()
-  if (!dir) return undefined
-  const candidates = ['EVAL_SPEC.md', 'SPEC.md', 'PRD.md', 'docs/EVAL_SPEC.md']
-  for (const name of candidates) {
-    try {
-      const full = join(/* turbopackIgnore: true */ dir, name)
-      if (existsSync(full) && statSync(full).isFile()) {
-        return readFileSync(full, 'utf8').slice(0, 12_000)
-      }
-    } catch {
-      // Ignore unreadable spec files
-    }
-  }
-  return undefined
-}
 
 export async function handleArchitectPlan(
   message: string,
@@ -92,10 +75,13 @@ export async function handleArchitectPlan(
     const workDir = session?.projectDir && session.projectDir.trim()
       ? session.projectDir.trim()
       : process.cwd()
-    const specText = readProjectSpecIfPresent(session?.projectDir)
+    const specInfo = readProjectSpecIfPresent(session?.projectDir)
+    const specText = specInfo?.text
+    const specPath = specInfo?.relativePath
     const archPrompt = buildArchitectPlanPrompt({
       requestText: originalRequest,
       specText,
+      specPath,
       agents,
     })
 
@@ -158,6 +144,7 @@ export async function handleArchitectPlan(
         const repairPrompt = buildArchitectRepairPrompt({
           requestText: originalRequest,
           specText,
+          specPath,
           architectureText: preservedArchText,
           agents,
           diagnosticErrors: lastDiagnostics,
@@ -174,7 +161,16 @@ export async function handleArchitectPlan(
         candidateOutput = repaired.result
       }
 
-      if (!compiledOk) {
+      if (compiledOk) {
+        if (architectureSummary.trim()) {
+          try {
+            const savedArch = saveSessionArchitecture(sessionId, architectureSummary)
+            console.info(`[alignment] 架构方案已落盘共享事实源：${savedArch.path} (${savedArch.chars} chars)`)
+          } catch (archErr) {
+            console.warn('[alignment] 架构方案落盘失败（不阻断计划派发）:', archErr instanceof Error ? archErr.message : String(archErr))
+          }
+        }
+      } else {
         const reasonText = lastDiagnostics.join('；') || '架构师未输出有效 plan.json'
         const planInvalidMsg = `PLAN_INVALID：任务计划校验未通过，已拒绝创建不完整计划（${reasonText}）`
         await prisma.message.create({ data: { role: 'orchestrator', rawContent: `[REPLAN]${planInvalidMsg}`, sessionId } })

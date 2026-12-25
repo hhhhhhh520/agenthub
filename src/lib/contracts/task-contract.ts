@@ -70,6 +70,8 @@ export interface TaskContract {
   capabilities: {
     requiredTools: string[]
     allowedPaths: string[]
+    /** Optional directory scopes (`dir/**`) for allowed extra outputs beyond declaredPaths. */
+    allowedScopes?: string[]
     allowNetwork: boolean
     allowBackgroundProcesses: boolean
   }
@@ -150,6 +152,10 @@ export function isValidTaskContract(value: unknown): value is TaskContract {
   if (!Array.isArray(c.requirementIds)) return false
   if (!c.intent || typeof c.intent !== 'object') return false
   if (!c.capabilities || typeof c.capabilities !== 'object') return false
+  const caps = c.capabilities as Record<string, unknown>
+  if (caps.allowedScopes !== undefined) {
+    if (!Array.isArray(caps.allowedScopes) || caps.allowedScopes.some(s => typeof s !== 'string')) return false
+  }
   if (!Array.isArray(c.deliverables)) return false
   if (!c.acceptance || typeof c.acceptance !== 'object') return false
   if (!c.budget || typeof c.budget !== 'object') return false
