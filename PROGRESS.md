@@ -364,13 +364,15 @@
 | 双平台预跑（OpenCode 免费 + 本地 Spark X2.6，无 Codex） | 同一份 `EVAL_SPEC.md` 跑通 `VERIFY_RESULT: PASS → phase=done`：5/5 任务有 `proof.json`（pytest 60 passed / vitest 19 passed / build 退出码 0），projectDir 零污染；2A、2C 实测生效，2B 未自然触发；暴露计划契约可满足性缺口（验收命令未声明测试文件），人工补声明后继续。**有 1 次人工介入，不宣称全自动。**[预跑报告](docs/reports/2026-12-24-two-platform-prerun/README.md) | 2026-12-24 |
 | 主流多 Agent 项目差距调研 | 对比 Multica（约 62k star，团队 coding-agent 工作台，31 CLI/daemon/看板/Autopilots/RBAC/自托管）、OpenHands（约 94k，Agent Canvas/SDK/Docker 沙箱/ACP）、DeerFlow 2.0（约 86k，super agent harness/skills/记忆/持久队列）、LangGraph/CrewAI/MetaGPT/AutoGen（AutoGen 归档、MetaGPT 停滞）及本地 worktree 管理器：AgentHub 独有强项是可验证交付闭环，平台层/生态层/成熟度落后 1–2 代；建议先做深 P0 再补 P1/P2。[差距报告](docs/reports/2026-12-25-mainstream-multi-agent-gap/README.md) | 2026-12-25 |
 | 任务失败根因调研 | 统计 3 轮评测 6/6/5 任务：20 次 Proof 失败约 75% 非业务代码问题（schema 6、边界/只读/跨任务阻塞 5、契约与验收命令矛盾 4），真实测试失败仅约 5；12-07 强模型组仍 29 次启动/任务最多 9 次、未到 done。根因=失忆式多角色交接（架构不落盘、依赖块 4k–6.5k 截断、角色写死技术栈）+ 静态不可满足契约（自证需求/全量文件白名单/3–7 大任务）+ 推倒重写式纠偏 + 末尾 JSON 硬门 + LLM 路由补丁。产出 Phase 2.10 P0 计划。[根因报告](docs/reports/2026-12-25-why-tasks-fail-root-cause/README.md) | 2026-12-25 |
+| Phase 2.10 P0 Batch 1–3（`3cd291f`） | 落地：验收命令可满足性硬校验（pytest/JS 测试文件、package.json、Vite index.html、cwd 闭包）、规格 32k+原文件 Read 指针、架构落盘 `contracts/<sessionId>/architecture.md` 注入下游、依赖块骨架优先+摘要均分（含骨架 12k）、预设角色去技术栈+运行时清洗旧预设、默认 `schemaMode=soft`+`blocked_reason` 约束、增量纠偏+同因两连击止损分类、Gate2 上限明确 failed、redo 保留契约 acceptance/requirementIds/schemaMode、allowedScopes 目录范围审计与敏感硬拦、显式执行意图确定性 action 表。全量 188 files（186 passed / 2 skipped）/ 1,669 passed / 4 skipped，build ✓，docs:check ✓；新增 7 个测试文件并扩展既有测试（复核加固后 1,675 passed）。剩余：A/B 复验（待确认模型/额度）、2B 真实场景、规格小节需求派生、结构化结果独立通道、完整路由确定化。[TODO](docs/TODO-NEXT.md) | 2026-12-25 |
+| Phase 2.10 复核加固（`e2f25af`） | 深度复核 4 处缺陷修复：① `process-tree.ts` 仅对具体 taskId（UUID/≥16 位含数字分隔符长 slug）+ 最小长度路径生成 needle，`terminateProcessesForTask`/`terminateProcessTree` 排除当前进程与祖先进程链及 ≤4 PID（短 `code`/`frontend` 不再误杀 opencode 宿主）；② `plan-compiler.ts` 补 `allowedScopes` ↔ `declaredFiles` 并行双向交叉重叠拦截；③ `redo` 补声明同步 `allowNoChange=false` 与 `requiredTools += Write`；④ `task-review-stage.ts` Gate1 纠偏条件写竞态失败显式尝试 failed、Gate2 `batchUndeclared=forbiddenInDiff`。全量测试通过（188 files / 1,675 passed / 4 skipped，build ✓，改动文件 ESLint 0 error） | 2026-12-25 |
 
 ### ⏳ 进行中
 
 | 任务 | 状态 |
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
-| 复杂项目完整验收 | 12-24 双平台预跑首次走通 `completed → phase=done`，但需人工补声明任务契约一次，2B 未自然触发；12-25 根因/差距调研已定 P0（Phase 2.10：共享事实源、可满足契约、增量纠偏、结构化结果、路由确定化），待实施后同规格 A/B 复验；Codex 额度耗尽，三模型正式验收待补。 |
+| 复杂项目完整验收 | 12-24 双平台预跑首次走通 `completed → phase=done`，但需人工补声明任务契约一次，2B 未自然触发；12-25 Phase 2.10 P0 Batch 1–3 + 复核加固已落地（可满足性/共享事实源/增量纠偏+止损/默认 soft/allowedScopes/显式意图/进程清理防误杀），测试全绿但尚未做同规格 A/B 复验与 2B 真实场景；Codex 额度耗尽，三模型正式验收与 A/B 模型选择待用户确认。 |
 
 ### 📋 待办（2026-09-20 更新）
 

@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-12-07）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化、P0–P2 代码瘦身、4 层单向分层重构及 2B/2A/2C 能力升级已收口；2026-12-24 双平台预跑（OpenCode 免费 + 本地 Spark，无 Codex）2A/2C 实测通过、2B 未自然触发并暴露计划契约可满足性缺口；2026-12-25 完成主流项目差距与任务失败根因调研并落地 Phase 2.10 P0 Batch 1–3（A/B 复验与 2B 实跑待做；不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**181 files (179 passed / 2 skipped) / 1,624 passed / 4 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化、P0–P2 代码瘦身、4 层单向分层重构及 2B/2A/2C 能力升级已收口；2026-12-24 双平台预跑（OpenCode 免费 + 本地 Spark，无 Codex）2A/2C 实测通过、2B 未自然触发并暴露计划契约可满足性缺口；2026-12-25 完成主流项目差距与任务失败根因调研并落地 Phase 2.10 P0 Batch 1–3 及深度复核加固（A/B 复验与 2B 实跑待做；不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**188 files (186 passed / 2 skipped) / 1,675 passed / 4 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -209,7 +209,7 @@
 ### 2.7.5 质量门 parity
 
 - [x] U14 与 legacy 统一顺序：schema → structured monitor → structured correction / LLM review → preflight（`runCompletionQualityGates`）。
-- [x] 纠偏：重置任务、invalidate CLI session、删除旧 worktree、从 accepted + 依赖闭包重建，最多 3 次。
+- [x] 纠偏：重置任务、invalidate CLI session、删除旧 worktree、从 accepted + 依赖闭包重建，最多 3 次（2026-12-25 Phase 2.10 起改为：常规 Proof 失败保留 worktree/会话做增量修复；仅 audit 越界/未知 diff 或上游回退走重建；同因两连击止损为 failed）。
 - [x] 补齐 U14 `start` trace，保证 gate 事件序列可对齐。
 - [x] 确定性 parity harness 通过，覆盖验证标记、redo 清理、gate 顺序和 U14 纠偏事务。
 
@@ -283,8 +283,9 @@
 > 依据：[任务失败根因调研](reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 [主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md)。结论：3 轮评测 20 次 Proof 失败约 75% 是 schema/契约/边界/跨任务协作问题而非业务代码错误；主因是"失忆式多角色交接 + 静态不可满足契约 + 推倒重写式纠偏"。先修这层，再谈平台化。
 
 - [x] **共享事实源（协作协议）**：架构方案落盘 `<workspaceRoot>/contracts/<sessionId>/architecture.md`（不污染 `projectDir`），下游任务 prompt 注入该路径与 `docs/api-contract.md` 指针；依赖块改为**骨架优先完整保留 + 剩余额度均分给文字总结**（含骨架上限 12,000 字符，取消 4k/6.5k 整段截断）；预设角色 `prisma/seed.ts` 去掉写死 Node/Express/Prisma 与 TailwindCSS，并在 `buildAgentSystemPrompt` 运行时兼容清洗旧 DB 预设提示。
-- [x] **计划可满足性 + 目录范围契约**：`plan-compiler.ts` 校验 `pytest`（Python 测试文件）/`vitest`/`jest`/`npm test`（JS/TS 测试文件）在任务或依赖闭包（非 `.` cwd 限定在该目录）内已声明测试文件、`npm run build`/`vite build` 声明 `package.json` 与 Vite `index.html`、非 `.` cwd 存在于声明路径（`UNSATISFIABLE_ACCEPTANCE_COMMAND`）；`schemaMode` 默认 `soft`（显式 `hard` 仍保留）；规格读取/提示上限 12k/8k → 32k，超长时在 prompt 显式给出规格文件路径让架构师 Read 原文件；新增可选 `capabilities.allowedScopes`（如 `tests/**`、`frontend/src/**`），并行任务 scopes 重叠报 `OVERLAPPING_ALLOWED_SCOPES`，目录内普通新增文件不隔离并进入 Diff/Accept，敏感路径仍硬拦截；prompt 改为垂直切片建议（≤6 源文件 + 测试）。
-- [x] **增量纠偏 + 止损**：常规 Proof 失败（audit=pass）保留 task worktree 与 `cliSessionId`，只重置为 pending 并在下次提示注入失败命令/退出码/stderr 摘要（`[增量修复]`）；基于归一化失败指纹（如 `cmd:pytest:exit=5`、`deliverable:missing:...`）连续两次同因直接标 `failed` 并分类（实现故障 vs 契约/交付缺口）；audit 越界/未知 diff 仍走清 worktree + 作废会话重建；Gate 2 达到 `maxCorrections` 仍要求纠偏时明确标 `failed`（不再静默 completed）；`redo` 更新 `declaredFiles` 时基于已存契约只 patch `allowedPaths`/`deliverables`，完整保留 `acceptance.commands`/`requirementIds`/`schemaMode`。
+- [x] **计划可满足性 + 目录范围契约**：`plan-compiler.ts` 校验 `pytest`（Python 测试文件）/`vitest`/`jest`/`npm test`（JS/TS 测试文件，非 `.` cwd 限定在该目录）在任务或依赖闭包内已声明测试文件、`npm run build`/`vite build` 声明 `package.json` 与 Vite `index.html`、非 `.` cwd 存在于声明路径（`UNSATISFIABLE_ACCEPTANCE_COMMAND`）；`schemaMode` 默认 `soft`（显式 `hard` 仍保留）；规格读取/提示上限 12k/8k → 32k，超长时在 prompt 显式给出规格文件路径让架构师 Read 原文件；新增可选 `capabilities.allowedScopes`（如 `tests/**`、`frontend/src/**`），并行任务 scopes 重叠或**任一任务 allowedScopes 覆盖另一并行任务的 declaredFiles**均报 `OVERLAPPING_ALLOWED_SCOPES`，目录内普通新增文件不隔离并进入 Diff/Accept，敏感路径仍硬拦截；prompt 改为垂直切片建议（≤6 源文件 + 测试）。
+- [x] **增量纠偏 + 止损**：常规 Proof 失败（audit=pass）保留 task worktree 与 `cliSessionId`，只重置为 pending 并在下次提示注入失败命令/退出码/stderr 摘要（`[增量修复]`）；基于归一化失败指纹（如 `cmd:pytest:exit=5`、`deliverable:missing:...`）连续两次同因直接标 `failed` 并分类（实现故障 vs 契约/交付缺口）；audit 越界/未知 diff 仍走清 worktree + 作废会话重建；Gate 2 达到 `maxCorrections` 仍要求纠偏时明确标 `failed`（不再静默 completed）；Gate 1 增量纠偏条件写竞态失败时显式尝试 `failed` 而非静默 `continue`；Gate 2 `batchUndeclared` 统一传 `forbiddenInDiff`；`redo` 更新 `declaredFiles` 时基于已存契约只 patch `allowedPaths`/`deliverables`，并同步 `allowNoChange`（原无声明路径新增文件时置 false）与 `requiredTools`（补 `Write`），完整保留 `acceptance.commands`/`requirementIds`/`schemaMode`/`allowedScopes`。
+- [x] **复核加固（2026-12-25）**：`process-tree.ts` 仅对具体 taskId（UUID/UUID 变体或 ≥16 位含数字/分隔符的长 slug）生成命令行 needle，路径 needle 设最小长度；`terminateProcessesForTask`/`terminateProcessTree` 排除当前进程及其祖先进程链与 ≤4 PID；`allowedScopes` ↔ `declaredFiles` 并行双向交叉重叠拦截；`redo` 契约能力字段同步；回归测试覆盖（`tests/process-tree.test.ts`、`tests/plan-satisfiability.test.ts`、`tests/api-task-redo.test.ts`、`tests/u14-incremental-correction.test.ts`、`tests/allowed-scopes-review.test.ts`）。
 - [ ] **结构化结果独立通道（未做）**：MCP 工具或独立抽取 `implemented_files/blocked_reason` 尚未实现；当前以默认 `schemaMode=soft` + `blocked_reason` 独立强解析 + Agent prompt 约定（仅当前任务真实阻塞填写，下游未实现项留空串）降低格式伪失败。
 - [ ] **规格小节需求自动派生（未做）**：`requirements` 仍由架构师自写并自证覆盖；尚未从规格 `###`/编号小节自动派生并逐项覆盖。≤6 源文件仅写入 prompt 建议，尚无编译器硬上限。
 - [ ] **验证左移 + 2B 实跑**：每个前后端任务必跑跨端契约测试（字段名/SSE 事件）；构造自然触发跨任务 `blocked_reason` 的场景验证 2B（12-24 未触发）。
@@ -292,7 +293,7 @@
 - [ ] **模型/预算与运行层**：规划用强模型、按任务大小匹配模型；补 token/耗时遥测与任务预算；持久化不可变 Run/Attempt 记录（单进程 SessionRunner 仅解耦 HTTP，不是持久队列）。
 - [ ] **A/B 复验（待确认模型/额度）**：同一 `EVAL_SPEC.md` + 同模型配置，对比现状 vs P0 修正（目标：平均启动次数 <1.5、非代码类 Proof 失败 <20%、schema 伪失败 0、无人工介入到达 `done`）；Codex 额度恢复后补正式三模型验收。
 
-**门**：P0 剩余项完成并复验前不宣称"可自主完成复杂项目"；不为了降低失败率放宽 Proof/审计/schema 检查。新增回归测试见 `tests/plan-satisfiability.test.ts`、`tests/u14-incremental-correction.test.ts`、`tests/shared-truth-and-prompt-budget.test.ts`、`tests/allowed-scopes-review.test.ts`、`tests/proof-fingerprint.test.ts`、`tests/explicit-intent.test.ts`、`tests/architect-plan-persist.test.ts`（并入 `tests/api-task-redo.test.ts` 与 `tests/chat-router.test.ts`）。
+**门**：P0 剩余项完成并复验前不宣称"可自主完成复杂项目"；不为了降低失败率放宽 Proof/审计/schema 检查。新增回归测试见 `tests/plan-satisfiability.test.ts`、`tests/u14-incremental-correction.test.ts`、`tests/shared-truth-and-prompt-budget.test.ts`、`tests/allowed-scopes-review.test.ts`、`tests/proof-fingerprint.test.ts`、`tests/explicit-intent.test.ts`、`tests/architect-plan-persist.test.ts`、`tests/process-tree.test.ts`（并入 `tests/api-task-redo.test.ts` 与 `tests/chat-router.test.ts`）。
 
 ## Phase 3 — LATER（触发式，不主动做）
 

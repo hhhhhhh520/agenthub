@@ -30,10 +30,10 @@ src/
 ├── components/            # chat-area + chat/* 子视图 / agent-panel / task-card / task-diff-dialog / system-event-* / ui/
 ├── lib/
 │   ├── adapter/           # ACP 唯一接法（acp-adapter / acp-agents / process-registry / process-tree / opencode-* / claude-code-env）
-│   ├── contracts/         # L0 纯契约与规则（task-contract / state-machine-spec / verification-spec / agent-capabilities / task-trace / plan-schema / json-extract / workspace-config）
-│   ├── execution/         # u14-pipeline + u14/* / pipeline（legacy 逃生门）/ code-skeleton / audit / quality-gates / trace / verification*
-│   ├── orchestrator/      # index + llm-gateway / planner / agent-executor / state-machine / prompts / decision-llm / decision-trace / timeout / scheduler
-│   ├── services/          # chat-router / alignment + alignment/* / plan-compiler + architect-plan-prompts / task-proof / review / reconcile / cli-session / shadow-git / event-log / session-event-bus / session-runner
+│   ├── contracts/         # L0 纯契约与规则（task-contract / file-scopes / session-artifacts / state-machine-spec / verification-spec / agent-capabilities / task-trace / plan-schema / json-extract / workspace-config）
+│   ├── execution/         # u14-pipeline + u14/* / pipeline（legacy 逃生门）/ code-skeleton / proof-fingerprint / audit / quality-gates / trace / verification*
+│   ├── orchestrator/      # index + llm-gateway / planner / agent-executor / dependency-budget / state-machine / prompts / decision-llm / decision-trace / timeout / scheduler
+│   ├── services/          # chat-router / explicit-intent / alignment + alignment/* / plan-compiler + plan-satisfiability + architect-plan-prompts / project-spec / task-proof / review / reconcile / cli-session / shadow-git / event-log / session-event-bus / session-runner
 │   ├── u14/               # lifecycle / workspace / actions / review / reconcile / config
 │   └── hooks/             # use-chat / use-sessions / use-chat-fab / use-mounted
 └── mcp-server/            # stdio MCP 工具服务（read_artifact / list_files / list_tasks / post_message / read_messages）
@@ -66,6 +66,7 @@ src/
   - Key 格式固定为 `${sessionId}:${agentId}:${workDir}`，chat 与 permission 路由必须一致；`executeTaskBatch` 的 agents 数组必含 `id`。
   - 超时清理统一调 `processRegistry.gracefulKillEntry(adapter.getRegistryKey())`，内部路径仅用私有 `killEntryIfCurrent` 防误删新 entry。
   - `respondPermissionByRequestId` 必须校验 `ownerSessionId` 防跨会话审批；未确认终止保留 `terminationUnconfirmed` 供二次 stop 重试。
+  - **进程清理防误杀**：`terminateProcessesForTask` 仅对 UUID 或 ≥16 位含数字/分隔符的 taskId 生成命令行 needle，强制排除当前进程及整条祖先链；短通用 ID（如 `code`）禁做全机子串匹配。
 - **UX 身份与会话失效**：systemPrompt 必须经 `buildAgentSystemPrompt()`；`runDiscussion` 必传 `systemPrompt`、`chatSessionId`、`agentId: agent.name`、`workDir`（不注 MCP）；Agent 改名/改 prompt/换平台必须调 `invalidateAgentCliSessions()`；创建会话必须透传 `projectDir`（禁回落 `process.cwd()`）。
 - **快通道与模型配置**：`getOrchestratorDecision` / `callLLM` 在配置 `AGENTHUB_DECISION_MODEL` 时走 `decision-llm.ts` 直连，**请求体固定 `enable_thinking: false`**，失败显性化上抛不静默；严禁硬编码模型名 fallback（空 model 返回 `""`）；chunk 累加只拼 `type === 'text'`，不拼 `status`/`error`。
 - **MCP 与路径**：stdio command 须为绝对路径（Windows `.cmd` 用绝对 `cmd.exe` 包装）；路径校验走 `isPathSafe()`（`realpathSync` + `sep` 防 symlink 与前缀绕过）。
@@ -80,7 +81,8 @@ src/
   - 单任务顺序 `pending → in_progress → reviewing → completed`：必须通过 `verifyTaskProof` 并落盘 `proofs/<sessionId>/<taskId>.json` 才写 `completed`；U14 `proofVerified` 通过后跳过冗余 LLM review，且 `structuredMonitorVerdict` 尊重 `schemaMode`。
   - 跨栈验证失败优先按 `VERIFY_TARGETS` 定向重置失配上游子集（无标记回退全量上游）；非 `verify-*` 下游任务的跨任务 `blocked_reason` / `blocked_targets` 同样路由至上游定向回退（绝不盲退全量）；并行前后端任务须有共同前置共享契约（`MISSING_CROSS_STACK_CONTRACT`），下游自动注入上游真实代码签名骨架；仍**不宣称可零人工介入完成大型复杂项目**。
   - 后台执行经 `SessionRunner` + `SessionEventBus` 与单次 HTTP SSE 连接解耦（刷新/多标签页经 `GET /api/sessions/[id]/events?live=1` 实时接管），同批并发受 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 `3`）闸门控制。
-  - **Phase 2.10 P0（Batch 1–3 已落地）**：Plan Compiler 校验验收命令可满足性（`pytest`/`vitest`/`jest`/`npm test` 需闭包内对应生态测试文件、`npm run build`/`vite build` 需 `package.json`+Vite `index.html`、非 `.` cwd 需声明文件；并行 `allowedScopes` 互斥，目录内普通新增文件进入 Diff/Accept，敏感路径仍硬拦）；默认 `schemaMode=soft`（显式 hard 保留）；架构方案落盘 `<workspaceRoot>/contracts/<sessionId>/architecture.md` 注入下游 prompt；依赖块骨架优先保留 + 摘要均分（含骨架上限 12k）；预设角色提示去技术栈并在运行时兼容清洗旧 DB 预设；Proof 失败默认**增量纠偏**（保留 worktree+CLI 会话），同一归一化失败指纹连续两次直接 `failed` 并分类（实现故障 vs 契约缺口），audit 越界才清空重建；Gate 2 达 `maxCorrections` 仍要求纠偏时标 `failed`；`redo` 更新 `declaredFiles` 保留原契约 acceptance/requirementIds/schemaMode；显式「继续执行/确认执行」由 `explicit-intent.ts` 确定性表纠正为 `execute`。A/B 复验与 2B 实跑待做，仍**不宣称可零人工介入完成大型复杂项目**。
+  - **计划可满足性与共享事实源**：Plan Compiler 校验验收命令可满足性（测试命令需闭包内同生态测试文件、build 需 `package.json`/Vite `index.html`、非 `.` cwd 需声明文件）及并行 `allowedScopes` 与 `declaredFiles` 双向互斥；默认 `schemaMode=soft`；架构方案落盘 `<workspaceRoot>/contracts/<sessionId>/architecture.md`；依赖块经 `dependency-budget.ts` 优先完整保留骨架（12k 上限）；预设角色去技术栈并在 `agent-identity.ts` 兼容清洗旧 DB 预设。
+  - **增量纠偏、止损与显式路由**：常规 Proof 失败默认增量修复（保留 worktree+原始 `baseSha`+CLI 会话），同归一化指纹连续两次直接 `failed` 止损，audit 越界才清空重建；Gate 2 达上限仍需纠偏须标 `failed`；redo 补 `declaredFiles` 须 patch 原契约保留 `acceptance.commands` 并同步 `allowNoChange=false`/`Write`；显式「继续执行/确认执行」走 `explicit-intent.ts` 确定性表。仍**不宣称可零人工介入完成大型复杂项目**。
   - 所有 worktree 销毁统一经 `src/lib/u14/lifecycle.ts`（含 Windows 进程树与 PEB CWD 孤儿进程清理、腾退 `cleanup_pending` 不把内容任务标 `failed`）。
   - 启动 `reconcileInterruptedSessions()` 恢复 `in_progress` 与 `reviewing` 任务；`GET /api/sessions/[id]` 5 分钟兜底保留 `status: 'in_progress'` 前置条件。
 - **Session Lock 与取消**：

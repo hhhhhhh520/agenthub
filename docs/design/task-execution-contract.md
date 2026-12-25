@@ -55,6 +55,8 @@ export interface TaskContract {
   capabilities: {
     requiredTools: string[]
     allowedPaths: string[]
+    /** 可选目录范围（如 tests/**、frontend/src/**）；目录内普通新增文件允许进入 Diff/Accept，敏感路径仍硬拦。 */
+    allowedScopes?: string[]
     allowNetwork: boolean
     allowBackgroundProcesses: boolean
   }
@@ -103,12 +105,14 @@ export interface TaskContract {
 - 每个 `requirementId` 至少被一个任务覆盖。
 - 每个任务都有 `assignedAgent`。
 - `contract.capabilities.requiredTools ⊆ agent.allowedTools`。
-- 文件重叠任务必须有依赖关系。
+- 文件重叠任务必须有依赖关系；并行任务的 `allowedScopes` 互斥，且任一任务的 `allowedScopes` 不得覆盖另一并行任务的 `declaredFiles`（双向交叉检查，`OVERLAPPING_ALLOWED_SCOPES`）。
 - 代码任务必须有验收命令，或显式 `tests: not-required` 理由。
+- 验收命令必须可满足（`UNSATISFIABLE_ACCEPTANCE_COMMAND`）：`pytest` 需闭包内 Python 测试文件；`vitest`/`jest`/`npm test` 需 cwd 下 JS/TS 测试文件；`npm run build`/`vite build` 需 `package.json`，Vite 需 `index.html`；非 `.` cwd 需已在闭包声明路径中。
 - 技术栈、`declaredFiles` 后缀、验收命令一致。
 - 禁止“规格要求后端，计划只有前端”这类覆盖缺口。
+- 计划任务默认 `schemaMode='soft'`（显式 `hard` 保留），format 警告不再单独触发整任务重写。
 
-> **已知缺口（2026-12-25 根因调研）**：① 未校验验收命令与声明文件的可满足性（`pytest`/`npm test` 未声明测试文件、`npm run build` 缺入口文件会导致不可满足契约与纠偏死循环）；② `requirements` 由架构师自写、覆盖校验是自证的，规格只做关键词检测且截断 8,000/12,000 字符；③ 架构方案只进聊天消息不落盘，下游只拿被截断到 4,000–6,500 字符的依赖块；④ 纠偏是清空 worktree + 作废 CLI 会话 + 整任务重写而非增量修复。详见 [任务失败根因调研](../reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 Phase 2.10（`docs/TODO-NEXT.md`）。**2026-12-25 Batch 1–3 进展**：已落地验收命令可满足性硬校验、规格 32k 上限+原文件 Read 指针、架构方案落盘共享事实源、依赖块骨架优先配额截断（含骨架 12k）、默认 `schemaMode=soft` + `blocked_reason` 约束、增量纠偏与同因两连击止损、Gate 2 上限明确 failed、redo 保留契约 acceptance、`allowedScopes` 目录范围审计、显式执行意图确定性入口；仍余规格小节需求自动派生、结构化结果独立通道、验证左移/2B 实跑、更广路由守卫收敛及 A/B 复验（待确认模型/额度）。
+> **已知缺口（2026-12-25 根因调研）**：① 未校验验收命令与声明文件的可满足性（`pytest`/`npm test` 未声明测试文件、`npm run build` 缺入口文件会导致不可满足契约与纠偏死循环）；② `requirements` 由架构师自写、覆盖校验是自证的，规格只做关键词检测且截断 8,000/12,000 字符；③ 架构方案只进聊天消息不落盘，下游只拿被截断到 4,000–6,500 字符的依赖块；④ 纠偏是清空 worktree + 作废 CLI 会话 + 整任务重写而非增量修复。详见 [任务失败根因调研](../reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 Phase 2.10（`docs/TODO-NEXT.md`）。**2026-12-25 Batch 1–3 + 复核加固进展**：已落地验收命令可满足性硬校验、规格 32k 上限+原文件 Read 指针、架构方案落盘共享事实源、依赖块骨架优先配额截断（含骨架 12k）、默认 `schemaMode=soft` + `blocked_reason` 约束、增量纠偏与同因两连击止损、Gate 2 上限明确 failed、Gate 1 竞态显式 failed、redo 保留契约并同步 `allowNoChange`/`requiredTools`、`allowedScopes` 目录范围审计与交叉重叠拦截、显式执行意图确定性入口、进程清理防误杀（短 ID 不匹配 + 排除祖先进程链）；仍余规格小节需求自动派生、结构化结果独立通道、验证左移/2B 实跑、更广路由守卫收敛及 A/B 复验（待确认模型/额度）。
 
 ### 3.3 禁止有损回退
 
@@ -170,10 +174,11 @@ verifyTaskProof({
 1. `required` 交付物存在。
 2. `mustChange` 文件出现在 task diff；无变化必须 `allowNoChange: true`。
 3. result JSON 的 `blocked_reason` 为空。
-4. `schemaMode` 按契约执行，`hard` 不通过即失败。
+4. `schemaMode` 按契约执行：默认 `soft`（缺 JSON/字段只告警，不单独触发整任务重写）；显式 `hard` 不通过即失败。
 5. 验收命令在 worktree 真实执行，记录退出码/耗时/输出摘要。
-6. 文件边界与 sensitive path 审计通过。
+6. 文件边界与 sensitive path 审计通过；`allowedScopes` 内的额外普通文件不算越界，敏感路径始终硬拦截。
 7. 独立测试/审查是第二道，不能替代文件、diff、退出码。
+8. 失败按归一化指纹（如 `cmd:pytest:exit=5`）分类；同任务连续两次同指纹止损，标 `failed` 并区分实现故障/契约缺口。
 
 ### 4.3 空 diff 三态
 
@@ -218,7 +223,7 @@ destroyTaskWorkspace({ sessionId, taskId, workspaceRoot }): Promise<WorkspaceCle
 1. workspace 标 `cleanup_pending`。
 2. 取消 ACP session。
 3. 杀任务进程树。
-4. 全系统扫描 task ID、worktree 路径、Claude 编码路径，杀残留。
+4. 全系统扫描 task ID/路径/Claude 编码路径，杀残留。taskId 命令行 needle 只允许足够具体的 ID（UUID / ≥16 位含数字与分隔符的长 slug），路径 needle 有最小长度护栏；当前进程及其祖先进程链与 ≤4 PID 永不进入杀进程集合；配套 Windows PEB CWD 精确匹配（见 `src/lib/adapter/process-tree.ts`）。
 5. 等待进程退出与文件句柄释放。
 6. `git worktree remove`。
 7. 删除 `task/<taskId>` 分支。

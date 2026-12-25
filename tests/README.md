@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-12）：**181 个测试文件（179 passed / 2 skipped）/ 1,624 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-25）：**188 个测试文件（186 passed / 2 skipped）/ 1,675 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -46,6 +46,8 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `task-conditional-write.test.ts`
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
 - `u14-blocked-upstream-rollback.test.ts`、`cross-stack-contract-and-skeleton.test.ts`、`runner-bus-semaphore.test.ts`
+- `plan-satisfiability.test.ts`、`shared-truth-and-prompt-budget.test.ts`、`architect-plan-persist.test.ts` — Phase 2.10 P0：验收命令可满足性/allowedScopes/schema 默认 soft/32k 规格、架构落盘与依赖块配额截断、预设角色去技术栈
+- `explicit-intent.test.ts` — 显式创建 Agent / 继续执行 / 确认执行分类与确定性 action 表
 
 ### adapters（ACP / 进程生命周期 / 权限）
 
@@ -137,7 +139,10 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `u14-verification-gate.test.ts` — 验证 PASS 才 done；验证 FAIL 阻止 done；未启动的验证任务保持 pending
 - `legacy-verification-gate.test.ts` — legacy 共用标记门禁
 - `quality-gate-parity.test.ts` — schema→monitor→correction/LLM→preflight 顺序；验证任务只读
-- `u14-correction-retry.test.ts` — U14 纠偏重置/CLI invalidate/严格清理/重试描述带纠偏原因
+- `u14-correction-retry.test.ts` — U14 Gate 2 增量纠偏、保留 worktree/会话、重试描述带 `[增量修复]` 原因、最多 3 次
+- `u14-incremental-correction.test.ts` — Phase 2.10：常规 Proof 失败保留 worktree+CLI 会话增量修复、同因两连击止损分类、audit 越界重置重建、Gate 2 上限明确 failed、Gate 1 竞态不悬挂、截止时间错序修复
+- `allowed-scopes-review.test.ts` — `allowedScopes` 内额外文件进入 Diff/Accept 不进隔离、敏感路径仍硬拦截、Gate 2 `batchUndeclared` 口径
+- `proof-fingerprint.test.ts` — 归一化失败指纹与连续同因计数
 - `u14-verification-correction.test.ts` — 验证失败 → 上游代码任务纠偏 → 验证重跑 → PASS 才 done
 - `retry-input.test.ts` — 双流水线重试描述携带上一轮纠偏原因
 - `acp-adapter.test.ts` — ACP 握手/流式/恢复/replay 抑制/权限 allow_once/reject_once/stop/提前退出/超时/副作用前安全重试（受控 fake agent）
@@ -146,7 +151,7 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `acp-agents.test.ts` — ACP 启动配置、缺失转接程序显式报错
 - `acp-process-registry.test.ts` — 未确认停止记录不被 `unregisterExternal` 删除，二次 stop 可发现
 - `acp-close-process-tree.test.ts` — ACP 根进程退出后仍清理 Windows 后代进程
-- `process-tree.test.ts` — Windows 父树遍历与 task 级残留进程清理
+- `process-tree.test.ts` — Windows 父树遍历、task 级残留清理、短通用 taskId 不误匹配、保护当前进程及祖先进程链
 - `acp-real-smoke.test.ts` / `acp-real-mcp.test.ts` — 可选真实助手冒烟（默认 skip，需 `AGENTHUB_ACP_REAL=1`）
 
 ### experiments（独立实验，不在 npm test）

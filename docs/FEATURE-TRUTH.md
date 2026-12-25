@@ -1,6 +1,6 @@
 # 功能真相对齐（Phase 0.2）
 
-> 日期：2026-12-25 | 基线：ACP 三助手唯一接法 + U14 默认开启 + Phase 2.9 定向跨栈回退 + P0–P2 瘦身与高内聚低耦合分层重构 + 双平台预跑（OpenCode 免费 + 本地 Spark，无 Codex）+ 主流项目差距与任务失败根因调研 | 方法：代码阅读、测试文件、真实 CLI 三助手混合任务、独立复核、真实供应商/工具探针、独立评测 DB 的三模型/双平台复刻评测。
+> 日期：2026-12-25 | 基线：ACP 三助手唯一接法 + U14 默认开启 + Phase 2.9 定向跨栈回退 + P0–P2 瘦身与高内聚低耦合分层重构 + 双平台预跑（OpenCode 免费 + 本地 Spark，无 Codex）+ 主流项目差距与任务失败根因调研 + Phase 2.10 P0 Batch 1–3 与复核加固（188 files / 1,675 passed / 4 skipped） | 方法：代码阅读、测试文件、真实 CLI 三助手混合任务、独立复核、真实供应商/工具探针、独立评测 DB 的三模型/双平台复刻评测。
 >
 > 目的：README 不再包含“代码里没有、demo 里也没发生”的功能。以后新增功能声明，先在这里补证据。
 
@@ -22,8 +22,8 @@
 | 可停止、可恢复：同会话串行；stop/delete 等真实退出；失败/阻塞可 redo | `session-lock.ts`、`cancellation.ts`、`stop/route.ts`；`session-stop-delete.test.ts`；真实 stop 测试；私聊 stop 文案已于 `f4cb3a5` 收口 | ✅ 可用 |
 | 流式与回放：SSE；过程事件落库；断线/刷新按 seq 补发 | `event-log.ts`、`events-replay.ts`、`use-chat.ts`；`event-log-*.test.ts`、`events-replay.test.ts` | ✅ 可用（未做真实断网演练） |
 | 内联产物与任务审查：代码块、附件文件卡片、U14 任务级 Diff / Accept / Reject / Rollback | 旧 `code-diff.tsx` / `web-preview.tsx` / `/api/sessions/[id]/files/accept` 已于 2026-12-07（`74ea830`）正式退役；任务级 U14 路径见 §3 | ✅ 可用（代码审查统一走 U14 任务级 Diff） |
-| 复杂任务自主执行（三模型评测） | 2026-11-26 基线未进入编码（[基线报告](reports/2026-11-26-three-model-autonomous-eval/README.md)）；2026-12-06 Phase 2.9 复跑：5/5 实现任务全部落盘并过测（[Phase 2.9 报告](reports/2026-12-06-phase29-three-model-eval/README.md)）；2026-12-07 复验：`VERIFY_TARGETS` 实测定向重置 3/5 失配上游（保留 2 健康后端零重跑），4 核心任务 Accept 写回后 23 pytest / 32 vitest / `vite build` 全绿（[定向回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)）；2026-12-24 双平台预跑（OpenCode `deepseek-v4.1-flash-free` + Claude Code 本地 Spark X2.6，无 Codex）：5/5 任务 `proof.json` 退出码全 0、`VERIFY_RESULT: PASS → phase=done`；2A/2C 实测生效，2B 未自然触发；计划缺口需人工补声明一次（[双平台预跑报告](reports/2026-12-24-two-platform-prerun/README.md)） | ⚠️ **部分达成（2A/2C 有实测，2B 仅单测，需人工介入；不宣称全自动一次交付大型复杂项目）** |
-| 任务完成语义 | Phase 2.9 已改为 `pending → in_progress → reviewing → completed`：`task-proof.ts` 校验文件存在、三态 diff（`audit_unavailable / no_change / changed`）、`blocked_reason` 为空、schema、真实命令退出码与文件边界，落盘 `proofs/<sessionId>/<taskId>.json`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树与腾退 `cleanup_pending` | ✅ **单任务完成已证明**；设计见 [任务执行契约](design/task-execution-contract.md) |
+| 复杂任务自主执行（三模型评测） | 2026-11-26 基线未进入编码（[基线报告](reports/2026-11-26-three-model-autonomous-eval/README.md)）；2026-12-06 Phase 2.9 复跑：5/5 实现任务全部落盘并过测（[Phase 2.9 报告](reports/2026-12-06-phase29-three-model-eval/README.md)）；2026-12-07 复验：`VERIFY_TARGETS` 实测定向重置 3/5 失配上游（保留 2 健康后端零重跑），4 核心任务 Accept 写回后 23 pytest / 32 vitest / `vite build` 全绿（[定向回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)）；2026-12-24 双平台预跑（OpenCode `deepseek-v4.1-flash-free` + Claude Code 本地 Spark X2.6，无 Codex）：5/5 任务 `proof.json` 退出码全 0、`VERIFY_RESULT: PASS → phase=done`；2A/2C 实测生效，2B 未自然触发；计划缺口需人工补声明一次（[双平台预跑报告](reports/2026-12-24-two-platform-prerun/README.md)）；2026-12-25 Phase 2.10 P0 Batch 1–3 + 复核加固已落地（可满足性校验、共享架构事实源、增量纠偏+同因止损、默认 soft、`allowedScopes`、显式意图收口、进程清理防误杀），目前仅有单测/集成测试证据，未做 A/B 复验与 2B 真实场景 | ⚠️ **部分达成（2A/2C 有实测，2B 仅单测，需人工介入；不宣称全自动一次交付大型复杂项目）** |
+| 任务完成语义 | Phase 2.9 已改为 `pending → in_progress → reviewing → completed`：`task-proof.ts` 校验文件存在、三态 diff（`audit_unavailable / no_change / changed`）、`blocked_reason` 为空、schema、真实命令退出码与文件边界，落盘 `proofs/<sessionId>/<taskId>.json`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树与腾退 `cleanup_pending`；2026-12-25 起 Plan Compiler 默认 `schemaMode='soft'`（显式 `hard` 保留），常规 Proof 失败走增量纠偏保留 worktree/CLI 会话，同因两连击止损 `failed`，Gate 2 达上限明确 `failed` | ✅ **单任务完成已证明**；设计见 [任务执行契约](design/task-execution-contract.md) |
 
 ---
 
@@ -60,7 +60,7 @@
 - 2026-11-19 真实 CLI 机制链路（1 次）：执行完成时项目目录只有 baseline；Accept index 只写 index、Reject styles 不改项目、Accept app 写 app、Rollback app/index 回到 baseline；UI review 标签一致。但系统验证任务明确“未通过”（index 未引用 CSS/JS、选择器不匹配）；功能 golden path 未通过。报告见 [reports/2026-11-19-u14-golden-path](reports/2026-11-19-u14-golden-path/README.md)。
 - 后续 `4c5a14f` / `e57006f` / `6e16840` 已修：无文件任务 `not_applicable` 且不阻塞下游；传递依赖 Accept 检查；系统验证失败阻止 done；验证任务按 `verify-` ID 识别；目录缺失但分支残留的 worktree 可清理。
 - **当前代码现状（2026-11-19 收尾批次）**：验证门已改为共享的行尾 `VERIFY_RESULT: PASS|FAIL` 标记（`src/lib/execution/verification.ts`）；U14 与 legacy 共用 `enforceSystemVerification` 完成门禁；`verification` trace 记录状态、原始标记、摘要。redo 清理改为目录 + Git worktree 注册项 + `task/<id>` 分支三段确认，失败 `409 WORKSPACE_CLEANUP_FAILED` 并保留任务状态/`workspacePath`。
-- 质量门 parity 已补：U14 与 legacy 共用 `runCompletionQualityGates`（schema → structured monitor → correction / LLM review → preflight）；U14 纠偏会重置任务、invalidate CLI、删除旧 worktree，并从 accepted + 依赖闭包重建，最多 3 次；U14 已补 `start` trace；系统验证任务只读，跳过 correction / LLM review。确定性 parity harness 通过。
+- 质量门 parity 已补：U14 与 legacy 共用 `runCompletionQualityGates`（schema → structured monitor → correction / LLM review → preflight）；2026-12-25 Phase 2.10 起常规 Proof 失败默认增量纠偏（保留 worktree + CLI 会话、注入失败命令/退出码/摘要），同因两连击止损 `failed`；仅 audit 越界/未知 diff 或上游回退才 invalidate CLI + 删除旧 worktree 重建；Gate 2 达 `maxCorrections` 仍要求纠偏时明确 `failed`；U14 已补 `start` trace；系统验证任务只读，跳过 correction / LLM review。确定性 parity harness 通过。
 - 2026-11-20 固定输入真实 CLI Run6/7/8 **3/3 PASS**：三次全新 DB/项目，3 个代码任务 + 验证任务，依赖链 `index → styles → app → verify`；均 `VERIFY_RESULT: PASS`，执行后 Accept 前项目不变，Accept/Reject/Rollback 全部 200，最终回 baseline；analytics 状态序列一致。证据见 [固定输入验收报告](reports/2026-11-20-u14-fixed-input-acceptance/README.md)。
 - 跨文件契约：U14 通过显式依赖链让下游读取上游实际 id/class；若验证仍失败，会把验证报告作为 correction 写回上游代码任务并自动重跑验证（`tests/u14-verification-correction.test.ts`）。U14 默认开启，`off` 为逃生门。
 - 设计/实现入口：[u14-isolated-workspace.md](design/u14-isolated-workspace.md) + `src/lib/u14/`。
@@ -96,6 +96,8 @@
 
 **2026-12-07 补充（`537649a`）**：U14 路径已透传 `TaskContract.acceptance.schemaMode` 至 `structuredMonitorVerdict`，`soft`/`none` 模式下 S2 不再误升级为纠偏；且 `verifyTaskProof` 通过后跳过冗余的 LLM review（legacy 逃生门路径维持原行为）。
 
+**2026-12-25 补充（Phase 2.10 Batch 1–3）**：Plan Compiler 新建契约默认 `schemaMode='soft'`（显式 `schema_mode:"hard"` 仍按硬门）；交付真实性由 `verifyTaskProof` 的交付物存在/diff/真实命令退出码硬兜底，`blocked_reason` 仍独立强解析；Agent 提示明确 `blocked_reason` 只填阻断当前任务验收的真实缺陷，下游未实现项留空串。上述变化有单测/集成测试（`tests/plan-satisfiability.test.ts`、`tests/task-proof.test.ts` 等），未做真实模型 A/B。
+
 ---
 
 ## 5. 本轮文档修正
@@ -117,4 +119,5 @@
 - 会话批量归档/删除的完整 UI 流程。
 - macOS / Linux 行为（README 已明确未验证）。
 - 跨任务 `blocked_reason` 定向回退（2B）的真实链路：2026-12-24 双平台预跑未自然触发，目前只有单测覆盖。
-- 2026-12-25 根因调研（[报告](reports/2026-12-25-why-tasks-fail-root-cause/README.md)）显示：3 轮评测 20 次 Proof 失败约 75% 非业务代码问题，主因是失忆式交接/静态不可满足契约/推倒重写式纠偏；Phase 2.10 P0 修复前不宣称可自主完成复杂项目。
+- 2026-12-25 根因调研（[报告](reports/2026-12-25-why-tasks-fail-root-cause/README.md)）显示：3 轮评测 20 次 Proof 失败约 75% 非业务代码问题，主因是失忆式交接/静态不可满足契约/推倒重写式纠偏。Phase 2.10 Batch 1–3 + 复核加固已用单测/集成测试验证（全量 188 files / 1,675 passed / 4 skipped，`npm run build` ✓），但尚未做同规格 A/B 复验，2B 仍是单测链路，规格小节需求派生与结构化结果独立通道未做；因此仍不宣称可自主完成复杂项目。
+- 进程清理防误杀（短 taskId 生成规则 + 排除当前进程祖先链）已由 `tests/process-tree.test.ts`（fake 进程表）与 `tests/u14-cleanup.test.ts` 的 Windows CWD 真实子进程测试覆盖；未在真实 ACP 长任务上重跑进程终止冒烟。

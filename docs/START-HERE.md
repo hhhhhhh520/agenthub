@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-12-12）：**181 个测试文件（179 passed / 2 skipped）/ 1,624 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C（跨任务 `blocked_reason` 上游定向回退、Schema-First 跨栈契约前置 + 上游代码签名骨架注入、`AGENTHUB_MAX_PARALLEL_TASKS` 并发闸门 + `SessionRunner`/`SessionEventBus` 后台解耦）已全部落地。
+> 当前基线（2026-12-25）：**188 个测试文件（186 passed / 2 skipped）/ 1,675 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C（跨任务 `blocked_reason` 上游定向回退、Schema-First 跨栈契约前置 + 上游代码签名骨架注入、`AGENTHUB_MAX_PARALLEL_TASKS` 并发闸门 + `SessionRunner`/`SessionEventBus` 后台解耦）已全部落地；Phase 2.10 P0 Batch 1–3 与 2026-12-25 复核加固已落地（A/B 复验与 2B 实跑待做）。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -148,7 +148,7 @@ handleExecution（默认 U14：src/lib/execution/u14-pipeline.ts；off 回退 pi
 | Diff Accept / Reject | ✅ 任务级默认启用 | 任务级 diff/accept/reject/rollback 已实现（固定输入真实 CLI 3/3 PASS）；旧 `workspaces/<sessionId>` 与内联 artifact diff 已于 2026-12-07 退役 |
 | 隔离工作区 / 任务级回滚 | ✅ 已验收并默认开启 | 代码见 `src/lib/u14/` + `src/lib/execution/u14-pipeline.ts`；固定输入真实 CLI 3/3 PASS；`AGENTHUB_U14_ISOLATION=off` 可回退 |
 | 任务完成语义（Phase 2.9） | ✅ 单任务已证明 | `pending → in_progress → reviewing → completed`；经 `task-proof.ts` 校验文件落盘、三态 diff、schema、`blocked_reason` 与真实命令退出码并落盘 `proof.json`；跨栈验证失败支持 `VERIFY_TARGETS` 定向回退，仍不宣称全自动一次交付大型复杂项目 |
-| outputSchema | ✅ U14 契约硬校验 / legacy 软校验 | U14 按 `TaskContract.acceptance.schemaMode`（默认 `hard`）校验；legacy 路径保持软警告 + 结构化监控纠偏 |
+| outputSchema | ✅ 默认软校验 / 显式 hard 可选 | Plan Compiler 编译的任务默认 `TaskContract.acceptance.schemaMode='soft'`（显式 `schema_mode:"hard"` 仍按硬门执行）；交付真实性由 `verifyTaskProof` 的文件存在/diff/真实命令退出码硬兜底，`blocked_reason` 始终独立强解析；legacy 路径保持软警告 + 结构化监控纠偏 |
 | preflight 命令 | ⚠️ 默认关闭 | `EXPERIMENT_PREFLIGHT_VERIFY=on` 才执行；只记 trace，不纠偏 |
 | 认证 / 多用户 | ❌ 无 | 只在本机运行；不要公网暴露 |
 
@@ -205,4 +205,4 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 2. U14 核心与收尾批次代码已实现，**默认开启**；固定输入真实 CLI Run11/24/25 3/3 PASS。`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。
 3. ACP 三助手是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
 4. Phase 2.9（TaskContract / Proof of Done / Resource Ownership）已落地 v1 并完成三模型复跑校验与定向跨栈回退复验（`VERIFY_TARGETS` 实测定向重置 3/5 上游、保留 2 个健康后端零重跑，4 核心任务 Accept 写回后实跑全栈测试与构建全绿）。设计见 [任务执行契约](design/task-execution-contract.md)，报告见 [Phase 2.9 评测报告](reports/2026-12-06-phase29-three-model-eval/README.md) 与 [定向跨栈回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)。
-5. 下一步（2026-12-25 调研后）：[TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.10 P0** Batch 1–3 代码已落地（可满足性校验、共享架构事实源、依赖块骨架优先配额截断 12k、默认 schemaMode soft、增量纠偏+同因两连击止损、redo 保留契约、allowedScopes 目录范围、显式意图收口）；剩余 **A/B 复验（先确认模型/额度）、2B 自然场景实跑、规格小节需求派生、结构化结果独立通道、完整路由确定化**。依据：[任务失败根因调研](reports/2026-12-25-why-tasks-fail-root-cause/README.md)、[主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md)、[双平台预跑报告](reports/2026-12-24-two-platform-prerun/README.md)。平台化（多用户/RBAC/沙箱/集成/记忆技能）按差距报告 P1/P2 分阶段做；仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成大型复杂项目”，不做 P2–P6 独立重构。
+5. 下一步（2026-12-25 复核后）：[TODO-NEXT.md](TODO-NEXT.md) 的 **Phase 2.10 P0** Batch 1–3 + 复核加固代码已落地（可满足性校验、共享架构事实源、依赖块骨架优先配额截断 12k、默认 schemaMode soft、增量纠偏+同因两连击止损、redo 保留契约并同步能力字段、allowedScopes 目录范围+交叉重叠拦截、显式意图收口、进程清理防误杀/排除祖先进程链）；剩余 **A/B 复验（先确认模型/额度）、2B 自然场景实跑、规格小节需求派生、结构化结果独立通道、完整路由确定化**。依据：[任务失败根因调研](reports/2026-12-25-why-tasks-fail-root-cause/README.md)、[主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md)、[双平台预跑报告](reports/2026-12-24-two-platform-prerun/README.md)。平台化（多用户/RBAC/沙箱/集成/记忆技能）按差距报告 P1/P2 分阶段做；仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成大型复杂项目”，不做 P2–P6 独立重构。
