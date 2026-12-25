@@ -28,7 +28,11 @@ import type {
   RawPlanTask,
   RawArchitectPlan,
 } from '@/lib/contracts/plan-schema'
-import { normalizeScopePattern, scopesOverlap } from '@/lib/contracts/file-scopes'
+import {
+  isPathInAllowedScopes,
+  normalizeScopePattern,
+  scopesOverlap,
+} from '@/lib/contracts/file-scopes'
 import { checkTaskAcceptanceSatisfiability } from './plan-satisfiability'
 
 export type {
@@ -528,11 +532,23 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
             if (scopesOverlap(sa, sb)) overlappingScopes.push(sa === sb ? sa : `${sa} ↔ ${sb}`)
           }
         }
+        // Cross checks: one task's allowed scope must not cover a parallel task's
+        // required deliverables (both directions), otherwise added files can collide.
+        for (const sa of aScopes) {
+          for (const fb of b.scheduled.declaredFiles) {
+            if (isPathInAllowedScopes(fb, [sa])) overlappingScopes.push(`${sa} 覆盖 #${b.rawKey} 声明文件 ${fb}`)
+          }
+        }
+        for (const sb of bScopes) {
+          for (const fa of a.scheduled.declaredFiles) {
+            if (isPathInAllowedScopes(fa, [sb])) overlappingScopes.push(`${sb} 覆盖 #${a.rawKey} 声明文件 ${fa}`)
+          }
+        }
         if (overlappingScopes.length > 0) {
           errors.push({
             code: 'OVERLAPPING_ALLOWED_SCOPES',
             taskId: `${a.rawKey},${b.rawKey}`,
-            message: `并行任务 #${a.rawKey} 与 #${b.rawKey} 的 allowedScopes 存在重叠 [${[...new Set(overlappingScopes)].join(', ')}]，但彼此没有依赖顺序；请改为互斥目录范围或声明串行依赖`,
+            message: `并行任务 #${a.rawKey} 与 #${b.rawKey} 的 allowedScopes/声明文件存在冲突 [${[...new Set(overlappingScopes)].join(', ')}]，但彼此没有依赖顺序；请改为互斥目录范围或声明串行依赖`,
           })
         }
       }

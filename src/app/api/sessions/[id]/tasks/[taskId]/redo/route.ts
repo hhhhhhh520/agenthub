@@ -279,14 +279,27 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
         }),
         ...base.deliverables.filter(d => d.kind === 'command-result'),
       ]
+      const hadNoDeclaredPaths = base.capabilities.allowedPaths.length === 0
+      const patchedAllowNoChange = effectiveDeclaredFiles.length > 0 && hadNoDeclaredPaths
+        ? false
+        : base.acceptance.allowNoChange
+      const patchedRequiredTools = [...base.capabilities.requiredTools]
+      if (effectiveDeclaredFiles.length > 0 && !patchedRequiredTools.includes('Write')) {
+        patchedRequiredTools.push('Write')
+      }
       const updatedContract: TaskContract = {
         ...base,
         taskId: task.id,
         capabilities: {
           ...base.capabilities,
+          requiredTools: patchedRequiredTools,
           allowedPaths: effectiveDeclaredFiles,
         },
         deliverables: patchedDeliverables,
+        acceptance: {
+          ...base.acceptance,
+          allowNoChange: patchedAllowNoChange,
+        },
       }
       const saved = saveTaskContract(sessionId, updatedContract)
       updateData.trace = appendTrace(task.trace || '[]', {

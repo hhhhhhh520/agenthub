@@ -267,6 +267,45 @@ describe('Phase 2.10 P0: allowedScopes contract validation', () => {
     expect(ordered.ok, JSON.stringify(!ordered.ok ? ordered.errors : [])).toBe(true)
   })
 
+  it('rejects cross-overlap between a parallel task allowedScope and another task declaredFiles', () => {
+    // Backend's allowedScopes ['tests/**'] covers frontend's declared test file.
+    const scopeCoversFile = compilePlan({
+      requestText: '实现 FastAPI + React 应用',
+      agents: AGENTS,
+      rawPlan: (() => {
+        const plan = scopedPlan(['tests/**'], [])
+        const fe = plan.tasks[2] as typeof plan.tasks[number] & { declared_files: string[] }
+        fe.declared_files = [...fe.declared_files, 'tests/test_frontend.spec.ts']
+        return plan
+      })(),
+    })
+    expect(scopeCoversFile.ok).toBe(false)
+    if (!scopeCoversFile.ok) {
+      const err = scopeCoversFile.errors.find(e => e.code === 'OVERLAPPING_ALLOWED_SCOPES')
+      expect(err?.message).toContain('tests/test_frontend.spec.ts')
+    }
+
+    // Frontend's allowedScopes ['app/**'] covers backend's declared app/main.py.
+    const scopeCoversUpstream = compilePlan({
+      requestText: '实现 FastAPI + React 应用',
+      agents: AGENTS,
+      rawPlan: scopedPlan([], ['app/**']),
+    })
+    expect(scopeCoversUpstream.ok).toBe(false)
+    if (!scopeCoversUpstream.ok) {
+      const err = scopeCoversUpstream.errors.find(e => e.code === 'OVERLAPPING_ALLOWED_SCOPES')
+      expect(err?.message).toContain('app/main.py')
+    }
+
+    // Serialized dependency order makes the same cross-overlap legitimate.
+    const serialized = compilePlan({
+      requestText: '实现 FastAPI + React 应用',
+      agents: AGENTS,
+      rawPlan: scopedPlan([], ['app/**'], true),
+    })
+    expect(serialized.ok, JSON.stringify(!serialized.ok ? serialized.errors : [])).toBe(true)
+  })
+
   it('rejects unsafe or wildcard-middle scope patterns', () => {
     const invalid = compilePlan({
       requestText: '实现 FastAPI + React 应用',

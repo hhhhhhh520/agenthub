@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   gateCalls: [] as string[],
   gateMode: 'none' as 'none' | 'correct-out-of-budget' | 'correct-once',
   gateCorrectionReturns: [] as Array<boolean | void>,
+  correctionWriteMiss: false,
 }))
 
 function makeContract(overrides: Partial<TaskContract> = {}): TaskContract {
@@ -119,6 +120,10 @@ vi.mock('@/lib/db', () => ({
           const cond = where.status as { in?: string[]; not?: string }
           if (cond.in && !cond.in.includes(String(row.status))) return { count: 0 }
           if (cond.not && row.status === cond.not) return { count: 0 }
+        }
+        // Simulate a lost conditional write for the incremental correction reset only.
+        if (state.correctionWriteMiss && data.status === 'pending' && 'correctionCount' in data) {
+          return { count: 0 }
         }
         Object.assign(row, data)
         return { count: 1 }
@@ -299,6 +304,7 @@ describe('Phase 2.10 P0: U14 incremental correction / stop-loss / gate exhaustio
     state.gateCalls = []
     state.gateMode = 'none'
     state.gateCorrectionReturns = []
+    state.correctionWriteMiss = false
   })
 
   afterEach(() => {
@@ -408,6 +414,21 @@ describe('Phase 2.10 P0: U14 incremental correction / stop-loss / gate exhaustio
     expect(state.cleanupCalls).toEqual([])
     expect(state.rows.get('code')?.status).toBe('completed')
     expect(state.executeCalls[1].sessionId).toBe('cli-code-1')
+  })
+
+  it('does not leave a task stuck in reviewing when the incremental correction conditional write loses a race', async () => {
+    seedTask(makeContract())
+    state.proofs = [failedCommandProof(5), makeProof()]
+    state.correctionWriteMiss = true
+
+    await runPipeline()
+
+    expect(state.executeCalls.filter(c => c.id === 'code')).toHaveLength(1)
+    expect(state.rows.get('code')?.status).toBe('failed')
+    expect(state.cleanupCalls).toEqual([])
+    expect(state.transitions).not.toContain('done')
+    expect(state.events.some(e => e.type === 'error' && e.content?.includes('Proof of Done 未通过'))).toBe(true)
+    expect(state.events.some(e => e.type === 'error' && e.content?.includes('增量纠偏退回被条件写拦下'))).toBe(true)
   })
 
   it('does not emit a spurious timeout error when no candidate is ready but deadline already passed', async () => {

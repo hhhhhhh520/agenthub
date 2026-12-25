@@ -394,8 +394,13 @@ export async function processBatchReviewAndCompletion(
         // Regular content/test/deliverable failures keep the worktree + CLI session
         // (incremental repair); audit violations/unknown diff reset the workspace.
         const correctionMode = proof.audit === 'pass' ? 'incremental' : 'reset'
-        await applyCorrection(proof.failureReasons.join('；'), { mode: correctionMode })
-        continue
+        const applied = await applyCorrection(proof.failureReasons.join('；'), { mode: correctionMode })
+        if (applied) continue
+        // Conditional correction write lost a race (or budget was exhausted):
+        // if the task is no longer `reviewing`, another writer owns it; otherwise
+        // fall through to an explicit conditional failed write instead of silently
+        // continuing/leaving it stuck in `reviewing`.
+        if (task.status !== 'reviewing') continue
       }
 
       const classificationNote = repeatedSameCause
@@ -408,10 +413,11 @@ export async function processBatchReviewAndCompletion(
         message: failNote,
         ...(repeatedSameCause ? { stopLoss: { fingerprint: fpInfo.fingerprint, classification: fpInfo.classification } } : {}),
       })
-      await prisma.task.updateMany({
+      const failedWrite = await prisma.task.updateMany({
         where: { id: taskId, status: 'reviewing' },
         data: { status: 'failed', trace: failedTrace },
       })
+      if (failedWrite.count !== 1) continue
       allResults.delete(taskId)
       task.status = 'failed'
       task.trace = failedTrace
@@ -428,7 +434,7 @@ export async function processBatchReviewAndCompletion(
       outputSchema: task.outputSchema,
       declaredFiles: ownDeclared,
       attributed,
-      batchUndeclared: undeclaredInDiff,
+      batchUndeclared: forbiddenInDiff,
       changedFiles: diff.files,
       batchDeclared: ownDeclared,
       projectRoot: info.path,

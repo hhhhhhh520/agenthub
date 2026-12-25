@@ -58,6 +58,7 @@ export async function terminateProcessTree(rootPid: number): Promise<void> {
   }
 
   const processes = await listWindowsProcesses()
+  const protectedPids = collectProtectedAncestorPids(processes)
   const byParent = new Map<number, number[]>()
   for (const proc of processes) {
     const children = byParent.get(proc.ParentProcessId) || []
@@ -79,22 +80,62 @@ export async function terminateProcessTree(rootPid: number): Promise<void> {
   }
 
   for (const pid of descendants) {
-    if (pid === process.pid) continue
+    if (pid === process.pid || protectedPids.has(pid) || pid <= 4) continue
     await killWindowsProcess(pid)
   }
+}
+
+/** Host process + its ancestor chain; must never be killed by task-scoped cleanup. */
+function collectProtectedAncestorPids(processes: WindowsProcess[]): Set<number> {
+  const byId = new Map<number, WindowsProcess>()
+  for (const proc of processes) {
+    if (Number.isInteger(proc.ProcessId) && proc.ProcessId > 0) byId.set(proc.ProcessId, proc)
+  }
+  const protectedPids = new Set<number>([process.pid])
+  const visited = new Set<number>()
+  const starts = [process.pid, Number(process.ppid)]
+  for (const start of starts) {
+    if (!Number.isInteger(start) || start <= 0) continue
+    let current = start
+    while (Number.isInteger(current) && current > 0 && !visited.has(current)) {
+      visited.add(current)
+      protectedPids.add(current)
+      const proc = byId.get(current)
+      if (!proc) break
+      current = proc.ParentProcessId
+    }
+  }
+  return protectedPids
+}
+
+const UUIDISH_TASK_ID_RE = /^(?:[a-z0-9]+-)?[0-9a-f]{8}-[0-9a-f]{4,}(?:-[0-9a-f]{4,}){0,3}$/i
+const UUID_EMBEDDED_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+const SAFE_TASK_ID_MIN_LEN = 16
+const SAFE_PATH_NEEDLE_MIN_LEN = 8
+
+/**
+ * Raw task-id command-line matching is only safe for specific IDs (UUID-like
+ * or long digit/slug IDs). Short generic IDs like `code` would match unrelated
+ * host processes (e.g. `opencode.exe`) and cause machine-wide mis-kills.
+ */
+export function isSpecificTaskIdNeedle(taskId: string): boolean {
+  const trimmed = taskId.trim()
+  if (!trimmed) return false
+  if (UUID_EMBEDDED_RE.test(trimmed) || UUIDISH_TASK_ID_RE.test(trimmed)) return true
+  return trimmed.length >= SAFE_TASK_ID_MIN_LEN && /[0-9]/.test(trimmed) && /[-_]/.test(trimmed)
 }
 
 /**
  * Build case-insensitive command-line needles for matching residual background
  * processes spawned inside or on behalf of a task worktree:
- * 1. taskId (raw UUID / task slug)
- * 2. worktreePath (forward-slash, backslash, JSON-escaped backslash)
+ * 1. taskId — only when specific enough (UUID-like / long slug), never short generic IDs
+ * 2. worktreePath (forward-slash, backslash, JSON-escaped backslash; min length guard)
  * 3. Claude Code encoded project directory slug (e.g. `D:\a\b` -> `d--a-b`)
  */
 export function buildTaskProcessNeedles(worktreePath: string, taskId: string): string[] {
   const needles = new Set<string>()
   const trimmedTask = taskId.trim().toLowerCase()
-  if (trimmedTask) needles.add(trimmedTask)
+  if (trimmedTask && isSpecificTaskIdNeedle(trimmedTask)) needles.add(trimmedTask)
 
   const cleanWorktree = worktreePath.trim().replace(/^\\\\\?\\/, '')
   if (cleanWorktree) {
@@ -107,7 +148,7 @@ export function buildTaskProcessNeedles(worktreePath: string, taskId: string): s
     const compactEncoded = cleanWorktree.replace(/[\\/]+$/, '').replace(/[:\\/]+/g, '-').toLowerCase()
 
     for (const candidate of [forward, backward, jsonEscaped, claudeEncoded, compactEncoded]) {
-      if (candidate) needles.add(candidate)
+      if (candidate.length >= SAFE_PATH_NEEDLE_MIN_LEN) needles.add(candidate)
     }
   }
 
@@ -252,9 +293,14 @@ export async function terminateProcessesForTask(worktreePath: string, taskId: st
     byParent.set(proc.ParentProcessId, children)
   }
 
-  const matchedRoots: number[] = [...cwdMatchedPids]
+  // Never touch the host process or its ancestor chain even when their command
+  // lines happen to contain the worktree path or task id.
+  const protectedPids = collectProtectedAncestorPids(processes)
+  const matchedRoots: number[] = cwdMatchedPids.filter(pid =>
+    Number.isInteger(pid) && pid > 4 && !protectedPids.has(pid),
+  )
   for (const proc of processes) {
-    if (proc.ProcessId === process.pid) continue
+    if (proc.ProcessId <= 4 || protectedPids.has(proc.ProcessId)) continue
     const rawCmd = (proc.CommandLine || '').toLowerCase()
     if (!rawCmd) continue
     const slashNormalizedCmd = rawCmd.replace(/\\/g, '/')
@@ -269,11 +315,11 @@ export async function terminateProcessesForTask(worktreePath: string, taskId: st
   const queue = [...matchedRoots]
   while (queue.length > 0) {
     const pid = queue.shift()!
-    if (pid === process.pid || seen.has(pid)) continue
+    if (pid <= 4 || pid === process.pid || protectedPids.has(pid) || seen.has(pid)) continue
     seen.add(pid)
     toKill.push(pid)
     for (const childPid of byParent.get(pid) || []) {
-      if (!seen.has(childPid)) queue.push(childPid)
+      if (!seen.has(childPid) && !protectedPids.has(childPid)) queue.push(childPid)
     }
   }
 

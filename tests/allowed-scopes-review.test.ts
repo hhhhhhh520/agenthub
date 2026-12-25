@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   transitions: [] as string[],
   events: [] as Array<{ type?: string; content?: string }>,
   executeCalls: 0,
+  gateInputs: [] as Array<{ batchUndeclared: string[]; changedFiles: string[] }>,
 }))
 
 function makeContract(overrides: { taskId?: string; declaredFiles?: string[]; allowedScopes?: string[]; allowNoChange?: boolean } = {}): TaskContract {
@@ -165,7 +166,10 @@ vi.mock('@/lib/orchestrator/state-machine', () => ({
 }))
 vi.mock('@/lib/cancellation', () => ({ isSessionCancelled: () => false }))
 vi.mock('@/lib/execution/quality-gates', () => ({
-  runCompletionQualityGates: async () => ({ schemaCheck: { valid: true }, structured: { verdict: 'pass', signals: [] } }),
+  runCompletionQualityGates: async (input: { batchUndeclared: string[]; changedFiles: string[] }) => {
+    state.gateInputs.push({ batchUndeclared: [...input.batchUndeclared], changedFiles: [...input.changedFiles] })
+    return { schemaCheck: { valid: true }, structured: { verdict: 'pass', signals: [] } }
+  },
 }))
 
 import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
@@ -193,6 +197,7 @@ describe('Phase 2.10 P0: allowedScopes extra files pass audit and enter task dif
     state.transitions = []
     state.events = []
     state.executeCalls = 0
+    state.gateInputs = []
   })
 
   afterEach(() => {
@@ -225,6 +230,10 @@ describe('Phase 2.10 P0: allowedScopes extra files pass audit and enter task dif
     expect(review.files).toEqual(['frontend/src/App.tsx', 'frontend/src/components/Aux.tsx'])
     expect(review.acceptBlockedReason).toBeUndefined()
     expect(state.evidenceCalls).toEqual([])
+    // Gate 2口径一致: in-scope extras are not reported as batchUndeclared.
+    expect(state.gateInputs).toHaveLength(1)
+    expect(state.gateInputs[0].batchUndeclared).toEqual([])
+    expect(state.gateInputs[0].changedFiles).toEqual(['frontend/src/App.tsx', 'frontend/src/components/Aux.tsx'])
   })
 
   it('still hard-blocks sensitive paths even when they fall inside allowedScopes', async () => {
