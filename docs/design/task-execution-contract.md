@@ -108,6 +108,8 @@ export interface TaskContract {
 - 技术栈、`declaredFiles` 后缀、验收命令一致。
 - 禁止“规格要求后端，计划只有前端”这类覆盖缺口。
 
+> **已知缺口（2026-12-25 根因调研）**：① 未校验验收命令与声明文件的可满足性（`pytest`/`npm test` 未声明测试文件、`npm run build` 缺入口文件会导致不可满足契约与纠偏死循环）；② `requirements` 由架构师自写、覆盖校验是自证的，规格只做关键词检测且截断 8,000/12,000 字符；③ 架构方案只进聊天消息不落盘，下游只拿被截断到 4,000–6,500 字符的依赖块；④ 纠偏是清空 worktree + 作废 CLI 会话 + 整任务重写而非增量修复。详见 [任务失败根因调研](../reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 Phase 2.10（`docs/TODO-NEXT.md`）。
+
 ### 3.3 禁止有损回退
 
 当前 `alignment.ts:379-394`：

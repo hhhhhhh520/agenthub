@@ -362,13 +362,15 @@
 | Phase 2.9 任务契约与交付证明 | 任务计划先经过契约校验。任务产物、文件改动和验收命令通过后才标记完成，并保存 `proof.json`。定向复验重置 3/5 个上游任务，保留两个正常的后端任务。四个核心任务合入后，前后端测试和构建通过，整场会话仍停在执行阶段。[评测复验](docs/reports/2026-12-07-targeted-rollback-eval/README.md) | 2026-12-07 |
 | 分层整理与协作升级 | 代码按四层单向依赖组织。前后端并行前需要共享接口契约，下游任务可获得上游真实代码签名，已定位上游任务的阻塞可触发定向重做。单批默认并行上限为 3，刷新页面或切换标签页后可接续后台运行的进度。代码基线 `f1db4f0`。[执行清单](docs/TODO-NEXT.md) | 2026-12-12 |
 | 双平台预跑（OpenCode 免费 + 本地 Spark X2.6，无 Codex） | 同一份 `EVAL_SPEC.md` 跑通 `VERIFY_RESULT: PASS → phase=done`：5/5 任务有 `proof.json`（pytest 60 passed / vitest 19 passed / build 退出码 0），projectDir 零污染；2A、2C 实测生效，2B 未自然触发；暴露计划契约可满足性缺口（验收命令未声明测试文件），人工补声明后继续。**有 1 次人工介入，不宣称全自动。**[预跑报告](docs/reports/2026-12-24-two-platform-prerun/README.md) | 2026-12-24 |
+| 主流多 Agent 项目差距调研 | 对比 Multica（约 62k star，团队 coding-agent 工作台，31 CLI/daemon/看板/Autopilots/RBAC/自托管）、OpenHands（约 94k，Agent Canvas/SDK/Docker 沙箱/ACP）、DeerFlow 2.0（约 86k，super agent harness/skills/记忆/持久队列）、LangGraph/CrewAI/MetaGPT/AutoGen（AutoGen 归档、MetaGPT 停滞）及本地 worktree 管理器：AgentHub 独有强项是可验证交付闭环，平台层/生态层/成熟度落后 1–2 代；建议先做深 P0 再补 P1/P2。[差距报告](docs/reports/2026-12-25-mainstream-multi-agent-gap/README.md) | 2026-12-25 |
+| 任务失败根因调研 | 统计 3 轮评测 6/6/5 任务：20 次 Proof 失败约 75% 非业务代码问题（schema 6、边界/只读/跨任务阻塞 5、契约与验收命令矛盾 4），真实测试失败仅约 5；12-07 强模型组仍 29 次启动/任务最多 9 次、未到 done。根因=失忆式多角色交接（架构不落盘、依赖块 4k–6.5k 截断、角色写死技术栈）+ 静态不可满足契约（自证需求/全量文件白名单/3–7 大任务）+ 推倒重写式纠偏 + 末尾 JSON 硬门 + LLM 路由补丁。产出 Phase 2.10 P0 计划。[根因报告](docs/reports/2026-12-25-why-tasks-fail-root-cause/README.md) | 2026-12-25 |
 
 ### ⏳ 进行中
 
 | 任务 | 状态 |
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
-| 复杂项目完整验收 | 12-24 双平台预跑首次走通 `completed → phase=done`，但需人工补声明任务契约一次，2B 未自然触发。仍需修计划可满足性校验并复跑 2B 场景；Codex 额度耗尽，三模型正式验收待补。 |
+| 复杂项目完整验收 | 12-24 双平台预跑首次走通 `completed → phase=done`，但需人工补声明任务契约一次，2B 未自然触发；12-25 根因/差距调研已定 P0（Phase 2.10：共享事实源、可满足契约、增量纠偏、结构化结果、路由确定化），待实施后同规格 A/B 复验；Codex 额度耗尽，三模型正式验收待补。 |
 
 ### 📋 待办（2026-09-20 更新）
 

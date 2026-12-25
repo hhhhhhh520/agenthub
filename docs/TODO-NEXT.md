@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-12-07）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化、P0–P2 代码瘦身、4 层单向分层重构及 2B/2A/2C 能力升级已收口；2026-12-24 双平台预跑（OpenCode 免费 + 本地 Spark，无 Codex）2A/2C 实测通过、2B 未自然触发并暴露计划契约可满足性缺口（不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**181 files (179 passed / 2 skipped) / 1,624 passed / 4 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化、P0–P2 代码瘦身、4 层单向分层重构及 2B/2A/2C 能力升级已收口；2026-12-24 双平台预跑（OpenCode 免费 + 本地 Spark，无 Codex）2A/2C 实测通过、2B 未自然触发并暴露计划契约可满足性缺口；2026-12-25 完成主流项目差距与任务失败根因调研，待做 Phase 2.10 P0（不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**181 files (179 passed / 2 skipped) / 1,624 passed / 4 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -277,6 +277,21 @@
 - [x] **双平台预跑复验（2026-12-24）**：Codex 额度耗尽时改用 OpenCode `opencode/deepseek-v4.1-flash-free` + Claude Code 本地 Spark X2.6（`spark2_5`，`127.0.0.1:8012`）跑同一份 `EVAL_SPEC.md`：5/5 任务落盘 `proof.json`（`pytest` 60 passed、`vitest` 19 passed、`vite build` 36 modules，全部退出码 0），`VERIFY_RESULT: PASS → phase=done`，共享 `projectDir` 零污染；**2A 计划/结果层通过（骨架注入触发但依赖块被截断）、2C 并发 2 任务 + `?live=1` 接管 500 replay + 48 live 通过、2B 未自然触发**。暴露 P0 计划缺口（验收命令 `pytest`/`npm test` 未要求声明测试文件，任务 A 不可满足契约纠偏循环 4 次；人工补声明后才继续）与 P1（`redo` 传 `declaredFiles` 会重派生空 `acceptance.commands`、不可满足契约无快速失败）。报告：[`reports/2026-12-24-two-platform-prerun`](reports/2026-12-24-two-platform-prerun/README.md)。
 
 **门**：单任务 `completed` 已具备 `TaskContract + Proof of Done` 磁盘证据，跨栈验证失败支持定向回退；**仍不宣称“可零人工介入自主完成大型复杂项目”或“三家工具限制完全等价”**。
+
+## Phase 2.10 — 可信协作与契约修复（P0，待实施；2026-12-25 调研产出）
+
+> 依据：[任务失败根因调研](reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 [主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md)。结论：3 轮评测 20 次 Proof 失败约 75% 是 schema/契约/边界/跨任务协作问题而非业务代码错误；主因是"失忆式多角色交接 + 静态不可满足契约 + 推倒重写式纠偏"。先修这层，再谈平台化。
+
+- [ ] **共享事实源（协作协议）**：架构方案 + `docs/api-contract.md` 落盘项目基线；下游任务 prompt 改为引用文件（先读契约），取消/大幅放宽 `agent-executor.ts` 的 4,000–6,500 字符依赖块硬截断（实测 `13782 → 4360`）；预设角色 systemPrompt 去掉写死技术栈（`prisma/seed.ts` 当前写死 Node/Express/Prisma、Tailwind）。
+- [ ] **计划可满足性 + 可演进契约**：`plan-compiler.ts` 校验 `pytest`/`npm test`/`vitest` 必须声明对应测试文件、`npm run build` 必须声明入口文件、`cwd` 必须由依赖闭包创建；需求从规格小节自动派生并逐项覆盖（不再只校验架构师自写的 `requirements`）；`declaredFiles` 精确白名单改为"目录范围 + 必需交付物"，目录内新增普通文件只告警不隔离；任务切小为 ≤6 源文件的垂直切片（改掉 prompt 的 3–7 个大任务倾向）；规格读取取消 8,000/12,000 字符截断。
+- [ ] **增量纠偏 + 止损**：Proof 失败默认保留 worktree 与 CLI 会话做局部修复（仅敏感越界/审计失败才清空重建）；同一失败原因连续 2 次即停并归类为计划问题/实现问题；达到 `maxCorrections` 必须把任务落到明确 `failed` 状态（`task-review-stage.ts:156-164` 当前提前 return）；`redo` 传 `declaredFiles` 必须保留原 `acceptance.commands`（`deriveTaskContractFromTask` 当前清空）。
+- [ ] **结构化结果独立通道**：用 MCP 工具提交或系统独立抽取 `implemented_files/blocked_reason`，取消"回复末尾 ```json 代码块"硬门（12 次 schema 类失败）；schema 格式修复不得触发整任务重写。
+- [ ] **验证左移 + 2B 实跑**：每个前后端任务必跑跨端契约测试（字段名/SSE 事件）；构造自然触发跨任务 `blocked_reason` 的场景验证 2B（12-24 未触发）。
+- [ ] **路由确定化**：LLM 只做意图分类/内容，动作由状态机决定并做白名单校验；收敛 `isCreateAgentIntent` 60 行特判与 `chat-router.ts` 多条事后守卫（历史误路由：建 Agent、`继续执行`→`delegate`、确认执行丢上下文）。
+- [ ] **模型/预算与运行层**：规划用强模型、按任务大小匹配模型；补 token/耗时遥测与任务预算；持久化不可变 Run/Attempt 记录（单进程 SessionRunner 仅解耦 HTTP，不是持久队列）。
+- [ ] **A/B 复验**：同一 `EVAL_SPEC.md` + 同模型配置，对比现状 vs P0 修正（目标：平均启动次数 <1.5、非代码类 Proof 失败 <20%、schema 伪失败 0、无人工介入到达 `done`）；Codex 额度恢复后补正式三模型验收。
+
+**门**：P0 未完成前不宣称"可自主完成复杂项目"；不为了降低失败率放宽 Proof/审计/schema 检查。
 
 ## Phase 3 — LATER（触发式，不主动做）
 
