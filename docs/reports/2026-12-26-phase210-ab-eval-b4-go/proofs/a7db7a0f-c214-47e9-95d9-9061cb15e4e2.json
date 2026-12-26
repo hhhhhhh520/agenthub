@@ -1,0 +1,87 @@
+{
+  "ok": true,
+  "contractHash": "41e24cdb799274e845db19d43bbb1f2ab242f5e4049dbd18d38cd3fedbb139c4",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/hooks/useChat.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/MessageList.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/CompareTable.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/styles.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/test/chat.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 7307,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run\n\n\n\u001b[1m\u001b[7m\u001b[36m RUN \u001b[39m\u001b[27m\u001b[22m \u001b[36mv2.1.9 \u001b[39m\u001b[90mD:/agenthub-eval-phone-pick-20261226-b4-go/workspaces/d34daf07-0284-4340-914a-7c15930f4c85/tasks/a7db7a0f-c214-47e9-95d9-9061cb15e4e2/frontend\u001b[39m\n\n \u001b[32m✓\u001b[39m src/api.test.ts \u001b[2m(\u001b[22m\u001b[2m17 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[90m 17\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m✓\u001b[39m src/hooks/useCompareSelection.test.ts \u001b[2m(\u001b[22m\u001b[2m7 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[90m 23\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m✓\u001b[39m src/lib/sse.test.ts \u001b[2m(\u001b[22m\u001b[2m27 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[90m 51\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m✓\u001b[39m src/test/chat.test.tsx \u001b[2m(\u001b[22m\u001b[2m12 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 2923\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m 推荐路径：流式文本与手机卡片\u001b[2m > \u001b[22m输入框：Enter 发送并清空，Shift+Enter 换行不发送 \u001b[33m575\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m 推荐路径：流式文本与手机卡片\u001b[2m > \u001b[22m流式期间：显示『正在思考…』、发送按钮禁用、重复发送被忽略；done 后恢复并把 session_id 带入下一轮 \u001b[33m626\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m 错误处理与请求中止\u001b[2m > \u001b[22m网络异常（fetch 抛错）：显示『请求失败，请稍后重试』并结束流式状态，之后可重新发送 \u001b[33m358\u001b[2mms\u001b[22"
+    },
+    {
+      "command": "npm run build",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 3890,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 build\n> tsc --noEmit && vite build\n\n\u001b[36mvite v5.4.21 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m✓\u001b[39m 39 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mdist/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  1.39 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  0.79 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[35massets/index-B-lVFnOG.css  \u001b[39m\u001b[1m\u001b[2m 17.96 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  4.07 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[36massets/index-CmAoOpHu.js   \u001b[39m\u001b[1m\u001b[2m157.40 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 51.72 kB\u001b[22m\n\u001b[32m✓ built in 430ms\u001b[39m"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "resultChannel": "mcp",
+  "verifiedAt": "2026-12-26T17:15:48.026Z"
+}

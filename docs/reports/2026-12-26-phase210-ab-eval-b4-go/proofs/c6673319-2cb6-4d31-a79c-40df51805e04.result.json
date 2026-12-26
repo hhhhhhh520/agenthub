@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "sessionId": "d34daf07-0284-4340-914a-7c15930f4c85",
+  "taskId": "c6673319-2cb6-4d31-a79c-40df51805e04",
+  "agentName": "后端工程师",
+  "status": "completed",
+  "summary": "落盘 docs/api-contract.md 作为 PhonePick 前后端唯一字段事实源：覆盖 4 个接口（/api/health、/api/phones、/api/compare、/api/chat SSE）的路径/参数/状态码与中文错误 detail、全部 snake_case 数据对象（Phone/RecommendedPhone/ScenarioKey/Intent/CompareRequest/CompareResponse/CompareRow/Question 等）、8 行固定顺序对比表与 display 格式、SSE 帧格式/响应头/事件顺序/逐事件字段、四类核心问句完整 SSE 示例、会话续接规则、Intent 解析与推荐语义摘要、TypeScript 类型映射及验收检查清单。",
+  "implementedFiles": [
+    "docs/api-contract.md"
+  ],
+  "blockedReason": "",
+  "blockedTargets": [],
+  "verificationNotes": "1) Python 脚本校验 docs/api-contract.md：20 个 ```json 代码块全部可被 json.loads 解析，0 错误；5 个核心 SSE 示例块（Q1 phones、Q2 phones、Q3 question/no_match、Q4 compare、compare_ambiguous）共 26 帧全部满足 event 行+单行 data JSON 的成对格式，事件序列均为 session→intent→(phones|compare|question)→content×2→done；error→done 异常示例符合契约。2) 校验 4 类示例的 compare rows 严格为 price→chipset→antutu_score→camera_score→battery_mah→charging_w→screen_size→weight_g，label/unit/better（含 chipset.unit='' 、better='higher'）一致，best_phone_ids 与 is_best 集合一致，display 为 ¥3999 / 骁龙 8 Gen 3 / 2050000 / 92 / 4610mAh / 90W / 6.36 英寸 / 193g。3) 必需关键字全部命中（4 个接口、400/404/422 中文 detail、SSE 三个响应头、全部字段名与枚举、sess_ 会话格式等），markdown 表格列数一致。4) git status 仅显示新增 docs/（docs/api-contract.md，69906 字节，UTF-8 无 BOM），未改动其他文件。",
+  "submittedAt": "2026-12-26T16:53:17.385Z"
+}

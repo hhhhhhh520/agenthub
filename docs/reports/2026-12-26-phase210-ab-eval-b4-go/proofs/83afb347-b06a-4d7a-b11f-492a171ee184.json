@@ -1,0 +1,55 @@
+{
+  "ok": true,
+  "contractHash": "0011d717e51a3aa00419663531b0be8c19afee1a9c07cfd46b41b2ef2751613d",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "README.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_acceptance.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "pytest -q",
+      "cwd": ".",
+      "exitCode": 0,
+      "durationMs": 16463,
+      "required": true,
+      "outputSummary": "........................................................................ [ 15%]\r\n........................................................................ [ 30%]\r\n........................................................................ [ 45%]\r\n........................................................................ [ 60%]\r\n........................................................................ [ 75%]\r\n........................................................................ [ 90%]\r\n................................................                         [100%]\r\n480 passed in 13.50s\nD:\\python\\project\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:247: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitl"
+    },
+    {
+      "command": "npm test",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 7125,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run\n\n\n\u001b[1m\u001b[7m\u001b[36m RUN \u001b[39m\u001b[27m\u001b[22m \u001b[36mv2.1.9 \u001b[39m\u001b[90mD:/agenthub-eval-phone-pick-20261226-b4-go/workspaces/d34daf07-0284-4340-914a-7c15930f4c85/tasks/83afb347-b06a-4d7a-b11f-492a171ee184/frontend\u001b[39m\n\n \u001b[32m✓\u001b[39m src/hooks/useCompareSelection.test.ts \u001b[2m(\u001b[22m\u001b[2m7 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[90m 25\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m✓\u001b[39m src/api.test.ts \u001b[2m(\u001b[22m\u001b[2m17 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[90m 23\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m✓\u001b[39m src/lib/sse.test.ts \u001b[2m(\u001b[22m\u001b[2m27 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[90m 62\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m✓\u001b[39m src/test/compare.test.tsx \u001b[2m(\u001b[22m\u001b[2m10 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 2762\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m 多选对比托盘\u001b[2m > \u001b[22m点击『开始对比』：以 /api/compare 与已选顺序 ids 发起请求；模态窗渲染 8 行、最优高亮与 summary；关闭后消失；清空后托盘消失 \u001b[33m544\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m 多选对比托盘\u001b[2m > \u001b[22m支持 Escape 与点击遮罩关闭；点击模态窗内部不关闭 \u001b[33m390\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m 多选对比托盘\u001b[2m > \u001b[22m请求进行中：『开始对比』显示『对比中…』且禁用，清空禁用；完成后恢复并打开模态 \u001b[33m339\u001b[2mms\u001b[22m\u001b[39m\n"
+    },
+    {
+      "command": "npm run build",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 3638,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 build\n> tsc --noEmit && vite build\n\n\u001b[36mvite v5.4.21 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m✓\u001b[39m 41 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mdist/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  1.39 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  0.79 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[35massets/index-BWJIohu3.css  \u001b[39m\u001b[1m\u001b[2m 23.98 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  4.99 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[36massets/index-RXwEaY-X.js   \u001b[39m\u001b[1m\u001b[2m162.49 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 53.14 kB\u001b[22m\n\u001b[32m✓ built in 401ms\u001b[39m"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "resultChannel": "mcp",
+  "verifiedAt": "2026-12-26T17:43:24.779Z"
+}

@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "contractHash": "89630384bc7e6509d7c866258d479424acd0bf0353724c3a2ec61d272cc0d563",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "docs/api-contract.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "resultChannel": "mcp",
+  "verifiedAt": "2026-12-26T16:53:26.204Z"
+}

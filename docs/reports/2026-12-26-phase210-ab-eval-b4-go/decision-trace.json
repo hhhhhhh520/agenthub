@@ -1,0 +1,218 @@
+﻿{
+    "sessionId":  "d34daf07-0284-4340-914a-7c15930f4c85",
+    "entries":  [
+                    {
+                        "ts":  "2026-12-26T16:34:21.207Z",
+                        "decisionPoint":  "handleOrchestratorDecision",
+                        "inputState":  {
+                                           "phase":  "idle",
+                                           "phaseStep":  "",
+                                           "state":  "idle"
+                                       },
+                        "llmProposal":  {
+                                            "action":  "align_confirm",
+                                            "target":  null,
+                                            "targets":  null,
+                                            "reason":  "è¿æ¯ä¸ä¸ªæ°å¼åä»»å¡ï¼å°æªå¯¹é½ï¼ç¨æ·æç¡®è¦æ±å\u0085å®æéæ±å¯¹é½å¹¶ç­å¾\u0085ç¡®è®¤ï¼å æ­¤å\u0085å¯å¨ PM ç¡®è®¤éæ±ã"
+                                        },
+                        "corrections":  [
+
+                                        ],
+                        "validation":  {
+                                           "passed":  true,
+                                           "validator":  "applyTransition"
+                                       },
+                        "actualTransition":  {
+                                                 "from":  "idle",
+                                                 "to":  "align_pm",
+                                                 "action":  "align_confirm",
+                                                 "applied":  true,
+                                                 "escalated":  false
+                                             }
+                    },
+                    {
+                        "ts":  "2026-12-26T16:34:47.676Z",
+                        "decisionPoint":  "handleOrchestratorDecision",
+                        "inputState":  {
+                                           "phase":  "alignment",
+                                           "phaseStep":  "pm_confirm",
+                                           "state":  "align_pm"
+                                       },
+                        "llmProposal":  {
+                                            "action":  "align_decompose",
+                                            "target":  "æ¶æå¸",
+                                            "targets":  [
+                                                            "æ¶æå¸"
+                                                        ],
+                                            "reason":  "ç¨æ·ç¡®è®¤äºPMçéæ±çè§£ï¼ææµç¨è¿å\u0085¥æ¶ææè§£é¶æ®µ"
+                                        },
+                        "corrections":  [
+
+                                        ],
+                        "validation":  {
+                                           "passed":  true,
+                                           "validator":  "applyTransition"
+                                       },
+                        "actualTransition":  {
+                                                 "from":  "align_pm",
+                                                 "to":  "align_arch",
+                                                 "action":  "align_decompose",
+                                                 "applied":  true,
+                                                 "escalated":  false
+                                             }
+                    },
+                    {
+                        "ts":  "2026-12-26T16:42:35.295Z",
+                        "decisionPoint":  "handleOrchestratorDecision",
+                        "inputState":  {
+                                           "phase":  "alignment",
+                                           "phaseStep":  "architect_plan",
+                                           "state":  "align_arch"
+                                       },
+                        "llmProposal":  {
+                                            "action":  "execute",
+                                            "target":  null,
+                                            "targets":  [
+                                                            "åç«¯å·¥ç¨å¸"
+                                                        ],
+                                            "reason":  "ç¨æ·åå¤ãç¡®è®¤æ§è¡ãæ¹åè®¡åï¼æ çé®éçï¼ç´æ¥è¿å\u0085¥æ§è¡é¶æ®µ"
+                                        },
+                        "corrections":  [
+
+                                        ],
+                        "validation":  {
+                                           "passed":  true,
+                                           "validator":  "applyTransition"
+                                       },
+                        "actualTransition":  {
+                                                 "from":  "align_arch",
+                                                 "to":  "exec",
+                                                 "action":  "execute",
+                                                 "applied":  true,
+                                                 "escalated":  false
+                                             }
+                    },
+                    {
+                        "ts":  "2026-12-26T17:48:11.392Z",
+                        "decisionPoint":  "transitionPhase",
+                        "inputState":  {
+                                           "phase":  "execution",
+                                           "phaseStep":  "",
+                                           "state":  "exec"
+                                       },
+                        "llmProposal":  {
+                                            "action":  "done",
+                                            "reason":  "ä»£ç é©±å¨è½¬ç§»ï¼ä¸ç»å³ç­ç¹ï¼"
+                                        },
+                        "corrections":  [
+
+                                        ],
+                        "validation":  {
+                                           "passed":  true,
+                                           "validator":  "transitionPhase"
+                                       },
+                        "actualTransition":  {
+                                                 "from":  "exec",
+                                                 "to":  "done",
+                                                 "action":  "done",
+                                                 "applied":  true,
+                                                 "escalated":  false
+                                             }
+                    }
+                ],
+    "conformance":  {
+                        "total":  4,
+                        "conforming":  4,
+                        "escalateCount":  0,
+                        "correctionCount":  0,
+                        "casRejectCount":  0,
+                        "violations":  [
+
+                                       ],
+                        "ratio":  1
+                    },
+    "process":  {
+                    "nodes":  [
+                                  "idle",
+                                  "align_pm",
+                                  "align_arch",
+                                  "exec",
+                                  "done"
+                              ],
+                    "edges":  [
+                                  {
+                                      "from":  "idle",
+                                      "to":  "align_pm",
+                                      "count":  1
+                                  },
+                                  {
+                                      "from":  "align_pm",
+                                      "to":  "align_arch",
+                                      "count":  1
+                                  },
+                                  {
+                                      "from":  "align_arch",
+                                      "to":  "exec",
+                                      "count":  1
+                                  },
+                                  {
+                                      "from":  "exec",
+                                      "to":  "done",
+                                      "count":  1
+                                  }
+                              ],
+                    "totalTransitions":  4,
+                    "escalateCount":  0,
+                    "correctionCount":  0,
+                    "stateSignals":  {
+                                         "idle":  {
+                                                      "visits":  0,
+                                                      "escalateCount":  0,
+                                                      "correctionCount":  0
+                                                  },
+                                         "align_pm":  {
+                                                          "visits":  1,
+                                                          "escalateCount":  0,
+                                                          "correctionCount":  0
+                                                      },
+                                         "align_arch":  {
+                                                            "visits":  1,
+                                                            "escalateCount":  0,
+                                                            "correctionCount":  0
+                                                        },
+                                         "align_qa":  {
+                                                          "visits":  0,
+                                                          "escalateCount":  0,
+                                                          "correctionCount":  0
+                                                      },
+                                         "exec":  {
+                                                      "visits":  1,
+                                                      "escalateCount":  0,
+                                                      "correctionCount":  0
+                                                  },
+                                         "done":  {
+                                                      "visits":  1,
+                                                      "escalateCount":  0,
+                                                      "correctionCount":  0
+                                                  }
+                                     }
+                },
+    "variants":  [
+                     {
+                         "id":  "V1",
+                         "stateSeq":  [
+                                          "idle",
+                                          "align_pm",
+                                          "align_arch",
+                                          "exec",
+                                          "done"
+                                      ],
+                         "count":  1,
+                         "sessionIds":  [
+                                            "d34daf07-0284-4340-914a-7c15930f4c85"
+                                        ],
+                         "correctionCount":  0,
+                         "escalateCount":  0
+                     }
+                 ]
+}

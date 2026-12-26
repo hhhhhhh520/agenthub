@@ -1,0 +1,135 @@
+﻿{
+    "value":  [
+                  {
+                      "id":  "0f31defd-710c-4005-a672-ce4230433938",
+                      "name":  "Orchestrator",
+                      "expertise":  "ä»»å¡åè°ãæºè½ç¼æãå¤Agentåä½",
+                      "platform":  "opencode",
+                      "model":  "opencode-go/deepseek-v4.1-flash",
+                      "baseUrl":  "",
+                      "tools":  "[]",
+                      "isPreset":  true,
+                      "accentColor":  "#3b82f6",
+                      "capabilities":  "[\"ä»»å¡æè§£\",\"æºè½ç¼æ\",\"è´¨éçç£\"]",
+                      "currentSession":  null,
+                      "workingSessionCount":  0,
+                      "sessionCount":  0
+                  },
+                  {
+                      "id":  "f8be8e75-0f41-4390-a1d3-6200c74d92be",
+                      "name":  "UI è®¾è®¡å¸",
+                      "expertise":  "UI è®¾è®¡ãäº¤äºè®¾è®¡ãè®¾è®¡ç³»ç»",
+                      "platform":  "opencode",
+                      "model":  "opencode-go/deepseek-v4.1-flash",
+                      "baseUrl":  "",
+                      "tools":  "[\"Read\",\"Glob\",\"Grep\"]",
+                      "isPreset":  true,
+                      "accentColor":  "#ec4899",
+                      "capabilities":  "[\"UIè®¾è®¡\",\"äº¤äºè®¾è®¡\",\"è®¾è®¡ç³»ç»\"]",
+                      "currentSession":  null,
+                      "workingSessionCount":  0,
+                      "sessionCount":  0
+                  },
+                  {
+                      "id":  "4c611390-b80b-4d62-8b5f-a12c6d63e3c6",
+                      "name":  "äº§åç»ç",
+                      "expertise":  "éæ±åæãPRDãç¨æ·æ\u0085äº",
+                      "platform":  "opencode",
+                      "model":  "opencode-go/deepseek-v4.1-flash",
+                      "baseUrl":  "",
+                      "tools":  "[\"Read\",\"Glob\",\"Grep\"]",
+                      "isPreset":  true,
+                      "accentColor":  "#8b5cf6",
+                      "capabilities":  "[\"éæ±åæ\",\"PRD\",\"ç¨æ·æ\u0085äº\"]",
+                      "currentSession":  {
+                                             "id":  "d34daf07-0284-4340-914a-7c15930f4c85",
+                                             "title":  "PhonePick B4-Go ç»éª",
+                                             "status":  "idle",
+                                             "updatedAt":  "2026-12-26T17:48:11.394Z"
+                                         },
+                      "workingSessionCount":  0,
+                      "sessionCount":  1
+                  },
+                  {
+                      "id":  "c8247243-736a-4f10-815c-fe1f7fa06fd7",
+                      "name":  "åç«¯å·¥ç¨å¸",
+                      "expertise":  "ReactãTypeScriptãCSSãç»ä»¶å¼å",
+                      "platform":  "opencode",
+                      "model":  "opencode-go/deepseek-v4.1-flash",
+                      "baseUrl":  "",
+                      "tools":  "[\"Read\",\"Write\",\"Edit\",\"Bash\",\"Glob\",\"Grep\"]",
+                      "isPreset":  true,
+                      "accentColor":  "#10b981",
+                      "capabilities":  "[\"React\",\"TypeScript\",\"CSS\"]",
+                      "currentSession":  {
+                                             "id":  "d34daf07-0284-4340-914a-7c15930f4c85",
+                                             "title":  "PhonePick B4-Go ç»éª",
+                                             "status":  "idle",
+                                             "updatedAt":  "2026-12-26T17:48:11.394Z"
+                                         },
+                      "workingSessionCount":  0,
+                      "sessionCount":  1
+                  },
+                  {
+                      "id":  "dbb435bb-c44f-4adf-82fc-5a7ae297e3a0",
+                      "name":  "åç«¯å·¥ç¨å¸",
+                      "expertise":  "Node.jsãAPI è®¾è®¡ãæ°æ®åº",
+                      "platform":  "opencode",
+                      "model":  "opencode-go/deepseek-v4.1-flash",
+                      "baseUrl":  "",
+                      "tools":  "[\"Read\",\"Write\",\"Edit\",\"Bash\",\"Glob\",\"Grep\"]",
+                      "isPreset":  true,
+                      "accentColor":  "#f59e0b",
+                      "capabilities":  "[\"Node.js\",\"APIè®¾è®¡\",\"æ°æ®åº\"]",
+                      "currentSession":  {
+                                             "id":  "d34daf07-0284-4340-914a-7c15930f4c85",
+                                             "title":  "PhonePick B4-Go ç»éª",
+                                             "status":  "idle",
+                                             "updatedAt":  "2026-12-26T17:48:11.394Z"
+                                         },
+                      "workingSessionCount":  0,
+                      "sessionCount":  1
+                  },
+                  {
+                      "id":  "c4bc6d2c-2f07-4cc2-a487-a1996d22d660",
+                      "name":  "æ¶æå¸",
+                      "expertise":  "ç³»ç»è®¾è®¡ãææ¯éåãæ¶æè¯å®¡",
+                      "platform":  "opencode",
+                      "model":  "opencode-go/deepseek-v4.1-flash",
+                      "baseUrl":  "",
+                      "tools":  "[\"Read\",\"Glob\",\"Grep\"]",
+                      "isPreset":  true,
+                      "accentColor":  "#6366f1",
+                      "capabilities":  "[\"ç³»ç»è®¾è®¡\",\"ææ¯éå\",\"æ¶æè¯å®¡\"]",
+                      "currentSession":  {
+                                             "id":  "d34daf07-0284-4340-914a-7c15930f4c85",
+                                             "title":  "PhonePick B4-Go ç»éª",
+                                             "status":  "idle",
+                                             "updatedAt":  "2026-12-26T17:48:11.394Z"
+                                         },
+                      "workingSessionCount":  0,
+                      "sessionCount":  1
+                  },
+                  {
+                      "id":  "4f58e9bc-ab0a-46ac-8d0e-5dd33802aa2c",
+                      "name":  "æµè¯å·¥ç¨å¸",
+                      "expertise":  "åå\u0085æµè¯ãE2E æµè¯ãè´¨éä¿é",
+                      "platform":  "opencode",
+                      "model":  "opencode-go/deepseek-v4.1-flash",
+                      "baseUrl":  "",
+                      "tools":  "[\"Read\",\"Write\",\"Edit\",\"Bash\",\"Glob\",\"Grep\"]",
+                      "isPreset":  true,
+                      "accentColor":  "#ef4444",
+                      "capabilities":  "[\"åå\u0085æµè¯\",\"E2Eæµè¯\",\"è´¨éä¿é\"]",
+                      "currentSession":  {
+                                             "id":  "d34daf07-0284-4340-914a-7c15930f4c85",
+                                             "title":  "PhonePick B4-Go ç»éª",
+                                             "status":  "idle",
+                                             "updatedAt":  "2026-12-26T17:48:11.394Z"
+                                         },
+                      "workingSessionCount":  0,
+                      "sessionCount":  1
+                  }
+              ],
+    "Count":  7
+}
