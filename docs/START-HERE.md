@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-12-26）：**198 个测试文件（196 passed / 2 skipped）/ 1,780 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C 已全部落地；Phase 2.10 P0 Batch 1–3 与 B1/B2 实测两轮根治加固已落地；2026-12-26 B3-Go 零人工修补 + 1 次「继续执行」走通 `done`（10/10 Proof PASS、9/9 Accept、独立 pytest 320 / vitest 120 / build 与 API/SSE 冒烟通过，[报告](reports/2026-12-26-phase210-ab-eval-b3-go/README.md)），全仓底盘对抗式审查 30 项缺陷已按 Batch A/B/C 全部清零（`76a38fe` / `63bb917` / `b4d15e1`，[审查报告](reports/2026-12-26-chassis-code-review/README.md)），随后补齐规格需求自动派生、MCP `submit_task_result` 结构化结果通道、`scripts/browser-smoke.mjs` 真浏览器布局验证左移（`44326c4`）与不可变 Run/Attempt 账本、预算熔断、90m 可配上限/队列租约、`/api/sessions/[id]/runs` 及项目级技能/跨会话排坑记忆（`49f3c0c`），不宣称全自动交付。
+> 当前基线（2026-12-26）：**199 个测试文件（197 passed / 2 skipped）/ 1,781 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C 已全部落地；Phase 2.10 P0 Batch 1–3 与 B1/B2 实测两轮根治加固已落地；2026-12-26 B3-Go 零人工修补 + 1 次「继续执行」走通 `done`（10/10 Proof PASS、9/9 Accept、独立 pytest 320 / vitest 120 / build 与 API/SSE 冒烟通过，[报告](reports/2026-12-26-phase210-ab-eval-b3-go/README.md)），全仓底盘对抗式审查 30 项缺陷已按 Batch A/B/C 全部清零（`76a38fe` / `63bb917` / `b4d15e1`，[审查报告](reports/2026-12-26-chassis-code-review/README.md)），随后补齐规格需求自动派生、MCP `submit_task_result` 结构化结果通道、`scripts/browser-smoke.mjs` 真浏览器布局验证左移（`44326c4`）、不可变 Run/Attempt 账本、预算熔断、90m 可配上限/队列租约、`/api/sessions/[id]/runs` 及项目级技能/跨会话排坑记忆（`49f3c0c`），并将运行账本与项目记忆抽屉及 `/api/sessions/[id]/memory` 接入前端任务面板（`dce8149`），不宣称全自动交付。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -110,6 +110,8 @@ handleExecution（默认 U14：src/lib/execution/u14-pipeline.ts；off 回退 pi
 | [`src/lib/u14/reconcile.ts`](../src/lib/u14/reconcile.ts) | 启动恢复、孤儿工作区、缩短目录识别 |
 | [`src/lib/execution/u14-pipeline.ts`](../src/lib/execution/u14-pipeline.ts) | U14 主循环编排（子职责在 `execution/u14/{graph-helpers,task-review-stage,verification-rollback}.ts`） |
 | [`src/components/task-diff-dialog.tsx`](../src/components/task-diff-dialog.tsx) | 任务 Diff / Accept / Reject / Rollback UI |
+| [`src/components/session-runs-drawer.tsx`](../src/components/session-runs-drawer.tsx) | 运行账本、队列断点续跑、耗时/Token/成本遥测抽屉（`/api/sessions/[id]/runs`） |
+| [`src/components/project-memory-drawer.tsx`](../src/components/project-memory-drawer.tsx) | 项目记忆（`.agenthub/MEMORY.md`）编辑、仓库技能与跨会话排坑经验抽屉（`/api/sessions/[id]/memory`） |
 
 > 不要先读：`PROGRESS.md` 全文、20+ handoff、`experiments/p5`、`docs/archive`。它们是历史或实验记录，不是当前主链路。
 

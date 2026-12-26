@@ -4,7 +4,7 @@
 
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
-- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化已落地 v1；Phase 2.10 P0 与 B1/B2 复验加固已落地；B3-Go 已到达 done + Accept + 独立测试/API 冒烟，UI 冒烟暴露生成应用 CompareTray 定位缺陷与 favicon 404 待闭环；业务型 2B 实跑待做
+- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 默认开启；Phase 2.8 ACP 三助手唯一接法；Phase 2.9 任务执行可信化与 2B/2A/2C 落地；Phase 2.10 P0、B3-Go 机制终验、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、阶段 B 运行账本/队列/项目记忆与前端抽屉（`49f3c0c`/`dce8149`，1,781 passed）全部落地
 - [Phase 2.10 B2 复验报告（2026-12-25）](reports/2026-12-25-phase210-ab-eval-b2/README.md) — `5bbc272` 基线零修补实跑：7/10 业务任务 Proof PASS（0 真实业务代码失败）、`architecture.md` 14KB 落盘、OpenCode 隔离与嵌套 `node_modules` 复用生效、1800s 瞬时超时增量续跑与 2B 首次自然触发闭环；阻断于多提交 cherry-pick 冲突与 `NODE_ENV=production` 泄漏（已于 `c5303cf` 根治）
 - [Phase 2.10 B3 轮复验记录（2026-12-26，外部额度阻断）](reports/2026-12-25-phase210-ab-eval-b3/README.md) — `2c85563`（代码 `c5303cf`）首次 B3 尝试：规划 12 任务（11 契约 + verify）、`architecture.md` 51KB 落盘、OpenCode 隔离 0 违规；执行第 1 个任务写完 42.9KB `docs/api-contract.md` 后被 OpenCode 免费模型工作区日额度耗尽阻断（0 completed / 1 failed / 11 pending / 0 proof，`phase=execution`），0 修补、未 Accept/未跑独立测试与全栈冒烟；外部阻断非代码回归，B3 终验待换有额度阵容或免费额度重置后重跑
 - [Phase 2.10 B3-Go 正式复验报告（2026-12-26）](reports/2026-12-26-phase210-ab-eval-b3-go/README.md) — A 方案（OpenCode 角色改 `opencode-go/deepseek-v4.1-flash`，Spark 不变）零人工修补 + 1 次允许的「继续执行」到达 `phase=done`：10/10 任务 1 次启动 Proof PASS（9 代码 + 1 verify）、9/9 拓扑 Accept 200、独立 pytest 320 / vitest 120 / build 全过、真实 uvicorn+代理 API/SSE 冒烟通过；UI 冒烟发现生成应用 `CompareTray` 缺少基态 `translateX(-50%)` 导致桌面“开始对比”按钮在视口外（移动端托盘右溢 179px）与 favicon 404——AgentHub 机制通过但 UI 未全绿，不宣称全自动交付
