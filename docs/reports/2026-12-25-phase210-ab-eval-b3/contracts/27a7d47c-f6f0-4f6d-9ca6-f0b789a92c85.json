@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "taskId": "27a7d47c-f6f0-4f6d-9ca6-f0b789a92c85",
+  "requirementIds": [
+    "req-llm-fallback"
+  ],
+  "intent": {
+    "goal": "文案与 LLM 降级（不改 models.py）。app/content.py：render_content(intent, recommendations, question, compare)->list[str]（纯规则模板，按句切分 1–n 段；有结果时包含预算/品牌/场景说明与每款理由；无结果时说明原因与放宽建议；对比时概述最优项）；build_prompt(...)。app/llm.py：LLMEnhancer 协议、DisabledLLM（enhance 返回 None）、get_llm_enhancer()（仅当 PHONEPICK_LLM_ENABLED 为真时构造可选 HttpLLMEnhancer，3 秒超时、无 key 返回 None、捕获所有异常返回 None），不写入任何密钥。测试 test_content.py（文案含预算数字、场景词、手机名与价格理由、无结果文案/options）与 test_llm_fallback.py（默认 DisabledLLM 返回 None、抛异常被吞并回退规则、monkeypatch 假 LLM 成功时采用 LLM 文案并标记 source）。验收：pytest -q tests/test_content.py tests/test_llm_fallback.py。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/content.py",
+      "app/llm.py",
+      "tests/test_content.py",
+      "tests/test_llm_fallback.py"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/content.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/llm.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_content.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_llm_fallback.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q",
+          "tests/test_content.py",
+          "tests/test_llm_fallback.py"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

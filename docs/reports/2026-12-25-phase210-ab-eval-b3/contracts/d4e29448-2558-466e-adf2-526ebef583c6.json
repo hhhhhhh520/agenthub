@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "taskId": "d4e29448-2558-466e-adf2-526ebef583c6",
+  "requirementIds": [
+    "req-rules"
+  ],
+  "intent": {
+    "goal": "纯规则引擎（不读 env、不触网、不查库、不改 models.py）。app/intent.py：parse_intent(message, session_ctx=None)->Intent；预算（预算X/X元/X块/X千/Xk/不超过/最多/上限，万×10000，k/千×1000，多数字取最小）、品牌别名表（胶囊化匹配：小米、红米/redmi、iQOO/爱酷、一加/oneplus、荣耀、华为、苹果/iPhone、vivo、OPPO、realme/真我，最长优先，支持「或」多品牌）、场景关键词（游戏/拍照/续航/轻薄）、「旗舰影像/旗舰拍照」置 flags.require_flagship_camera、数量「N 款/台/部」1–10 默认 3、对比句式「对比 A 和/与/跟/、/vs B」、会话白名单继承（budget/brands/scenarios/want_count，不继承 flags）、「不要/去掉/不考虑/排除+品牌」移除、「放宽」清空旗舰标记。app/recommender.py：filter_phones（price≤budget、brand∈brands、旗舰 camera_score≥85，绝不自动放宽）；全量目录 min–max 归一化（weight 取反，camera_score/100 直接使用）；场景权重：游戏 antutu.70/camera.10/battery.10/charging.05/weight.05，拍照 camera.70/antutu.10/battery.10/charging.05/weight.05，续航 battery.55/charging.35/camera.05/antutu.05，轻薄 weight.65/camera.15/battery.10/charging.10，综合 antutu.35/camera.30/battery.20/charging.10/weight.05；多场景取平均；score=round(100×Σw×norm,1)；score 降序→price 升序→id 升序，取 want_count；生成 reason/highlights/matched_scenarios；空结果返回 question(kind=no_match, message, options≤3，options 可被 parse_intent 重解析且不超预算)。app/compare.py：build_comparison(phones)->CompareTable（8 行、best_ids、extras、note）。测试 test_intent.py、test_recommend.py（≤预算、品牌过滤、游戏/拍照/续航排序、权重优先级、旗舰无结果用 options、score 范围）、test_compare_builder.py。验收：pytest -q tests/test_intent.py tests/test_recommend.py tests/test_compare_builder.py。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/intent.py",
+      "app/recommender.py",
+      "app/compare.py",
+      "tests/test_intent.py",
+      "tests/test_recommend.py",
+      "tests/test_compare_builder.py"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/intent.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/recommender.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/compare.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_intent.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_recommend.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_compare_builder.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q",
+          "tests/test_intent.py",
+          "tests/test_recommend.py",
+          "tests/test_compare_builder.py"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

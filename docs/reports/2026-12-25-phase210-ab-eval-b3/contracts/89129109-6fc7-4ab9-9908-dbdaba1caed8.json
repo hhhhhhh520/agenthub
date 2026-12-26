@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "taskId": "89129109-6fc7-4ab9-9908-dbdaba1caed8",
+  "requirementIds": [
+    "req-query-compare-api",
+    "req-data"
+  ],
+  "intent": {
+    "goal": "查询与对比 REST API。app/api/phones.py 实现 GET /api/phones：budget:int≥0、brand（逗号分隔多品牌）、scenario ∈ {游戏,拍照,续航,轻薄}、limit 1–50 默认 20，非法参数 422；复用 recommender 过滤排序（无 scenario 用综合权重），返回 PhoneListResponse{items: PhoneRecommendation[], total}。app/api/compare.py 实现 POST /api/compare：ids 去重后 2–4 个否则 422；未知 id 返回 404 {\"detail\":\"未找到以下手机: ...\"}；调用 build_comparison 返回 CompareTable。扩展 app/main.py 挂载 phones/compare 路由（保留已有 chat 路由、lifespan、CORS），GET /api/health 返回 {\"status\":\"ok\",\"phones\":<条数>}。测试 test_phones_api.py（budget 全 ≤、brand 单/多品牌、scenario 首项符合指标、limit、422、无匹配空 items）、test_compare_api.py（8 行、best_ids、extras、404、422）、test_app_smoke.py（health=26、CORS 预检、lifespan 数据就绪）。验收：pytest -q tests/test_phones_api.py tests/test_compare_api.py tests/test_app_smoke.py 及全量 pytest -q。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/api/phones.py",
+      "app/api/compare.py",
+      "app/main.py",
+      "tests/test_phones_api.py",
+      "tests/test_compare_api.py",
+      "tests/test_app_smoke.py"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/api/phones.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/compare.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_phones_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_compare_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_app_smoke.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q",
+          "tests/test_phones_api.py",
+          "tests/test_compare_api.py",
+          "tests/test_app_smoke.py"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      },
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

@@ -99,7 +99,7 @@ npm test          # Vitest 全量 + 覆盖率
 npm run test:e2e  # Playwright UI E2E
 ```
 
-基线（2026-12-25）：**188 个测试文件（186 passed / 2 skipped），1,675 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫；每次 push/PR 都会触发。
+基线（2026-12-26）：**190 个测试文件（188 passed / 2 skipped），1,710 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
 
 ## 路线
 
@@ -116,7 +116,7 @@ npm run test:e2e  # Playwright UI E2E
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3 分钟演示视频](docs/demo/agenthub-demo-3min.mp4)（2:03，中文旁白）
 - [3 分钟 Demo 脚本](docs/demo-3min.md)
-- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 U14 3/3 PASS；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化 v1；Phase 2.10 P0 Batch 1–3 已落地（A/B 复验与 2B 实跑待做）
+- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 U14 3/3 PASS；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化 v1；Phase 2.10 P0 与 B1/B2 实测加固已落地；2026-12-26 B3-Go 达成 `done` + 9/9 Accept + 独立测试与 API 冒烟通过（UI 布局验证待补），同日底盘审查 30 项待分批清零
 - [任务执行契约](docs/design/task-execution-contract.md) — TaskContract / Plan Compiler / Proof of Done / Resource Ownership（[Phase 2.9 三模型复跑评测](docs/reports/2026-12-06-phase29-three-model-eval/README.md)）
 - [ACP 三助手接入设计](docs/design/acp-agent-transport.md) — 统一 ACP v1、恢复标识、权限/停止/MCP 差异
 - [ACP 三助手真实验收（2026-11-22）](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论；Codex 任意工具白名单已按 C 接受差异

@@ -120,7 +120,7 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `task-contract.test.ts` — Phase 2.9 计划编译器：后端覆盖、能力匹配、文件重叠、验收命令、严格 JSON repair 与 `PLAN_INVALID`
 - `task-proof.test.ts` — Phase 2.9 Proof of Done：`reviewing → completed`、无文件/`blocked_reason` 拦截、三态 diff、隔离临时目录运行验收命令、`proof.json` 落盘
 - `u14-cleanup.test.ts` — Phase 2.9 资源生命周期：先杀进程后删 worktree、`cleanup_pending` 重试与解耦、Claude 编码路径匹配、禁止外部直调 `removeTaskWorktree*` 架构守卫
-- `u14-workspace.test.ts` — workspace 复制、私有 git、task worktree、依赖 cherry-pick、node_modules 模式、redo 三段严格清理
+- `u14-workspace.test.ts` — workspace 复制、私有 git、task worktree、依赖 cherry-pick/多提交 range 兜底、单提交 squash、嵌套 `node_modules` 跨依赖复用、建树异常按任务隔离、redo 三段严格清理
 - `u14-reject-orphan-cleanup.test.ts` — 孤儿后代 worktree 严格清理后不假报 `recoveryPending`，删除前终止 task 级残留进程
 - `u14-review.test.ts` — review 状态解析与 Accept 前置条件
 - `u14-execute-task-batch.test.ts` — `workDirByTaskId` 路由
@@ -140,15 +140,15 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `legacy-verification-gate.test.ts` — legacy 共用标记门禁
 - `quality-gate-parity.test.ts` — schema→monitor→correction/LLM→preflight 顺序；验证任务只读
 - `u14-correction-retry.test.ts` — U14 Gate 2 增量纠偏、保留 worktree/会话、重试描述带 `[增量修复]` 原因、最多 3 次
-- `u14-incremental-correction.test.ts` — Phase 2.10：常规 Proof 失败保留 worktree+CLI 会话增量修复、同因两连击止损分类、audit 越界重置重建、Gate 2 上限明确 failed、Gate 1 竞态不悬挂、截止时间错序修复
+- `u14-incremental-correction.test.ts` — Phase 2.10：常规 Proof 失败保留 worktree+CLI 会话增量修复、同因两连击止损分类、audit 越界重置重建、Gate 2 上限明确 failed、Gate 1 竞态不悬挂、截止时间错序修复；瞬时运行失败增量续跑、`meta.taskBaseShas` 跨 turn 恢复与完成清理、非瞬时失败与 `maxCorrections` 上限不恢复
 - `allowed-scopes-review.test.ts` — `allowedScopes` 内额外文件进入 Diff/Accept 不进隔离、敏感路径仍硬拦截、Gate 2 `batchUndeclared` 口径
 - `proof-fingerprint.test.ts` — 归一化失败指纹与连续同因计数
 - `u14-verification-correction.test.ts` — 验证失败 → 上游代码任务纠偏 → 验证重跑 → PASS 才 done
 - `retry-input.test.ts` — 双流水线重试描述携带上一轮纠偏原因
-- `acp-adapter.test.ts` — ACP 握手/流式/恢复/replay 抑制/权限 allow_once/reject_once/stop/提前退出/超时/副作用前安全重试（受控 fake agent）
+- `acp-adapter.test.ts` — ACP 握手/流式/恢复/replay 抑制/权限 allow_once/reject_once/stop/提前退出/超时/副作用前安全重试、空闲断流无副作用与只读工具（read/glob/grep/list/ls）不置副作用重试/写副作用不重试、宿主子进程环境清洗（受控 fake agent；`child-env-sanitization.test.ts` 另测纯清洗规则）
 - `acp-batch-wiring.test.ts` — `executeTaskBatch` 按任务传 `sessionId`，不回退到其他任务/agent
 - `acp-platform.test.ts` — 恢复标识作用域、旧标识兼容、三平台标签
-- `acp-agents.test.ts` — ACP 启动配置、缺失转接程序显式报错
+- `acp-agents.test.ts` — ACP 启动配置、缺失转接程序显式报错、OpenCode 默认 `XDG_CONFIG_HOME`/禁用 Claude 开关隔离与 `AGENTHUB_OPENCODE_INHERIT_USER_CONFIG=on` 逃生门
 - `acp-process-registry.test.ts` — 未确认停止记录不被 `unregisterExternal` 删除，二次 stop 可发现
 - `acp-close-process-tree.test.ts` — ACP 根进程退出后仍清理 Windows 后代进程
 - `process-tree.test.ts` — Windows 父树遍历、task 级残留清理、短通用 taskId 不误匹配、保护当前进程及祖先进程链
@@ -176,7 +176,7 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 | `alignment.ts` / `plan-compiler.ts` | `alignment`、`task-contract`、`state-machine`、`transition-*`、`architect-output-schema` |
 | `u14-pipeline.ts` / `task-proof.ts` / `u14/lifecycle.ts` | `task-proof`、`u14-cleanup`、`u14-*`、`execution-*`、`structured-monitor*` |
 | `state-machine.ts` | `state-machine`、`transition-*`、`decision-trace`、`architecture-phase-guard` |
-| `adapter/*` | `adapter`、`acp-*`、`permission-mode`、`opencode-*`、`claude-code-env`、`process-registry-*` |
+| `adapter/*` | `adapter`、`acp-*`、`permission-mode`、`opencode-*`、`claude-code-env`、`process-registry-*`、`child-env-sanitization` |
 | `review.ts` | `review*`、`monitoring-prompt-audit`、`chat-router` |
 | UI 组件 | 对应组件测试 + `ui-regression-guards` + `markdown-message` / `message-parser` |
 | Prisma schema / API | 对应 `api-*` + `database` + `migration-v2-backfill` |

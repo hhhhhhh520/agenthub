@@ -1,0 +1,102 @@
+{
+  "ok": true,
+  "contractHash": "c9f784eba584c07a9d0f00efa016139f6931e0e7fa155c650f2912cf06ecc7a3",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "docs/api-contract.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "requirements.txt",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "pytest.ini",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/database.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/seed_data.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/schemas.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/conftest.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/sse_utils.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_data_layer.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "pytest -q tests/test_data_layer.py",
+      "cwd": ".",
+      "exitCode": 0,
+      "durationMs": 2091,
+      "required": true,
+      "outputSummary": ".............................                                            [100%]\r\n29 passed in 0.27s\nD:\\python\\project\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:247: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\"\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-26T07:29:39.952Z"
+}

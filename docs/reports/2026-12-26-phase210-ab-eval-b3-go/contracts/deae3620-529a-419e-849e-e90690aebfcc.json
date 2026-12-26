@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "taskId": "deae3620-529a-419e-849e-e90690aebfcc",
+  "requirementIds": [
+    "req-query-compare",
+    "req-backend-tests"
+  ],
+  "intent": {
+    "goal": "【查询与对比 HTTP 接口 + 路由汇总】1) app/routers/phones.py：GET /api/phones，query 参数 budget:int|None（≥1）、brand:str|None（接受别名，支持英文逗号分隔多个）、scenario:str|None（接受 游戏/拍照/续航/轻薄 或 game/photo/battery/lightweight，其他值 422 且 detail 为「不支持的场景: x」）、sort:str='recommend'（recommend|price_asc|price_desc|antutu_desc，否则 422）、limit:int=20（1..50）。复用 intent 的别名/场景归一化与 recommender 的过滤评分：预算硬过滤 price≤budget、brand 过滤；scenario 给定用对应权重否则 default 权重；每项输出 Phone 全部字段 + score + reasons；响应 {phones, total, applied_filters:{budget_max, brands, scenario, scenarios, sort}}；无匹配返回空数组与 total=0，不报错。2) app/routers/compare.py：POST /api/compare，入参 CompareRequest；去重保序后要求 2–4 个 id，否则 422 且 detail 为「请提供 2 到 4 个不重复的手机 id」；未知 id → 404 且 detail 为「未找到手机: a, b」；成功返回 compare_service.build_comparison 结果（items 保持请求顺序）。3) app/main.py：include phones.router 与 compare.router（chat 路由保留）。4) tests/test_phones_api.py：budget=3000 时全部 price≤3000 且 total 等于 len(phones)；budget=3000&brand=小米 全部 brand=小米；brand=红米 全部红米；scenario=拍照 时 score 降序且首位为该结果集 camera_score 最高；scenario=游戏 首位 antutu_score 最高；scenario=续航 首位 battery_mah 与 charging_w 综合最高；非法 scenario → 422；limit=2 生效；sort=price_asc 升序；brand=苹果&budget=1000 → phones 为空数组且 total=0；中文场景与英文键等价。5) tests/test_compare_api.py：2 个 id → items 顺序一致、rows 的 key 顺序为 price,chipset,antutu_score,camera_score,battery_mah,charging_w,screen_size,weight_g、price 的 best_index 指向更便宜者、camera_score/antutu_score/battery_mah/charging_w 指向更高者、weight_g 指向更轻者、chipset 与 screen_size 的 best_index 为 null、differences 非空且每条包含两个机型名；1 个 id → 422；5 个 id → 422；重复 id 去重后仍 ≥2 可成功；未知 id → 404。验收：在根目录执行 pytest -q（全量后端测试）必须全绿。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/routers/phones.py",
+      "app/routers/compare.py",
+      "app/main.py",
+      "tests/test_phones_api.py",
+      "tests/test_compare_api.py"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/routers/phones.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/routers/compare.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_phones_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_compare_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

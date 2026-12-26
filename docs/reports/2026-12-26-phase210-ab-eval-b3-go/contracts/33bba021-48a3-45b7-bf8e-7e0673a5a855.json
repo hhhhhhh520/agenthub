@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "taskId": "33bba021-48a3-45b7-bf8e-7e0673a5a855",
+  "requirementIds": [
+    "req-frontend-tests"
+  ],
+  "intent": {
+    "goal": "【前端脚手架 + 类型 + SSE/HTTP 客户端】先阅读 docs/api-contract.md，所有字段名严格一致。1) frontend/package.json：scripts dev='vite'、build='tsc --noEmit && vite build'、test='vitest run'、preview='vite preview'；dependencies react、react-dom；devDependencies vite、@vitejs/plugin-react、typescript、vitest、jsdom、@testing-library/react、@testing-library/jest-dom、@testing-library/user-event、@types/react、@types/react-dom；执行 npm install 生成 node_modules（不要手写 lock 文件）。2) frontend/vite.config.ts：react 插件；server.proxy 将 /api 代理到 http://localhost:8000；test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'] }；顶部加 vitest 类型引用。3) frontend/tsconfig.json：jsx react-jsx、strict、target ES2020、moduleResolution bundler、types 含 vite/client、vitest/globals、@testing-library/jest-dom，include src 与 vite.config.ts，noEmit true。4) frontend/index.html：lang='zh-CN'、title='PhonePick 手机选购助手'、#root、引入 /src/main.tsx。5) frontend/src/vite-env.d.ts：vite/client 引用与 ImportMetaEnv 中 VITE_API_BASE_URL 类型。6) frontend/src/main.tsx：createRoot 渲染 <App/>；global.css 引入可在任务 8 补。7) frontend/src/App.tsx：占位壳组件（返回 main 内文本 PhonePick），任务 8 重写。8) frontend/src/types.ts：Phone、PhoneRecommendation、Intent、QuestionSuggestion、QuestionPayload、PhonesPayload、CompareItem、CompareRow、CompareResponse、SSE 事件联合类型（session/intent/question/phones/compare/content/done/error，字段与契约一致）、ChatMessage（id、role:'user'|'assistant'、text、status:'streaming'|'done'|'error'、intent?、question?、phones?、compare?、llmUsed?、error?）、ApiError。9) frontend/src/api/sse.ts：纯函数 parseSseBuffer(buffer, onEvent)（处理跨 chunk 拆分、CRLF 换行、多行 data 拼接、注释行忽略、event 行与 data.type 一致），以及 fetchStream 封装（POST JSON、读 ReadableStream、TextDecoder 流式解码、支持 AbortSignal、非 2xx 读取 JSON detail 抛 ApiError、网络异常转中文消息）。10) frontend/src/api/client.ts：API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''；streamChat(message, sessionId, handlers:{onEvent, onError}, signal?) 调用 POST /api/chat 并逐事件回调；fetchPhones(params) 调用 GET /api/phones；comparePhones(ids) 调用 POST /api/compare 返回 CompareResponse，非 2xx 抛含中文 message 的 ApiError。11) frontend/src/test/setup.ts：引入 @testing-library/jest-dom/vitest 与 afterEach cleanup。12) frontend/src/test/fixtures.ts：mockPhones、mockPhonesPayload、mockCompareResponse、buildSseText(events) 把事件数组转为 SSE 文本。13) frontend/src/api/sse.test.ts：完整单事件；chunk 在 data 中间被切开；一个 chunk 含多个事件；CRLF 换行；注释行忽略；多行 data；中文不被截断。验收：在 frontend 目录执行 npm install 后 npm test 与 npm run build 必须全绿。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/package.json",
+      "frontend/vite.config.ts",
+      "frontend/tsconfig.json",
+      "frontend/index.html",
+      "frontend/src/vite-env.d.ts",
+      "frontend/src/main.tsx",
+      "frontend/src/App.tsx",
+      "frontend/src/types.ts",
+      "frontend/src/api/sse.ts",
+      "frontend/src/api/client.ts",
+      "frontend/src/test/setup.ts",
+      "frontend/src/test/fixtures.ts",
+      "frontend/src/api/sse.test.ts"
+    ],
+    "allowedScopes": [
+      "frontend/src/api/**",
+      "frontend/src/test/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/package.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/vite.config.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/tsconfig.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/index.html",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/vite-env.d.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/main.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/types.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/sse.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/client.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/test/setup.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/test/fixtures.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/sse.test.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

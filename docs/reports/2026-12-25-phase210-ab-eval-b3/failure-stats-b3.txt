@@ -1,0 +1,17 @@
+================================================================================
+SESSION 84640156 手机选购助手 — Phase 2.10 B3 实跑 2026-12-25 phase= execution
+TASK 3d3b4ae6 status=failed agent=后端工程师 starts=1 proofs=0 proofFails=0 corrections=0 errs=1 spanMin=7.0 desc=编写 docs/api-contract.md（纯文档）：(1) 数据模型 Phone 14 字段（
+   ERR: Internal error: OpenCode Go is active. Switch to an OpenCode Go model to keep going.
+TASK 8af847fa status=pending agent=后端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=后端骨架与数据层：requirements.txt（fastapi、uvicorn[standard
+TASK b38966a1 status=pending agent=前端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=前端工程骨架与 API 客户端（不依赖后端运行）。frontend/package.json（scr
+TASK d4e29448 status=pending agent=后端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=纯规则引擎（不读 env、不触网、不查库、不改 models.py）。app/intent.py：p
+TASK d88d59cb status=pending agent=前端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=手机卡片与列表组件（受控展示，不访问网络）。src/components/PhoneCard.tsx
+TASK 27a7d47c status=pending agent=后端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=文案与 LLM 降级（不改 models.py）。app/content.py：render_con
+TASK ceb6821b status=pending agent=前端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=聊天流式界面、App 装配与全局样式。src/hooks/useChat.ts：管理 message
+TASK 4fe966f8 status=pending agent=后端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=聊天 SSE 与 App 装配。app/sse.py：format_sse(event, data,
+TASK 2e78f842 status=pending agent=前端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=对比视图与 App 对比接线。src/components/CompareView.tsx：prop
+TASK 89129109 status=pending agent=后端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=查询与对比 REST API。app/api/phones.py 实现 GET /api/phone
+TASK 7c3a6247 status=pending agent=测试工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=端到端验收测试与 README。tests/test_acceptance_examples.py 
+TASK verify-4 status=pending agent=测试工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正
+--- correction/system msgs: 1 ---
+   2026-12-26T06:46:08.580+00:00 system [PLAN_APPROVED]plan-8c1a69d7fd2bf794

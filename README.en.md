@@ -97,7 +97,7 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2026-12-25): **188 test files (186 passed / 2 skipped), 1,675 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
+Baseline (2026-12-26): **190 test files (188 passed / 2 skipped), 1,710 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on pushes to `master` and pull requests.
 
 ## Status and roadmap
 
@@ -114,7 +114,7 @@ Baseline (2026-12-25): **188 test files (186 passed / 2 skipped), 1,675 passed /
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)
-- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP is the only transport; Phase 2.9 Task Execution Trustworthiness v1; Phase 2.10 P0 Batch 1–3 landed (A/B re-eval and 2B real run pending)
+- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP is the only transport; Phase 2.9 Task Execution Trustworthiness v1; Phase 2.10 P0 and B1/B2 hardening landed; 2026-12-26 B3-Go reached `done` + 9/9 Accept + independent tests and API smoke (UI layout gap noted), with 30 audited chassis issues queued in Batch A/B/C
 - [Task execution contract](docs/design/task-execution-contract.md) (Chinese) — TaskContract / Plan Compiler / Proof of Done / Resource Ownership ([Phase 2.9 3-model re-eval](docs/reports/2026-12-06-phase29-three-model-eval/README.md))
 - [ACP three-assistant acceptance](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) (Chinese) — normal/U14 mixed, per-write approval, failure/redo, stop, refresh recovery, Chinese paths, rename, discussion; Codex arbitrary tool whitelist accepted as a documented difference (option C)
 - [ACP three-assistant transport](docs/design/acp-agent-transport.md) (Chinese) — shared ACP v1, resume ids, permissions/stop/MCP, capability differences

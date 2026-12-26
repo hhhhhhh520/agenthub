@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "taskId": "b38966a1-3494-4fda-90ef-8c078b4244b9",
+  "requirementIds": [
+    "req-frontend-skeleton"
+  ],
+  "intent": {
+    "goal": "前端工程骨架与 API 客户端（不依赖后端运行）。frontend/package.json（scripts：dev=vite、build=tsc --noEmit && vite build、test=vitest run；deps react/react-dom；devDeps vite、@vitejs/plugin-react、typescript、vitest、jsdom、@testing-library/react、@testing-library/jest-dom、@testing-library/user-event、@types/react、@types/react-dom、@types/node）；index.html（root、lang=zh-CN、title）；vite.config.ts（react 插件、server.proxy /api→http://127.0.0.1:8000、test.environment jsdom、setupFiles）；tsconfig.json（strict、jsx react-jsx）；vitest.setup.ts（jest-dom/vitest）；src/main.tsx、src/vite-env.d.ts；src/types.ts 按 docs/api-contract.md 镜像 Phone/PhoneRecommendation/IntentView/QuestionPayload/CompareRow/CompareTable/ChatEvent 各事件 data 类型/ApiError；src/api/client.ts 实现 parseSSE(stream,onEvent)（TextDecoder 流式、跨 chunk 缓冲、空行切帧、多行 data）、sendChat(message,sessionId,onEvent,signal?)、fetchPhones(params)、postCompare(ids)、ApiError（非 2xx 读取 detail 抛出）；src/App.tsx 最小占位组件。测试 src/__tests__/client.test.ts（跨 chunk SSE 解析、sendChat mock fetch、postCompare、HTTP 500 抛 ApiError）。验收：npm test -- src/__tests__/client.test.ts 与 npm run build（cwd=frontend）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/package.json",
+      "frontend/index.html",
+      "frontend/vite.config.ts",
+      "frontend/tsconfig.json",
+      "frontend/vitest.setup.ts",
+      "frontend/src/main.tsx",
+      "frontend/src/vite-env.d.ts",
+      "frontend/src/types.ts",
+      "frontend/src/api/client.ts",
+      "frontend/src/__tests__/client.test.ts",
+      "frontend/src/App.tsx"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/package.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/index.html",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/vite.config.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/tsconfig.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/vitest.setup.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/main.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/vite-env.d.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/types.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/client.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/__tests__/client.test.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test",
+          "--",
+          "src/__tests__/client.test.ts"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

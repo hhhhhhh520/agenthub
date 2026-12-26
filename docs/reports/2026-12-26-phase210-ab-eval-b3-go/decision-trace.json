@@ -1,0 +1,138 @@
+[
+  {
+    "ts": "2026-12-26T07:13:05.637Z",
+    "decisionPoint": "handleOrchestratorDecision",
+    "inputState": {
+      "phase": "idle",
+      "phaseStep": "",
+      "state": "idle"
+    },
+    "llmProposal": {
+      "action": "align_confirm",
+      "target": null,
+      "targets": null,
+      "reason": "新开发任务且尚未对齐，按流程先让PM确认需求理解"
+    },
+    "corrections": [],
+    "validation": {
+      "passed": true,
+      "validator": "applyTransition"
+    },
+    "actualTransition": {
+      "from": "idle",
+      "to": "align_pm",
+      "action": "align_confirm",
+      "applied": true,
+      "escalated": false
+    }
+  },
+  {
+    "ts": "2026-12-26T07:13:39.331Z",
+    "decisionPoint": "handleOrchestratorDecision",
+    "inputState": {
+      "phase": "alignment",
+      "phaseStep": "pm_confirm",
+      "state": "align_pm"
+    },
+    "llmProposal": {
+      "action": "align_decompose",
+      "target": null,
+      "targets": null,
+      "reason": "用户确认了PM对需求的理解，进入架构拆解阶段"
+    },
+    "corrections": [],
+    "validation": {
+      "passed": true,
+      "validator": "applyTransition"
+    },
+    "actualTransition": {
+      "from": "align_pm",
+      "to": "align_arch",
+      "action": "align_decompose",
+      "applied": true,
+      "escalated": false
+    }
+  },
+  {
+    "ts": "2026-12-26T07:18:43.960Z",
+    "decisionPoint": "handleOrchestratorDecision",
+    "inputState": {
+      "phase": "alignment",
+      "phaseStep": "architect_plan",
+      "state": "align_arch"
+    },
+    "llmProposal": {
+      "action": "execute",
+      "target": null,
+      "targets": [
+        "后端工程师",
+        "前端工程师"
+      ],
+      "reason": "用户已确认架构方案与任务计划，因此可直接进入执行阶段并派发可并行任务"
+    },
+    "corrections": [],
+    "validation": {
+      "passed": true,
+      "validator": "applyTransition"
+    },
+    "actualTransition": {
+      "from": "align_arch",
+      "to": "exec",
+      "action": "execute",
+      "applied": true,
+      "escalated": false
+    }
+  },
+  {
+    "ts": "2026-12-26T08:17:42.185Z",
+    "decisionPoint": "handleOrchestratorDecision",
+    "inputState": {
+      "phase": "execution",
+      "phaseStep": "",
+      "state": "exec"
+    },
+    "llmProposal": {
+      "action": "execute",
+      "target": null,
+      "targets": null,
+      "reason": "用户已确认架构方案与任务计划，进入执行阶段"
+    },
+    "corrections": [],
+    "validation": {
+      "passed": true,
+      "validator": "applyTransition"
+    },
+    "actualTransition": {
+      "from": "exec",
+      "to": "exec",
+      "action": "execute",
+      "applied": true,
+      "escalated": false
+    }
+  },
+  {
+    "ts": "2026-12-26T08:23:19.612Z",
+    "decisionPoint": "transitionPhase",
+    "inputState": {
+      "phase": "execution",
+      "phaseStep": "",
+      "state": "exec"
+    },
+    "llmProposal": {
+      "action": "done",
+      "reason": "代码驱动转移（不经决策点）"
+    },
+    "corrections": [],
+    "validation": {
+      "passed": true,
+      "validator": "transitionPhase"
+    },
+    "actualTransition": {
+      "from": "exec",
+      "to": "done",
+      "action": "done",
+      "applied": true,
+      "escalated": false
+    }
+  }
+]

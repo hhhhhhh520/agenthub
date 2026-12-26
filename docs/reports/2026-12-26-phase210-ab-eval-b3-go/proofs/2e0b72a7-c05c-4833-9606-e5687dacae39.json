@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "contractHash": "86171e4e4775c82c6726dd448fe50469cb15f0793c3ff6ae4c51ad154fc18cc0",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "README.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_acceptance.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "pytest -q",
+      "cwd": ".",
+      "exitCode": 0,
+      "durationMs": 4968,
+      "required": true,
+      "outputSummary": "........................................................................ [ 22%]\r\n........................................................................ [ 45%]\r\n........................................................................ [ 67%]\r\n........................................................................ [ 90%]\r\n................................                                         [100%]\r\n320 passed in 2.99s\nD:\\python\\project\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:247: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\"\r\n\r\n  warnings.warn(Pytest"
+    },
+    {
+      "command": "npm test",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 8139,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run\n\n\n RUN  v2.1.8 D:/agenthub-eval-phone-pick-20261226-b3-go/workspaces/7428993e-0ecf-4d37-a387-c1c77a4b7535/tasks/2e0b72a7-c05c-4833-9606-e5687dacae39/frontend\n\n ✓ src/api/sse.test.ts (17 tests) 19ms\n ✓ src/api/client.test.ts (17 tests) 23ms\n ✓ src/hooks/useChat.test.ts (15 tests) 31ms\n ✓ src/components/PhoneCard.test.tsx (7 tests) 281ms\n ✓ src/components/StateViews.test.tsx (8 tests) 307ms\n ✓ src/components/CompareTray.test.tsx (5 tests) 347ms\n ✓ src/components/CompareView.test.tsx (18 tests) 418ms\n ✓ src/chat/ChatPanel.test.tsx (20 tests) 2116ms\n   ✓ ChatPanel 输入与发送 > 输入文本后点击发送按钮触发 onSend，并清空输入框 330ms\n   ✓ ChatPanel 输入与发送 > 输入文本后按 Enter 发送；Shift+Enter 只换行不发送 623ms\n ✓ src/App.test.tsx (13 tests) 3890ms\n   ✓ App 多选与 CompareTray > 选满 4 张后第 5 张卡片禁用并提示「最多对比 4 款」，取消 1 张后恢复可选 437ms\n   ✓ App 对比流程 > 勾选 2 张后点击对比：调用 comparePhones(ids)，展示 CompareView 表格与 differences，关闭后回到聊天并保留选择 385ms\n   ✓ App 对比流程 > loading 期间展示「正在生成对比…」并防止重复提交，成功后切换为表格 351ms\n   ✓ App "
+    },
+    {
+      "command": "npm run build",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 3178,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 build\n> tsc --noEmit && vite build\n\nvite v5.4.11 building for production...\ntransforming...\n✓ 49 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                   0.51 kB │ gzip:  0.44 kB\ndist/assets/index-DvBUyk7n.css   37.33 kB │ gzip:  7.91 kB\ndist/assets/index-BqChSLcJ.js   166.19 kB │ gzip: 54.15 kB\n✓ built in 375ms"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-26T08:10:19.157Z"
+}

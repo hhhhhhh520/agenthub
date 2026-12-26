@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "taskId": "e8fcba94-7c6d-47b0-96d0-3d22c0b13443",
+  "requirementIds": [
+    "req-frontend-chat",
+    "req-frontend-tests"
+  ],
+  "intent": {
+    "goal": "【中文聊天流式 UI：useChat + ChatPanel/MessageList/Composer】严格遵守 docs/api-contract.md 与 src/types.ts，不修改 frontend/src/api 与 frontend/src/test。1) frontend/src/hooks/useChat.ts：状态 messages、sessionId、isStreaming、error、latestPhones；sendMessage(text)：空文本忽略、发送中忽略；追加 user 消息与 assistant 占位（status='streaming'），调用 streamChat 并把 session/intent/question/phones/compare/content/done 事件归并到当前 assistant 消息（content 累加 delta；phones 设入消息并更新 latestPhones；compare 设入消息；done 置 status='done' 与 llmUsed；question 与 intent 设入消息）；出现 error 事件或抛错时置 status='error' 并写中文 error，保留已流式文本；retry() 以最后一条 user 消息重发（移除旧 assistant 失败消息或复用占位）；组件卸载时 abort。返回 {messages, sessionId, isStreaming, error, latestPhones, sendMessage, retry}。2) frontend/src/chat/ChatPanel.tsx：props {messages, isStreaming, error, onSend, onRetry}；空消息时显示欢迎语「你好，我是 PhonePick 手机选购助手」与 4 条示例问句按钮（点击 onSend）：预算 3000，喜欢拍照和续航，推荐 3 款 / 只考虑小米或红米，预算 2500 / 预算 1000，想要旗舰影像 / 对比 小米 15 和 华为 Mate 70；组合 MessageList 与 Composer。3) frontend/src/chat/MessageList.tsx：user 气泡右对齐、assistant 左对齐；assistant 展示 text（流式时追加光标）、question.question 与 suggestions 按钮（点击 onSend(s.message)）、phones 的「为你推荐了 N 款手机」提示、compare 的「已生成对比」提示、error 状态显示中文错误与「重试」按钮（onRetry）；容器 aria-live='polite'。4) frontend/src/chat/Composer.tsx：textarea + 发送按钮，Enter 发送、Shift+Enter 换行、输入法组合态（compositionstart/end 或 nativeEvent.isComposing）不发送，发送中禁用按钮与输入，中文 placeholder「描述你的预算、品牌偏好和使用场景…」。5) frontend/src/chat/ChatPanel.css：仅 chat- 前缀类名，含气泡、流式光标动画、加载三点、建议按钮、输入栏样式。6) frontend/src/hooks/useChat.test.ts：vi.mock('../api/client')——按序触发事件并验证 content 拼接、latestPhones 更新、sessionId 保存、llmUsed 写入、error 事件与抛错进入 error 且保留文本、retry 重发最后一条消息、空文本与发送中不重复调用。7) frontend/src/chat/ChatPanel.test.tsx：初始欢迎语与 4 条示例按钮；输入文本点击发送触发 onSend；Enter 发送、Shift+Enter 不发送；渲染 user 与 assistant 文本；question 建议按钮点击回调；error 状态展示「重试」并回调 onRetry；isStreaming 时发送按钮禁用。验收：在 frontend 目录执行 npm test -- src/chat src/hooks 必须全绿。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/hooks/useChat.ts",
+      "frontend/src/hooks/useChat.test.ts",
+      "frontend/src/chat/ChatPanel.tsx",
+      "frontend/src/chat/MessageList.tsx",
+      "frontend/src/chat/Composer.tsx",
+      "frontend/src/chat/ChatPanel.css",
+      "frontend/src/chat/ChatPanel.test.tsx"
+    ],
+    "allowedScopes": [
+      "frontend/src/chat/**",
+      "frontend/src/hooks/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/hooks/useChat.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/hooks/useChat.test.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/ChatPanel.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/MessageList.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/Composer.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/ChatPanel.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/ChatPanel.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test",
+          "--",
+          "src/chat",
+          "src/hooks"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

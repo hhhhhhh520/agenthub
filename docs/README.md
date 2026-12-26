@@ -4,8 +4,11 @@
 
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
-- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化已落地 v1；Phase 2.10 P0 与 B1/B2 复验加固进行中
+- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化已落地 v1；Phase 2.10 P0 与 B1/B2 复验加固已落地；B3-Go 已到达 done + Accept + 独立测试/API 冒烟，UI 冒烟暴露生成应用 CompareTray 定位缺陷与 favicon 404 待闭环；业务型 2B 实跑待做
 - [Phase 2.10 B2 复验报告（2026-12-25）](reports/2026-12-25-phase210-ab-eval-b2/README.md) — `5bbc272` 基线零修补实跑：7/10 业务任务 Proof PASS（0 真实业务代码失败）、`architecture.md` 14KB 落盘、OpenCode 隔离与嵌套 `node_modules` 复用生效、1800s 瞬时超时增量续跑与 2B 首次自然触发闭环；阻断于多提交 cherry-pick 冲突与 `NODE_ENV=production` 泄漏（已于 `c5303cf` 根治）
+- [Phase 2.10 B3 轮复验记录（2026-12-26，外部额度阻断）](reports/2026-12-25-phase210-ab-eval-b3/README.md) — `2c85563`（代码 `c5303cf`）首次 B3 尝试：规划 12 任务（11 契约 + verify）、`architecture.md` 51KB 落盘、OpenCode 隔离 0 违规；执行第 1 个任务写完 42.9KB `docs/api-contract.md` 后被 OpenCode 免费模型工作区日额度耗尽阻断（0 completed / 1 failed / 11 pending / 0 proof，`phase=execution`），0 修补、未 Accept/未跑独立测试与全栈冒烟；外部阻断非代码回归，B3 终验待换有额度阵容或免费额度重置后重跑
+- [Phase 2.10 B3-Go 正式复验报告（2026-12-26）](reports/2026-12-26-phase210-ab-eval-b3-go/README.md) — A 方案（OpenCode 角色改 `opencode-go/deepseek-v4.1-flash`，Spark 不变）零人工修补 + 1 次允许的「继续执行」到达 `phase=done`：10/10 任务 1 次启动 Proof PASS（9 代码 + 1 verify）、9/9 拓扑 Accept 200、独立 pytest 320 / vitest 120 / build 全过、真实 uvicorn+代理 API/SSE 冒烟通过；UI 冒烟发现生成应用 `CompareTray` 缺少基态 `translateX(-50%)` 导致桌面“开始对比”按钮在视口外（移动端托盘右溢 179px）与 favicon 404——AgentHub 机制通过但 UI 未全绿，不宣称全自动交付
+- [全仓底盘对抗式 Code Review 报告（2026-12-26）](reports/2026-12-26-chassis-code-review/README.md) — 基于 `2c85563`/`c5303cf` 开展 3 路并行只读审计 + 源码逐行核实，定位 30 项潜在底盘缺陷（12 P0 / 13 P1 / 5 P2）：覆盖 Windows Stop exit-128 死锁、缺 `child.on('error')`、MCP 三重启动失败、`cmd.exe` 引号破坏、`isSensitivePath` 子目录/大小写绕过、只读/后台权限击穿、U14 Accept/Rollback/Redo 事务破洞、5 分钟重置丢 Proof 与 SSE 轮询泄漏，附 Batch A/B/C 修复方案
 - [Phase 2.10 B1 复验报告（2026-12-25）](reports/2026-12-25-phase210-ab-eval/README.md) — `e2f25af` 基线首次 A/B 复验：3/8 任务 1 次启动即 PASS、计划一次编译通过；暴露 `architecture.md` 围栏解析丢失、OpenCode 宿主 `AGENTS.md` 泄漏触发无头截图超时与瞬时超时死锁（均已修复）
 - [为什么总是做不完——根因调研（2026-12-25）](reports/2026-12-25-why-tasks-fail-root-cause/README.md) — 三次评测 20 次 Proof 失败中约 75% 非业务代码问题：失忆式多角色交接（4k–6.5k 截断/架构不落盘）+ 静态不可满足契约（文件白名单/自证需求/大任务）+ 推倒重写式纠偏；附量化证据与 P0 改进路线
 - [主流多 Agent 项目差距调研（2026-12-25）](reports/2026-12-25-mainstream-multi-agent-gap/README.md) — AgentHub vs Multica / OpenHands / DeerFlow / LangGraph / CrewAI / MetaGPT / 本地 worktree 管理器：可验证交付是单点护城河，平台层/生态层/成熟度落后 1–2 代；附分层差距与 P0–P2 路线
@@ -63,6 +66,7 @@
 
 ## 审查报告
 
+- [2026-12-26 全仓底盘对抗式 Code Review](reports/2026-12-26-chassis-code-review/README.md) — 3 路并行审计 + 逐行核实 30 项真实缺陷（12 P0 / 13 P1 / 5 P2），覆盖 Windows 进程/MCP/命令包装、敏感路径与只读护栏、U14 事务/状态机、解析路由与运行层，附 Batch A/B/C 修复顺序
 - [2026-06-25 审查验证结果](reports/2026-06-25-verified-findings.md) — 6维度并行审查94项发现,验证后20项真实问题(误报率79%→21%),含修复方案和代码示例
 - [2026-06-23 post-contract-v1 隐患审查](reports/2026-06-23-post-contract-v1-audit.md) — 6/15 后 15 个 commit 用 3 个 subagent 六层标准审查,21 项发现(5 ❌ + 16 ⚠️),含修复进度更新和已评估不实施清单
 - [2026-06-22 全量代码审查](reports/2026-06-22-code-review.md) — 6 模块并行 + 对抗性验证(19 agent),48 项问题(4 P1 + 25 P2 + 19 P3)

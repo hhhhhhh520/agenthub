@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "taskId": "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea",
+  "requirementIds": [
+    "req-contract"
+  ],
+  "intent": {
+    "goal": "编写 docs/api-contract.md（纯文档）：(1) 数据模型 Phone 14 字段（id/brand/name/price/chipset/antutu_score/camera_score/battery_mah/charging_w/screen_size/weight_g/tags/summary）、PhoneRecommendation（+score/reason/matched_scenarios/highlights）、Intent、QuestionPayload、CompareRow、CompareTable、PhoneListResponse、ChatRequest；(2) 26 条样例数据表与约束：id 唯一小写 slug，brand ∈ {小米,红米,iQOO,一加,荣耀,华为,苹果,vivo,OPPO,realme}，tags ⊆ {游戏,拍照,续航,轻薄,性价比}，四场景均有数据，3000 内拍照前三 camera_score ≥ 82，weight_g 171–218，camera_score 45–95，antutu_score 35–215；(3) SSE 帧格式 event/id/data 与事件表 session/intent/question/phones/compare/content/done 的 data JSON 及顺序；(4) GET /api/phones 参数（budget/brand 逗号分隔/scenario/limit 1–50）与响应、POST /api/compare 请求/响应/404/422、GET /api/health；(5) compare rows 固定 8 行 key/label/unit/better（price 元 lower、chipset none、antutu_score 万 higher、camera_score 分 higher、battery_mah mAh higher、charging_w W higher、screen_size 英寸 none、weight_g g lower）与 best_ids 规则、extras 含 tags/summary；(6) 前端 types.ts 需镜像的类型清单与跨 chunk SSE 解析约定。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write"
+    ],
+    "allowedPaths": [
+      "docs/api-contract.md"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "docs/api-contract.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

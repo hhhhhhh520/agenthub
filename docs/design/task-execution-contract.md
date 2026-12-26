@@ -112,7 +112,7 @@ export interface TaskContract {
 - 禁止“规格要求后端，计划只有前端”这类覆盖缺口。
 - 计划任务默认 `schemaMode='soft'`（显式 `hard` 保留），format 警告不再单独触发整任务重写。
 
-> **已知缺口（2026-12-25 根因调研）**：① 未校验验收命令与声明文件的可满足性（`pytest`/`npm test` 未声明测试文件、`npm run build` 缺入口文件会导致不可满足契约与纠偏死循环）；② `requirements` 由架构师自写、覆盖校验是自证的，规格只做关键词检测且截断 8,000/12,000 字符；③ 架构方案只进聊天消息不落盘，下游只拿被截断到 4,000–6,500 字符的依赖块；④ 纠偏是清空 worktree + 作废 CLI 会话 + 整任务重写而非增量修复。详见 [任务失败根因调研](../reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 Phase 2.10（`docs/TODO-NEXT.md`）。**2026-12-25 Batch 1–3 + 复核加固进展**：已落地验收命令可满足性硬校验、规格 32k 上限+原文件 Read 指针、架构方案落盘共享事实源、依赖块骨架优先配额截断（含骨架 12k）、默认 `schemaMode=soft` + `blocked_reason` 约束、增量纠偏与同因两连击止损、Gate 2 上限明确 failed、Gate 1 竞态显式 failed、redo 保留契约并同步 `allowNoChange`/`requiredTools`、`allowedScopes` 目录范围审计与交叉重叠拦截、显式执行意图确定性入口、进程清理防误杀（短 ID 不匹配 + 排除祖先进程链）；仍余规格小节需求自动派生、结构化结果独立通道、验证左移/2B 实跑、更广路由守卫收敛及 A/B 复验（待确认模型/额度）。
+> **已知缺口（2026-12-25 根因调研，均已在本轮/后续修复）**：① 未校验验收命令与声明文件的可满足性（`pytest`/`npm test` 未声明测试文件、`npm run build` 缺入口文件会导致不可满足契约与纠偏死循环）；② `requirements` 由架构师自写、覆盖校验是自证的，规格只做关键词检测且截断 8,000/12,000 字符；③ 架构方案只进聊天消息不落盘，下游只拿被截断到 4,000–6,500 字符的依赖块；④ 纠偏是清空 worktree + 作废 CLI 会话 + 整任务重写而非增量修复。详见 [任务失败根因调研](../reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 Phase 2.10（`docs/TODO-NEXT.md`）。**2026-12-25 落地进展**：Batch 1–3 + 复核加固（`3cd291f`/`e2f25af`）后，B1 实测（[报告](../reports/2026-12-25-phase210-ab-eval/README.md)，3/8 任务）暴露 `architecture.md` 围栏解析丢失、OpenCode 宿主配置泄漏、瞬时超时死锁，已由 `88c3c7f`/`a8b29c5`/`5bbc272` 根治（全语言行锚定围栏提取、OpenCode `XDG_CONFIG_HOME` 隔离、ACP 360s 空闲/只读副作用区分、瞬时失败增量续跑 + `meta.taskBaseShas`、嵌套 `node_modules` 复用、`TASK_TOO_LARGE`）；B2 实测（[报告](../reports/2026-12-25-phase210-ab-eval-b2/README.md)，7/10 业务任务 PASS、0 业务代码失败、2B 首次自然闭环）暴露多提交依赖 cherry-pick 冲突、批次建树异常连坐、宿主 `NODE_ENV` 泄漏，已由 `c5303cf` 根治（单提交 squash 不变量 + range 兜底、按任务隔离建树异常、`child-env.ts` 子进程环境清洗、OpenCode 模式重试）。仍余：B3 零介入到达 `done` + Accept 写回独立全栈冒烟、业务型 2B 实跑、规格小节需求派生、结构化结果独立通道、更广路由守卫收敛、模型/预算/运行层。
 
 ### 3.3 禁止有损回退
 
@@ -153,6 +153,7 @@ pending → in_progress → reviewing → completed
 - `Task.status` 是 String，可直接扩展 `reviewing`，不需要 migration。
 - 在 `reviewing` 期间跑质量门；全绿才写 `completed`。
 - 现有 `u14-pipeline.ts:533-543` 先 completed、`635-650` 后质量门的顺序必须反过来。
+- **任务分支提交不变量（2026-12-25 B2 后加固，`c5303cf`）**：`commitTaskChanges` 传入 `baseSha` 并在其非直接父提交时 `git reset --soft <baseSha>` + `git add -A` 重新提交，保证任务分支相对基线只有一个原子 commit（无变化时返回 `baseSha`）；`createTaskWorktree` 与 `acceptTask` 对历史多提交依赖用 `cherryPickCommitOrRange` 按 `baseSha..commitSha` squash-apply 兜底（失败时 abort + `reset --hard HEAD`）；worktree 创建异常按任务粒度隔离，仅标失败该任务并清理冲突 worktree，不再连坐同批健康任务。
 
 ### 4.2 证明器
 
@@ -179,6 +180,8 @@ verifyTaskProof({
 6. 文件边界与 sensitive path 审计通过；`allowedScopes` 内的额外普通文件不算越界，敏感路径始终硬拦截。
 7. 独立测试/审查是第二道，不能替代文件、diff、退出码。
 8. 失败按归一化指纹（如 `cmd:pytest:exit=5`）分类；同任务连续两次同指纹止损，标 `failed` 并区分实现故障/契约缺口。
+9. 运行期瞬时失败（ACP 空闲无输出超时、`[withTimeout]` 单任务超时、ACP 进程异常退出）经 `classifyTransientRuntimeFailure` 分类：保留 worktree 与 `meta.taskBaseShas` 跨 turn 增量续跑（`correctionCount + 1`，受 `maxCorrections` 约束；完成/重置/回退清空 `taskBaseShas`）；敏感路径、契约校验、能力不匹配、同因止损与达到上限永不自动恢复。
+10. 所有 Agent 与验收/preflight 子进程统一经 `src/lib/contracts/child-env.ts` 的 `buildSanitizedChildEnv()` 剥离宿主 `NODE_ENV`、`DATABASE_URL`、`PORT`、`HOSTNAME`、`NEXT_*`/`__NEXT_*`、`AGENTHUB_*`；OpenCode 默认用 `XDG_CONFIG_HOME` + `OPENCODE_DISABLE_CLAUDE_CODE*` 隔离宿主全局规则/MCP（`AGENTHUB_OPENCODE_INHERIT_USER_CONFIG=on` 逃生门），`set_mode('agenthub')` 遇异步加载 `mode not found` 短退避重试。
 
 ### 4.3 空 diff 三态
 

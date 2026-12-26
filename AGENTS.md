@@ -8,12 +8,12 @@
 4. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14 已默认开启，`AGENTHUB_U14_ISOLATION=off` 可回退；U15 待做）
 5. Prisma 操作前确认 v7 API（不是 v5/v6）；schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢数据）
 
-## 下一阶段（2026-12-25）
+## 下一阶段（2026-12-26）
 
 - ACP 三助手（OpenCode / Claude Code / Codex）是**唯一接法**：SDK 随项目，两个转接包在 `D:\agenthub-acp`，启动时不联网下载。三助手均支持 `default` 逐次确认与 `auto`（2026-12-07 P0 已解除 OpenCode `default` 误锁）；Codex 任意工具白名单按方案 C 接受差异（仅策略提示，不宣称等价）。证据见 `docs/reports/2026-11-22-acp-three-agent-acceptance/`。
 - U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）默认开启，`AGENTHUB_U14_ISOLATION=off` 为逃生门；删除 worktree 前统一经 `src/lib/u14/lifecycle.ts` 清理进程树与 Windows CWD 孤儿进程。
 - **Phase 2.9（任务执行可信化）已落地 v1 并完成定向回退复验**：单任务须经 `TaskContract` + `Proof of Done`（`reviewing → completed` + `proof.json`）才标 `completed`；跨栈验证失败优先按 `VERIFY_TARGETS` 定向重置失配上游子集（无标记回退全量上游）；worktree 清理严禁外部直调 `removeTaskWorktree*`。**仍不宣称可零人工介入自主完成大型复杂项目，也不宣称三家工具限制完全等价**。设计见 `docs/design/task-execution-contract.md`，复验见 `docs/reports/2026-12-07-targeted-rollback-eval/`。
-- **Phase 2.10 P0（见 `docs/TODO-NEXT.md` 与 `CLAUDE.md`）**：Batch 1–3 与 2026-12-25 B1/B2 实测两轮根治加固已落地（可满足性校验与 `TASK_TOO_LARGE`、全语言围栏 `architecture.md` 共享事实源、依赖块 12k 骨架优先、默认 soft schema、OpenCode 宿主规则/MCP 隔离、全仓子进程宿主 `NODE_ENV`/`DATABASE_URL` 清洗、单提交 squash 不变量 + 多提交兜底、按任务隔离建树异常、ACP 6min 空闲 + 瞬时失败跨 turn 增量续跑、嵌套 `node_modules` 复用、进程清理防误杀）；B2 零人工修补达 7/10 业务任务 PASS（0 业务代码失败）且首次自然触发 2B 闭环（诱因为已根治的 `NODE_ENV` 泄漏）。仍不做无依据的自主完成声明；剩余：基于 `c5303cf` 跑 B3 终验、业务型 2B 实跑、规格小节需求派生、结构化结果独立通道、完整路由确定化。报告：`docs/reports/2026-12-25-phase210-ab-eval-b2/`、`docs/reports/2026-12-25-why-tasks-fail-root-cause/`、`docs/reports/2026-12-25-mainstream-multi-agent-gap/`。
+- **Phase 2.10 P0 与底盘审查（见 `docs/TODO-NEXT.md` 与 `CLAUDE.md`）**：Batch 1–3 与 B1/B2 两轮加固（`c5303cf`）已落地；2026-12-26 B3-Go 零人工修补 + 1 次「继续执行」走通 `done`（10/10 Proof PASS、9/9 拓扑 Accept、独立测试与 API/SSE 冒烟通过，UI 暴露生成应用 `CompareTray` 定位缺陷）。同日全仓底盘对抗式审查定位 30 项待修缺陷（12 P0 / 13 P1 / 5 P2，含 MCP Windows 启动选用 `tsx` + `node` 直启方案 2），优先按 Batch A/B/C 分批清零并用确定性测试锁死，再补齐规格小节需求派生、结构化结果通道、完整路由确定化与业务型 2B 实跑。仍不做无依据的自主完成声明。报告：`docs/reports/2026-12-26-chassis-code-review/`、`docs/reports/2026-12-26-phase210-ab-eval-b3-go/`、`docs/reports/2026-12-25-mainstream-multi-agent-gap/`。
 - `ProcessRegistry` 仅承载 ACP 外部进程生命周期；已退役历史模块与保留项以 `docs/design/legacy-inventory.md` 为准，勿重新引入。接手先读 `docs/TODO-NEXT.md` 与 `CLAUDE.md`。
 
 ## UX 身份与权限红线

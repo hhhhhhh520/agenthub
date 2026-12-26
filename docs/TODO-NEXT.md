@@ -1,6 +1,6 @@
 # AgentHub 下一阶段 TODO（2026-12-07）
 
-> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化、P0–P2 代码瘦身、4 层单向分层重构及 2B/2A/2C 能力升级已收口；2026-12-24 双平台预跑（OpenCode 免费 + 本地 Spark，无 Codex）2A/2C 实测通过；2026-12-25 落地 Phase 2.10 P0 Batch 1–3 与 B1/B2 实测暴露问题的两轮根治加固（B2 达 7/10 业务任务 PASS、0 业务代码失败、`architecture.md`/OpenCode 隔离/嵌套 `node_modules`/超时增量续跑/2B 闭环均获实证；剩余多提交冲突与宿主 `NODE_ENV`/`DATABASE_URL` 泄漏已于 `c5303cf` 以单提交不变量 + 全仓子进程环境清洗根治；不宣称全自动一次交付大型复杂项目）** | 代码基线：`feature/acp-agent-transport` | 基线：**190 files (188 passed / 2 skipped) / 1,710 passed / 4 skipped**，`npm run build` ✓
+> 状态：**Phase 2 核心已实现；Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手是唯一接法（旧 CLI adapter 已删除）；Phase 2.9 任务执行可信化、P0–P2 代码瘦身、4 层单向分层重构及 2B/2A/2C 能力升级已收口；2026-12-25 落地 Phase 2.10 P0 Batch 1–3 与 B1/B2 实测根治加固（`c5303cf`）；2026-12-26 B3-Go 零人工修补 + 1 次「继续执行」走通 `phase=done`（10/10 Proof PASS、9/9 拓扑 Accept、独立 pytest 320 / vitest 120 / build 与 API/SSE 冒烟通过，UI 冒烟暴露生成应用 `CompareTray` 定位缺陷），同日全仓底盘对抗式审查定位 30 项待修缺陷（12 P0 / 13 P1 / 5 P2，见 `reports/2026-12-26-chassis-code-review/`）；仍不宣称全自动一次交付大型复杂项目** | 代码基线：`feature/acp-agent-transport` | 基线：**190 files (188 passed / 2 skipped) / 1,710 passed / 4 skipped**，`npm run build` ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
@@ -278,7 +278,7 @@
 
 **门**：单任务 `completed` 已具备 `TaskContract + Proof of Done` 磁盘证据，跨栈验证失败支持定向回退；**仍不宣称“可零人工介入自主完成大型复杂项目”或“三家工具限制完全等价”**。
 
-## Phase 2.10 — 可信协作与契约修复（P0，Batch 1–3 已落地；A/B 复验与 2B 实跑待做）
+## Phase 2.10 — 可信协作与契约修复（P0，Batch 1–3 + B1/B2 加固已落地；B3-Go 已到 done/Accept/独立测试/API 冒烟，UI 冒烟缺陷与业务型 2B 待闭环）
 
 > 依据：[任务失败根因调研](reports/2026-12-25-why-tasks-fail-root-cause/README.md) 与 [主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md)。结论：3 轮评测 20 次 Proof 失败约 75% 是 schema/契约/边界/跨任务协作问题而非业务代码错误；主因是"失忆式多角色交接 + 静态不可满足契约 + 推倒重写式纠偏"。先修这层，再谈平台化。
 
@@ -291,10 +291,11 @@
   - B2 实测根治（`c5303cf`）：`commitTaskChanges` 传入 `baseSha` 执行 `git reset --soft <baseSha>` 维持「单任务 = 相对 `baseSha` 单原子 commit」不变量 + `cherryPickCommitOrRange` 多提交分支兜底（同步覆盖 `createTaskWorktree` 与 `acceptTask`）；按任务粒度隔离 `createTaskWorktree` 异常并回收冲突 worktree 与 `activeBatch`；新增 L0 `src/lib/contracts/child-env.ts` 在 `acp-adapter.ts` / `task-proof.ts` / `preflight-verify.ts` 统一剥离宿主 `NODE_ENV` / `DATABASE_URL` / `PORT` / `HOSTNAME` / `NEXT_*` / `AGENTHUB_*`；`applySessionModeWithRetry` 对 OpenCode `agenthub` 异步加载 `mode not found` 做短退避重试。
 - [ ] **结构化结果独立通道（未做）**：MCP 工具或独立抽取 `implemented_files/blocked_reason` 尚未实现；当前以默认 `schemaMode=soft` + `blocked_reason` 独立强解析 + Agent prompt 约定（仅当前任务真实阻塞填写，下游未实现项留空串）降低格式伪失败。
 - [ ] **规格小节需求自动派生（未做）**：`requirements` 仍由架构师自写并自证覆盖；尚未从规格 `###`/编号小节自动派生并逐项覆盖。≤6 源文件仅写入 prompt 建议，编译器仅设 >16 防巨型硬上限（`TASK_TOO_LARGE`）。
-- [ ] **验证左移 + 业务型 2B 实跑**：每个前后端任务必跑跨端契约测试（字段名/SSE 事件）；B2 虽自然触发 1 次 2B 并闭环，但诱因为平台 `NODE_ENV` 泄漏，业务字段漂移型 2B 仍需独立场景实证。
+- [ ] **验证左移 + 业务型 2B 实跑**：每个前后端任务必跑跨端契约测试（字段名/SSE 事件）；B2 虽自然触发 1 次 2B 并闭环，但诱因为平台 `NODE_ENV` 泄漏，业务字段漂移型 2B 仍需独立场景实证；2026-12-26 B3-Go 实测暴露 jsdom 单测/build/API 检查无法发现真实浏览器布局缺陷（`CompareTray` 缺基态 `transform: translateX(-50%)` 致桌面「开始对比」按钮出屏），后续应把真实浏览器几何/控制台断言纳入 verify-* 或可选验收命令。
 - [~] **路由确定化（部分）**：新增 `explicit-intent.ts` 统一 `create_agent`/`resume_execution`/`confirm_execution` 分类与确定性 action 表（显式「继续执行/确认执行」有 pending 任务且状态机允许时直接纠正为 `execute`，覆盖 self/delegate 误路由）；其余 `canonicalCorrect`/事后守卫未全量替换。
 - [ ] **模型/预算与运行层**：规划用强模型、按任务大小匹配模型；补 token/耗时遥测与任务预算；持久化不可变 Run/Attempt 记录（单进程 SessionRunner 仅解耦 HTTP，不是持久队列）。
-- [~] **A/B 复验（B1/B2 已完成，B3 最终验收待跑）**：同一 `EVAL_SPEC.md` + 同模型阵容已完成 [B1（3/8）](reports/2026-12-25-phase210-ab-eval/README.md) 与 [B2（7/10，0 业务代码失败）](reports/2026-12-25-phase210-ab-eval-b2/README.md)；剩余多提交冲突与宿主环境变量泄漏已于 `c5303cf` 用确定性测试锁死，待择机基于 `c5303cf` 跑最终 B3 验收（含 Accept + 独立全栈冒烟）；Codex 额度恢复后补正式三模型验收。
+- [~] **A/B 复验（B1/B2 已完成；B3-Go 机制终验通过，UI 布局验证待补）**：同一 `EVAL_SPEC.md` 已完成 [B1（3/8）](reports/2026-12-25-phase210-ab-eval/README.md) 与 [B2（7/10，0 业务代码失败）](reports/2026-12-25-phase210-ab-eval-b2/README.md)；多提交冲突与宿主环境变量泄漏已于 `c5303cf` 用确定性测试锁死；2026-12-26 B3 首次尝试（`2c85563`）在规划 12 任务/11 契约、`architecture.md` 51KB 落盘后，执行第 1 个任务被 OpenCode 免费模型工作区日额度耗尽外部阻断（0 completed / 1 failed / 11 pending、0 proof，外部原因非代码回归，[B3 阻断记录](reports/2026-12-25-phase210-ab-eval-b3/README.md)）；2026-12-26 按 A 方案（OpenCode 角色改 `opencode-go/deepseek-v4.1-flash`，Spark 不变）重跑 [B3-Go 终验](reports/2026-12-26-phase210-ab-eval-b3-go/README.md)：零人工修补 + 1 次允许的「继续执行」（Turn2 50 分钟 deadline 到期时 verify 未跑）到达 `phase=done`，10/10 任务 1 次启动 Proof PASS（9 代码 + 1 verify）、9/9 拓扑 Accept 200、独立 pytest 320 / vitest 120 / build 通过、真实 uvicorn+代理 API/SSE 冒烟全通过；但 UI 冒烟暴露生成应用 `CompareTray` 定位缺陷（桌面“开始对比”按钮在视口外、移动端托盘右溢 179px）与 favicon 404，UI 未全绿，不宣称全自动交付；Codex 额度恢复后补正式三模型验收。
+- [ ] **全仓底盘对抗式审查清零（2026-12-26，P0 优先，30 项：12 P0 / 13 P1 / 5 P2）**：详见 [底盘审查报告](reports/2026-12-26-chassis-code-review/README.md)，按 **Batch A（Windows Stop 128 死锁、`child.on('error')`、MCP 采用 `tsx` 进依赖 + `node` 直启方案 2、`cmd.exe` 引号/环境变量展开、`isSensitivePath` 子目录与大小写、只读/OpenCode 后台权限护栏、SSE `cancel()` 与 `reviewResult` sessionId）→ Batch B（U14 Accept/Rollback/Reject/Redo 事务与 `status==='completed'` 门控、2B 级联与工作树指纹、审查期单任务隔离与 Stop 保护、5 分钟重置与心跳）→ Batch C（嵌套 JSON 提取、路由与确认短语一致性、`globalThis` 单例、中文编码与 P2 边界）** 分批修复并用确定性集成测试锁死。
 
 **门**：到达零介入 `done` + 全栈实跑验证前不宣称"可自主完成复杂项目"；不为了降低失败率放宽 Proof/审计/schema 检查。新增回归测试见 `tests/plan-satisfiability.test.ts`、`tests/u14-incremental-correction.test.ts`、`tests/shared-truth-and-prompt-budget.test.ts`、`tests/allowed-scopes-review.test.ts`、`tests/proof-fingerprint.test.ts`、`tests/explicit-intent.test.ts`、`tests/architect-plan-persist.test.ts`、`tests/process-tree.test.ts`、`tests/transient-failure.test.ts`、`tests/child-env-sanitization.test.ts`（并入 `tests/api-task-redo.test.ts`、`tests/u14-workspace.test.ts`、`tests/acp-adapter.test.ts` 与 `tests/chat-router.test.ts`）。
 
