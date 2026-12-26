@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "taskId": "bf519042-fd7e-463f-97ba-17f301c53441",
+  "requirementIds": [
+    "req-fe-shell",
+    "req-tests-frontend"
+  ],
+  "intent": {
+    "goal": "搭建前端工程骨架、契约类型与 API 客户端（React 18 + Vite 5 + TypeScript strict + Vitest jsdom + Testing Library）。落盘文件：frontend/package.json（scripts: dev/build/test/test:run/preview；dependencies: react、react-dom；devDependencies: vite、@vitejs/plugin-react、typescript、vitest、jsdom、@testing-library/react、@testing-library/jest-dom、@testing-library/user-event、@types/react、@types/react-dom；采用兼容 Node 18+ 的版本，不生成 package-lock.json，不写密钥）；frontend/vite.config.ts（react 插件、server.proxy 将 /api 代理到 http://127.0.0.1:8000、test 配置 environment jsdom + setupFiles + globals）；frontend/tsconfig.json（strict、jsx react-jsx、moduleResolution bundler、types vitest/globals）；frontend/index.html（挂载 #root，title「PhonePick 手机选购助手」）；frontend/src/vite-env.d.ts；frontend/src/main.tsx；frontend/src/types.ts（严格对应 docs/api-contract.md：Phone、RecommendedPhone、PhoneListResponse、Intent、QuestionPayload、QuestionOption、PhonesEventPayload、CompareRequest、CompareResponse、CompareRow、CompareEventPayload、ErrorEventPayload、DoneEventPayload、SSEEvent 联合类型、ChatMessage、CompareSelection 等）；frontend/src/api/client.ts（ApiError(status,message)；createSSEParser() 处理跨 chunk 拆帧、单 chunk 多帧、CRLF/LF、多行 data、注释行、未知事件忽略并返回事件对象；streamChat(message, sessionId, onEvent, signal) 使用 fetch POST /api/chat 读 ReadableStream 增量解码；fetchPhones(params)、comparePhones(ids) 解析非 2xx 的 detail 并抛 ApiError；base 可用 import.meta.env.VITE_API_BASE 覆盖，默认为空即相对路径）；frontend/src/App.tsx（顶层外壳：header 标题「PhonePick 手机选购助手」、view 状态 chat|compare 占位、主内容容器）；frontend/src/styles.css（CSS 变量、基础排版、max-width 约 960px 容器、720px/480px 断点基础规则）；frontend/src/test/setup.ts（引入 @testing-library/jest-dom，清理 mock）；frontend/src/api/client.test.ts（SSE 解析跨 chunk/多帧/CRLF/多行 data/未知事件；streamChat 正常回调、非 2xx 抛 ApiError 含 detail、网络错误抛 ApiError；fetchPhones/comparePhones 成功与错误映射）。验收：在 frontend 目录执行 npm test 与 npm run build 均通过。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/package.json",
+      "frontend/vite.config.ts",
+      "frontend/tsconfig.json",
+      "frontend/index.html",
+      "frontend/src/main.tsx",
+      "frontend/src/App.tsx",
+      "frontend/src/types.ts",
+      "frontend/src/styles.css",
+      "frontend/src/vite-env.d.ts",
+      "frontend/src/api/client.ts",
+      "frontend/src/api/client.test.ts",
+      "frontend/src/test/setup.ts"
+    ],
+    "allowedScopes": [
+      "frontend/src/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/package.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/vite.config.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/tsconfig.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/index.html",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/main.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/types.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/styles.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/vite-env.d.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/client.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/client.test.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/test/setup.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

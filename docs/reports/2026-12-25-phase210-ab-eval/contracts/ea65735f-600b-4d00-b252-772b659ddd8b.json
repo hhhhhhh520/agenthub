@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "taskId": "ea65735f-600b-4d00-b252-772b659ddd8b",
+  "requirementIds": [
+    "req-data",
+    "req-tests-backend"
+  ],
+  "intent": {
+    "goal": "搭建后端工程骨架与数据层（Python 3 + FastAPI + SQLite，全部依赖见 requirements.txt）。落盘文件：requirements.txt（fastapi、uvicorn[standard]、pytest、httpx，不写密钥）；pytest.ini（testpaths=tests、pythonpath=.）；app/__init__.py；app/data/phones.json（24 条手机，字段 id/brand/name/price/chipset/antutu_score/camera_score/battery_mah/charging_w/screen_size/weight_g/tags/summary/aliases，满足 docs/api-contract.md 的全部种子硬约束，品牌覆盖小米、红米、华为、荣耀、OPPO、vivo、一加、真我、iQOO、苹果，场景 tag 各≥5 款，必须含 xiaomi-14「小米 14」与 redmi-k70「红米 K70」及常用别名）；app/database.py（init_db(db_path) 建 phones 表、幂等 seed：count==24 时不重复写入，tags/aliases 以 JSON 文本存储，支持 PHONEPICK_DB 或环境变量指定路径，保证测试可用 tmp_path 独立库）；app/models.py（Phone、RecommendedPhone、PhoneListResponse、CompareRequest、CompareResponse、CompareRow、ChatRequest 等 Pydantic v2 模型，字段名与契约完全一致）；app/repository.py（get_all_phones、get_by_ids、get_by_alias_or_name、count、get_repository 依赖函数）；app/main.py（create_app() 工厂：lifespan 中 init_db、CORS 中间件、GET /api/health 返回 {status:\"ok\",phone_count:24}，导出模块级 app；为后续任务预留 include_router 位置但不实现业务路由）；tests/conftest.py（基于 tmp_path 的独立 SQLite + 环境变量覆盖 + TestClient fixture，禁止写工作区 data/phones.db）；tests/test_seed_db.py（断言 20≤条数≤30、字段齐全且类型正确、id 唯一、种子硬约束逐条校验、init_db 重复调用仍为 24 条、/api/health 正常）。验收：在仓库根目录执行 pytest -q 全部通过。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "requirements.txt",
+      "pytest.ini",
+      "app/__init__.py",
+      "app/data/phones.json",
+      "app/database.py",
+      "app/models.py",
+      "app/repository.py",
+      "app/main.py",
+      "tests/conftest.py",
+      "tests/test_seed_db.py"
+    ],
+    "allowedScopes": [
+      "app/**",
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "requirements.txt",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "pytest.ini",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/data/phones.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/database.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/models.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/repository.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/conftest.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_seed_db.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

@@ -1,0 +1,1302 @@
+{
+  "report": "2026-12-25 phase210 A/B eval — group B",
+  "group": "B",
+  "baseline": {
+    "repoHeadAtRun": "ca11ef0 (docs-only sync commit; code identical to e2f25af)",
+    "codeBaseline": "e2f25af",
+    "agentHubEnv": {
+      "DATABASE_URL": "file:D:/agenthub-eval-phone-pick-20261225/agenthub.db",
+      "AGENTHUB_WORKSPACE_ROOT": "D:\\agenthub-eval-phone-pick-20261225\\workspaces",
+      "AGENTHUB_U14_ISOLATION": "on",
+      "AGENTHUB_MAX_PARALLEL_TASKS": "3",
+      "AGENTHUB_AGENT_TASK_TIMEOUT_MS": "1800000",
+      "server": "next start -H 127.0.0.1 -p 3100",
+      "node": "v24.14.0"
+    },
+    "models": {
+      "orchestrator": "opencode / opencode/deepseek-v4.1-flash-free",
+      "pm": "opencode / opencode/deepseek-v4.1-flash-free",
+      "frontend": "opencode / opencode/deepseek-v4.1-flash-free",
+      "backend": "opencode / opencode/deepseek-v4.1-flash-free",
+      "architect": "claude-code / spark2_5 @ http://127.0.0.1:8012 (local Spark-X2.6-4B-Q4_K_M)",
+      "tester": "claude-code / spark2_5 @ http://127.0.0.1:8012",
+      "uiDesigner": "claude-code / spark2_5 @ http://127.0.0.1:8012",
+      "codex": "skipped (quota exhausted; aligned with 12-24)"
+    },
+    "modelsProbe": {
+      "opencodeDeepseekFreeListed": true,
+      "sparkMessagesEndpointStatus": 200,
+      "sparkArgs": "-c 98304 -cram 1024 -fa on -ctk q8_0 -ctv q8_0 -ngl 99 --jinja --port 8012 -a spark2_5"
+    }
+  },
+  "session": {
+    "id": "61d59a97-2180-4d83-afdd-3b4ebbff27bc",
+    "title": "手机选购助手 · Phase 2.10 A/B 实测 2026-12-25",
+    "phase": "execution",
+    "phaseStep": "",
+    "permissionMode": "auto",
+    "projectDir": "D:\\\\agenthub-eval-phone-pick-20261225\\\\project",
+    "messageCount": 6,
+    "decisionTrace": [
+      {
+        "ts": "2026-12-25T17:00:30.857Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "idle",
+          "phaseStep": "",
+          "state": "idle"
+        },
+        "llmProposal": {
+          "action": "align_confirm",
+          "target": "产品经理",
+          "targets": [
+            "产品经理"
+          ],
+          "reason": "新开发任务尚未对齐，需产品经理先确认需求理解与规格口径"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "idle",
+          "to": "align_pm",
+          "action": "align_confirm",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-12-25T17:01:01.344Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "pm_confirm",
+          "state": "align_pm"
+        },
+        "llmProposal": {
+          "action": "align_decompose",
+          "target": "架构师",
+          "targets": [
+            "架构师"
+          ],
+          "reason": "用户确认 PM 需求理解，进入方案拆解阶段，由架构师出架构与任务计划"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_pm",
+          "to": "align_arch",
+          "action": "align_decompose",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-12-25T17:09:52.326Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "alignment",
+          "phaseStep": "architect_plan",
+          "state": "align_arch"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": null,
+          "targets": [
+            "后端工程师"
+          ],
+          "reason": "用户已确认架构方案与任务计划，直接进入执行阶段"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "align_arch",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      },
+      {
+        "ts": "2026-12-25T18:04:55.696Z",
+        "decisionPoint": "handleOrchestratorDecision",
+        "inputState": {
+          "phase": "execution",
+          "phaseStep": "",
+          "state": "exec"
+        },
+        "llmProposal": {
+          "action": "execute",
+          "target": "后端工程师",
+          "targets": [
+            "后端工程师"
+          ],
+          "reason": "用户已确认方案并继续执行，批次1从契约文档开始，交由后端工程师落盘"
+        },
+        "corrections": [],
+        "validation": {
+          "passed": true,
+          "validator": "applyTransition"
+        },
+        "actualTransition": {
+          "from": "exec",
+          "to": "exec",
+          "action": "execute",
+          "applied": true,
+          "escalated": false
+        }
+      }
+    ]
+  },
+  "timelineUtc": {
+    "turn1": {
+      "post": "2026-12-25T17:00:16.617Z",
+      "streamEnd": "2026-12-25T17:00:46.830Z",
+      "result": "pm_confirm (awaiting_user_input)"
+    },
+    "confirmPm": {
+      "post": "2026-12-25T17:00:51.531Z",
+      "streamEnd": "2026-12-25T17:08:18.087Z",
+      "result": "architect_plan (awaiting_user_input), 9 tasks compiled, 8 contracts saved"
+    },
+    "turn2": {
+      "post": "2026-12-25T17:09:40.466Z",
+      "streamEnd": "2026-12-25T18:00:43.438Z",
+      "result": "execution stopped with 3 completed / 2 failed / 4 pending; verify not run"
+    },
+    "turn3Resume": {
+      "post": "2026-12-25T18:04:39.284Z",
+      "streamEnd": "2026-12-25T18:04:55.709Z",
+      "result": "execute routed; no ready pending tasks; same waiting message"
+    },
+    "totalWallClockMinToFirstStop": 60.45,
+    "totalWallClockMinToLastStreamEnd": 64.65,
+    "planningWallClockMin": 8.02,
+    "executionWallClockMin": 51.05
+  },
+  "taskAggregate": {
+    "total": 9,
+    "codeTasks": 8,
+    "verifyTasks": 1,
+    "completed": 3,
+    "failed": 2,
+    "pending": 4,
+    "startedTasks": 5,
+    "totalStarts": 5,
+    "proofPassed": 3,
+    "proofFailed": 0,
+    "corrections": 0,
+    "stopLossHits": 0
+  },
+  "featureChecks": {
+    "planCompilerFirstPass": true,
+    "planRepairAttempted": false,
+    "planRepairNote": "SSE contains no 任务计划未通过校验 / PLAN_INVALID; 8 contracts compiled on first pass",
+    "satisfiabilityValidation": "UNSATISFIABLE_ACCEPTANCE_COMMAND not triggered (plan already satisfiable)",
+    "architectureMdPersisted": false,
+    "architectureMdNote": "parseArchitectPlanOutput fell back to generic parseJSON(rawOutput) because fenced-block scan failed; architectureMd=\"\" and preservedArchText === candidateOutput so architectureSummary=\"\" -> saveSessionArchitecture skipped; workspaces/contracts/<sid>/ only contains 8 contract JSONs",
+    "dependencyBudgetTruncationLogs": 0,
+    "dependencyBudgetNote": "Only first 3 tasks ran with small upstream dependency blocks; no truncation logged; 12k skeleton-first budget not exercised",
+    "schemaModeSoftContracts": "8/8",
+    "allowedScopesContracts": "7/8",
+    "allowedScopesObserved": "4f938ffb wrote .verify-tmp/*.png outside declared files/scopes -> quarantined to backups/undeclared/4f938ffb.../.verify-tmp; scoped source edits stayed in worktree; completed-task audit all pass",
+    "incrementalCorrectionUsed": false,
+    "incrementalCorrectionNote": "No Proof failure occurred; completed tasks all passed on 1st start",
+    "stopLossUsed": false,
+    "schemaFalseFailures": 0,
+    "explicitIntent": {
+      "confirm": "LLM proposal already execute; corrections=[]",
+      "resume": "LLM proposal already execute; corrections=[]; explicit-intent override not needed",
+      "routedAction": "execute",
+      "progress": "none (0 ready pending tasks because failed dependencies are not retried by execute)"
+    },
+    "twoBTriggered": false,
+    "twoBNote": "verify-5 not executed; no non-empty blocked_reason"
+  },
+  "tasks": [
+    {
+      "id": "55f855d3-7ae2-4205-81b7-5a3c0b091a20",
+      "status": "completed",
+      "assignedAgent": "后端工程师",
+      "dependencies": [],
+      "declaredFiles": [
+        "docs/api-contract.md"
+      ],
+      "descriptionHead": "按架构设计稿将跨端契约落盘为 docs/api-contract.md（唯一契约源，前后端共同依赖），内容必须完整包含：(1) 通用约定：后端 http://127.0.0.1:8000，前端相对路径 /api、Vite 代理 /api→127.0.0.1:8000，CORS 允许 http://localhost:5173 与 http://127.0.0",
+      "traceEvents": [
+        {
+          "ts": "2026-12-25T17:08:18.051Z",
+          "event": "contract",
+          "message": "v1 sha256:cccee7a4bfdb"
+        },
+        {
+          "ts": "2026-12-25T17:09:53.357Z",
+          "event": "start",
+          "message": ""
+        },
+        {
+          "ts": "2026-12-25T17:21:23.473Z",
+          "event": "proof",
+          "message": "PASS (changed, deliverables=1, commands=0) [sha256:5cd2f03807b5]"
+        },
+        {
+          "ts": "2026-12-25T17:21:23.477Z",
+          "event": "success",
+          "message": ""
+        },
+        {
+          "ts": "2026-12-25T17:21:23.477Z",
+          "event": "review",
+          "message": ""
+        }
+      ],
+      "proof": {
+        "ok": true,
+        "diffState": "changed",
+        "schema": "ok",
+        "audit": "pass",
+        "deliverables": [
+          {
+            "path": "docs/api-contract.md",
+            "exists": true,
+            "changed": true
+          }
+        ],
+        "commands": [],
+        "blockedReasons": [],
+        "failureReasons": [],
+        "verifiedAt": "2026-12-25T17:21:23.470Z"
+      },
+      "resultHead": "工作区里只有 `EVAL_SPEC.md`，没有独立设计稿；本次注入的权威输入已给出完整契约要点，我据此撰写契约文档。先写前半部分（通用约定、数据模型、health/phones/compare）。单次写入的内容过大被执行器拒绝，我改为分块写入同一文件。文档已分块写入完成。现在做一致性自检：残留占位符、表格列数、关键字段与改动范围。后端工程师交付的 `docs/api-contract.md` 已写入工作区，自检通过。 ## 完成情况 1. **完成了什么**：后端工程师按本"
+    },
+    {
+      "id": "ea65735f-600b-4d00-b252-772b659ddd8b",
+      "status": "completed",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "55f855d3-7ae2-4205-81b7-5a3c0b091a20"
+      ],
+      "declaredFiles": [
+        "requirements.txt",
+        "pytest.ini",
+        "app/__init__.py",
+        "app/data/phones.json",
+        "app/database.py",
+        "app/models.py",
+        "app/repository.py",
+        "app/main.py",
+        "tests/conftest.py",
+        "tests/test_seed_db.py"
+      ],
+      "descriptionHead": "搭建后端工程骨架与数据层（Python 3 + FastAPI + SQLite，全部依赖见 requirements.txt）。落盘文件：requirements.txt（fastapi、uvicorn[standard]、pytest、httpx，不写密钥）；pytest.ini（testpaths=tests、pythonpath=.）；app/__i",
+      "traceEvents": [
+        {
+          "ts": "2026-12-25T17:08:18.052Z",
+          "event": "contract",
+          "message": "v1 sha256:d0eb5ad80720"
+        },
+        {
+          "ts": "2026-12-25T17:21:24.216Z",
+          "event": "start",
+          "message": ""
+        },
+        {
+          "ts": "2026-12-25T17:30:34.144Z",
+          "event": "proof",
+          "message": "PASS (changed, deliverables=10, commands=1) [sha256:5db5ebee308c]"
+        },
+        {
+          "ts": "2026-12-25T17:30:34.148Z",
+          "event": "success",
+          "message": ""
+        },
+        {
+          "ts": "2026-12-25T17:30:34.148Z",
+          "event": "review",
+          "message": ""
+        }
+      ],
+      "proof": {
+        "ok": true,
+        "diffState": "changed",
+        "schema": "ok",
+        "audit": "pass",
+        "deliverables": [
+          {
+            "path": "requirements.txt",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "pytest.ini",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "app/__init__.py",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "app/data/phones.json",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "app/database.py",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "app/models.py",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "app/repository.py",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "app/main.py",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "tests/conftest.py",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "tests/test_seed_db.py",
+            "exists": true,
+            "changed": true
+          }
+        ],
+        "commands": [
+          {
+            "command": "pytest -q",
+            "cwd": ".",
+            "exitCode": 0,
+            "durationMs": 2170,
+            "outputSummary": ".........                                                                [100%]\r\n9 passed in 0.12s\nD:\\python\\project\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:247: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" i"
+          }
+        ],
+        "blockedReasons": [],
+        "failureReasons": [],
+        "verifiedAt": "2026-12-25T17:30:34.142Z"
+      },
+      "resultHead": "我是后端工程师。本轮由我搭建后端工程骨架、数据层、`/api/health` 和种子数据校验测试；先核对工作区现状与契约文件，再按边界落盘并运行测试。工程骨架、24 条种子数据和测试已落盘。现在我会运行验收测试，并检查契约中写明的字段、CORS、空值处理和 503 错误体。## 完成情况 1. **完成了什么**：已完成 FastAPI + SQLite 后端骨架、24 条种子手机数据、数据访问层、健康检查和种子硬约束测试。 2. **产出物位置**： - `requirem"
+    },
+    {
+      "id": "bf519042-fd7e-463f-97ba-17f301c53441",
+      "status": "completed",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "55f855d3-7ae2-4205-81b7-5a3c0b091a20"
+      ],
+      "declaredFiles": [
+        "frontend/package.json",
+        "frontend/vite.config.ts",
+        "frontend/tsconfig.json",
+        "frontend/index.html",
+        "frontend/src/main.tsx",
+        "frontend/src/App.tsx",
+        "frontend/src/types.ts",
+        "frontend/src/styles.css",
+        "frontend/src/vite-env.d.ts",
+        "frontend/src/api/client.ts",
+        "frontend/src/api/client.test.ts",
+        "frontend/src/test/setup.ts"
+      ],
+      "descriptionHead": "搭建前端工程骨架、契约类型与 API 客户端（React 18 + Vite 5 + TypeScript strict + Vitest jsdom + Testing Library）。落盘文件：frontend/package.json（scripts: dev/build/test/test:run/preview；dependencies: rea",
+      "traceEvents": [
+        {
+          "ts": "2026-12-25T17:08:18.054Z",
+          "event": "contract",
+          "message": "v1 sha256:9d85796c2d6a"
+        },
+        {
+          "ts": "2026-12-25T17:21:24.217Z",
+          "event": "start",
+          "message": ""
+        },
+        {
+          "ts": "2026-12-25T17:30:39.786Z",
+          "event": "proof",
+          "message": "PASS (changed, deliverables=12, commands=2) [sha256:e760345e37c6]"
+        },
+        {
+          "ts": "2026-12-25T17:30:39.790Z",
+          "event": "success",
+          "message": ""
+        },
+        {
+          "ts": "2026-12-25T17:30:39.790Z",
+          "event": "review",
+          "message": ""
+        }
+      ],
+      "proof": {
+        "ok": true,
+        "diffState": "changed",
+        "schema": "ok",
+        "audit": "pass",
+        "deliverables": [
+          {
+            "path": "frontend/package.json",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/vite.config.ts",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/tsconfig.json",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/index.html",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/src/main.tsx",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/src/App.tsx",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/src/types.ts",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/src/styles.css",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/src/vite-env.d.ts",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/src/api/client.ts",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/src/api/client.test.ts",
+            "exists": true,
+            "changed": true
+          },
+          {
+            "path": "frontend/src/test/setup.ts",
+            "exists": true,
+            "changed": true
+          }
+        ],
+        "commands": [
+          {
+            "command": "npm test",
+            "cwd": "frontend",
+            "exitCode": 0,
+            "durationMs": 2834,
+            "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run\n\n\n RUN  v2.1.9 D:/agenthub-eval-phone-pick-20261225/workspaces/61d59a97-2180-4d83-afdd-3b4ebbff27bc/tasks/bf519042-fd7e-463f-97ba-17f301c53441/frontend\n\n ✓ src/api/client.test.ts (32 tests) 19ms\n\n Test Files  1 pass"
+          },
+          {
+            "command": "npm run build",
+            "cwd": "frontend",
+            "exitCode": 0,
+            "durationMs": 2415,
+            "outputSummary": "> phonepick-frontend@1.0.0 build\n> tsc --noEmit && vite build\n\nvite v5.4.21 building for production...\ntransforming...\n✓ 31 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                   0.56 kB │ gzip:  0.46 kB\ndist/assets/i"
+          }
+        ],
+        "blockedReasons": [],
+        "failureReasons": [],
+        "verifiedAt": "2026-12-25T17:30:39.785Z"
+      },
+      "resultHead": "我先查看了契约文档和任务边界，现在开始写工程配置文件，并同时安装依赖。我是前端工程师，负责 React 页面、状态管理与 API 对接。前端工程骨架、与契约对齐的类型和 API 客户端已完成，`npm test` 和 `npm run build` 均通过。 ## 完成情况 1. **完成了什么**：搭建了 PhonePick 前端工程（React 18.3 + Vite 5.4 + TypeScript 严格模式 + Vitest 2.1 / jsdom / Testing"
+    },
+    {
+      "id": "a438e55b-b39a-4768-9a2a-5c41df1e357d",
+      "status": "failed",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "ea65735f-600b-4d00-b252-772b659ddd8b"
+      ],
+      "declaredFiles": [
+        "app/intent.py",
+        "app/recommender.py",
+        "app/routes_phones.py",
+        "app/main.py",
+        "tests/test_intent.py",
+        "tests/test_recommender.py",
+        "tests/test_phones_compare_api.py"
+      ],
+      "descriptionHead": "实现纯规则引擎与查询/对比 API（不涉及 SSE 与 LLM）。落盘文件：app/intent.py（纯函数 parse_intent(message: str) -> Intent，严格按契约：预算解析覆盖 预算N/N元/N元以内/以下/左右/上下/不超过N/最多N/¥N/Nk/N千/区间取上限，排除 N 款/个/台/英寸/g/mAh/万；品牌词表与别名",
+      "traceEvents": [
+        {
+          "ts": "2026-12-25T17:08:18.055Z",
+          "event": "contract",
+          "message": "v1 sha256:85f09defd673"
+        },
+        {
+          "ts": "2026-12-25T17:30:40.899Z",
+          "event": "start",
+          "message": ""
+        },
+        {
+          "ts": "2026-12-25T18:00:43.419Z",
+          "event": "error",
+          "message": "ACP 无输出超过 180000ms"
+        }
+      ],
+      "proof": null,
+      "resultHead": ""
+    },
+    {
+      "id": "4f938ffb-0eb5-47b5-ab12-7d7cab0c91d8",
+      "status": "failed",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "bf519042-fd7e-463f-97ba-17f301c53441"
+      ],
+      "declaredFiles": [
+        "frontend/src/hooks/useChat.ts",
+        "frontend/src/components/ChatPanel.tsx",
+        "frontend/src/components/MessageList.tsx",
+        "frontend/src/components/PhoneCard.tsx",
+        "frontend/src/components/EmptyState.tsx",
+        "frontend/src/components/ChatPanel.test.tsx",
+        "frontend/src/components/PhoneCard.test.tsx",
+        "frontend/src/App.tsx",
+        "frontend/src/styles.css"
+      ],
+      "descriptionHead": "实现中文聊天界面、流式渲染、手机卡片与空/加载/错误状态，并接入 App。落盘文件：frontend/src/hooks/useChat.ts（messages、status: idle|streaming|error、sessionId；send(text)：追加用户消息与空的助手消息、置 streaming、调用 streamChat 并按事件写入当前助",
+      "traceEvents": [
+        {
+          "ts": "2026-12-25T17:08:18.057Z",
+          "event": "contract",
+          "message": "v1 sha256:00a3a57cbfaf"
+        },
+        {
+          "ts": "2026-12-25T17:30:40.900Z",
+          "event": "start",
+          "message": ""
+        },
+        {
+          "ts": "2026-12-25T18:00:43.424Z",
+          "event": "error",
+          "message": "[withTimeout] 超时 1800s"
+        }
+      ],
+      "proof": null,
+      "resultHead": ""
+    },
+    {
+      "id": "b152b6d7-fa46-401f-a97c-15e13ed20575",
+      "status": "pending",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "ea65735f-600b-4d00-b252-772b659ddd8b",
+        "a438e55b-b39a-4768-9a2a-5c41df1e357d"
+      ],
+      "declaredFiles": [
+        "app/llm.py",
+        "app/chat_service.py",
+        "app/routes_chat.py",
+        "app/main.py",
+        "tests/test_chat_api.py",
+        "tests/test_fallback.py"
+      ],
+      "descriptionHead": "实现 POST /api/chat 的 SSE 流、会话存储与 LLM 可选增强/规则兜底。落盘文件：app/llm.py（LLMClient 协议 + NullLLM（未配置时不发任何请求）+ OpenAI 兼容 HTTP 客户端：仅当 LLM_API_BASE、LLM_API_KEY、LLM_MODEL 齐全才启用，POST {base}/chat/co",
+      "traceEvents": [
+        {
+          "ts": "2026-12-25T17:08:18.058Z",
+          "event": "contract",
+          "message": "v1 sha256:66113b541e05"
+        }
+      ],
+      "proof": null,
+      "resultHead": ""
+    },
+    {
+      "id": "ece8257d-ebd7-4cf6-907d-8f979a6dc1e8",
+      "status": "pending",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "4f938ffb-0eb5-47b5-ab12-7d7cab0c91d8"
+      ],
+      "declaredFiles": [
+        "frontend/src/hooks/useCompare.ts",
+        "frontend/src/components/CompareTray.tsx",
+        "frontend/src/components/CompareView.tsx",
+        "frontend/src/components/CompareView.test.tsx",
+        "frontend/src/App.test.tsx",
+        "frontend/src/App.tsx",
+        "frontend/src/styles.css"
+      ],
+      "descriptionHead": "实现多选对比托盘、对比视图与 App 全流程集成。落盘文件：frontend/src/hooks/useCompare.ts（selected: {id,name,brand}[] 去重上限 4，超出时设置 notice「最多选择 4 款手机进行对比」；toggle/remove/clear；compare、status: idle|loading|succ",
+      "traceEvents": [
+        {
+          "ts": "2026-12-25T17:08:18.059Z",
+          "event": "contract",
+          "message": "v1 sha256:8085b8bc2eb5"
+        }
+      ],
+      "proof": null,
+      "resultHead": ""
+    },
+    {
+      "id": "7f584421-620a-428c-af60-a267705b3537",
+      "status": "pending",
+      "assignedAgent": "测试工程师",
+      "dependencies": [
+        "ea65735f-600b-4d00-b252-772b659ddd8b",
+        "a438e55b-b39a-4768-9a2a-5c41df1e357d",
+        "b152b6d7-fa46-401f-a97c-15e13ed20575",
+        "bf519042-fd7e-463f-97ba-17f301c53441",
+        "4f938ffb-0eb5-47b5-ab12-7d7cab0c91d8",
+        "ece8257d-ebd7-4cf6-907d-8f979a6dc1e8"
+      ],
+      "declaredFiles": [
+        "README.md",
+        "tests/test_acceptance_examples.py"
+      ],
+      "descriptionHead": "收口验收：补充端到端后端验收测试并编写根目录 README。落盘文件：tests/test_acceptance_examples.py（通过 TestClient 对真实 app 走完整 SSE，不含 mock LLM：①「预算 3000，喜欢拍照和续航，推荐 3 款」→ 事件序列合法、phones 非空且全部 price≤3000、条数≤3、每条 rea",
+      "traceEvents": [
+        {
+          "ts": "2026-12-25T17:08:18.061Z",
+          "event": "contract",
+          "message": "v1 sha256:ee96fc1a013c"
+        }
+      ],
+      "proof": null,
+      "resultHead": ""
+    },
+    {
+      "id": "verify-55e5f949-700b-42a7-b45c-3db84a51c369",
+      "status": "pending",
+      "assignedAgent": "测试工程师",
+      "dependencies": [
+        "ea65735f-600b-4d00-b252-772b659ddd8b",
+        "bf519042-fd7e-463f-97ba-17f301c53441",
+        "a438e55b-b39a-4768-9a2a-5c41df1e357d",
+        "4f938ffb-0eb5-47b5-ab12-7d7cab0c91d8",
+        "b152b6d7-fa46-401f-a97c-15e13ed20575",
+        "ece8257d-ebd7-4cf6-907d-8f979a6dc1e8",
+        "7f584421-620a-428c-af60-a267705b3537"
+      ],
+      "declaredFiles": [],
+      "descriptionHead": "[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正确、能否运行），不要修改任何文件，只检查并报告： - [ea65735f-600b-4d00-b252-772b659ddd8b] 搭建后端工程骨架与数据层（Python 3 + FastAPI + SQLite，全部依赖见 requirements.txt）",
+      "traceEvents": [],
+      "proof": null,
+      "resultHead": ""
+    }
+  ],
+  "contracts": [
+    {
+      "file": "4f938ffb-0eb5-47b5-ab12-7d7cab0c91d8.json",
+      "taskId": "4f938ffb-0eb5-47b5-ab12-7d7cab0c91d8",
+      "assignedAgent": "前端工程师",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 9,
+      "requirementIds": [
+        "req-fe-chat-stream",
+        "req-fe-phone-cards",
+        "req-fe-states-responsive",
+        "req-tests-frontend"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedPaths": [
+        "frontend/src/hooks/useChat.ts",
+        "frontend/src/components/ChatPanel.tsx",
+        "frontend/src/components/MessageList.tsx",
+        "frontend/src/components/PhoneCard.tsx",
+        "frontend/src/components/EmptyState.tsx",
+        "frontend/src/components/ChatPanel.test.tsx",
+        "frontend/src/components/PhoneCard.test.tsx",
+        "frontend/src/App.tsx",
+        "frontend/src/styles.css"
+      ],
+      "allowedScopes": [
+        "frontend/src/**"
+      ],
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "55f855d3-7ae2-4205-81b7-5a3c0b091a20.json",
+      "taskId": "55f855d3-7ae2-4205-81b7-5a3c0b091a20",
+      "assignedAgent": "后端工程师",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [],
+      "deliverables": 1,
+      "requirementIds": [
+        "req-contract"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write"
+      ],
+      "allowedPaths": [
+        "docs/api-contract.md"
+      ],
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "7f584421-620a-428c-af60-a267705b3537.json",
+      "taskId": "7f584421-620a-428c-af60-a267705b3537",
+      "assignedAgent": "测试工程师",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 2,
+      "requirementIds": [
+        "req-tests-backend",
+        "req-tests-frontend",
+        "req-e2e-acceptance",
+        "req-readme"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedPaths": [
+        "README.md",
+        "tests/test_acceptance_examples.py"
+      ],
+      "allowedScopes": [
+        "tests/**"
+      ],
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "a438e55b-b39a-4768-9a2a-5c41df1e357d.json",
+      "taskId": "a438e55b-b39a-4768-9a2a-5c41df1e357d",
+      "assignedAgent": "后端工程师",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q"
+          ]
+        }
+      ],
+      "deliverables": 7,
+      "requirementIds": [
+        "req-query-api",
+        "req-compare-api",
+        "req-intent-rules",
+        "req-recommend-rules",
+        "req-tests-backend"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedPaths": [
+        "app/intent.py",
+        "app/recommender.py",
+        "app/routes_phones.py",
+        "app/main.py",
+        "tests/test_intent.py",
+        "tests/test_recommender.py",
+        "tests/test_phones_compare_api.py"
+      ],
+      "allowedScopes": [
+        "app/**",
+        "tests/**"
+      ],
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "b152b6d7-fa46-401f-a97c-15e13ed20575.json",
+      "taskId": "b152b6d7-fa46-401f-a97c-15e13ed20575",
+      "assignedAgent": "后端工程师",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q"
+          ]
+        }
+      ],
+      "deliverables": 6,
+      "requirementIds": [
+        "req-chat-sse",
+        "req-llm-fallback",
+        "req-tests-backend"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedPaths": [
+        "app/llm.py",
+        "app/chat_service.py",
+        "app/routes_chat.py",
+        "app/main.py",
+        "tests/test_chat_api.py",
+        "tests/test_fallback.py"
+      ],
+      "allowedScopes": [
+        "app/**",
+        "tests/**"
+      ],
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "bf519042-fd7e-463f-97ba-17f301c53441.json",
+      "taskId": "bf519042-fd7e-463f-97ba-17f301c53441",
+      "assignedAgent": "前端工程师",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 12,
+      "requirementIds": [
+        "req-fe-shell",
+        "req-tests-frontend"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedPaths": [
+        "frontend/package.json",
+        "frontend/vite.config.ts",
+        "frontend/tsconfig.json",
+        "frontend/index.html",
+        "frontend/src/main.tsx",
+        "frontend/src/App.tsx",
+        "frontend/src/types.ts",
+        "frontend/src/styles.css",
+        "frontend/src/vite-env.d.ts",
+        "frontend/src/api/client.ts",
+        "frontend/src/api/client.test.ts",
+        "frontend/src/test/setup.ts"
+      ],
+      "allowedScopes": [
+        "frontend/src/**"
+      ],
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "ea65735f-600b-4d00-b252-772b659ddd8b.json",
+      "taskId": "ea65735f-600b-4d00-b252-772b659ddd8b",
+      "assignedAgent": "后端工程师",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q"
+          ]
+        }
+      ],
+      "deliverables": 10,
+      "requirementIds": [
+        "req-data",
+        "req-tests-backend"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedPaths": [
+        "requirements.txt",
+        "pytest.ini",
+        "app/__init__.py",
+        "app/data/phones.json",
+        "app/database.py",
+        "app/models.py",
+        "app/repository.py",
+        "app/main.py",
+        "tests/conftest.py",
+        "tests/test_seed_db.py"
+      ],
+      "allowedScopes": [
+        "app/**",
+        "tests/**"
+      ],
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "ece8257d-ebd7-4cf6-907d-8f979a6dc1e8.json",
+      "taskId": "ece8257d-ebd7-4cf6-907d-8f979a6dc1e8",
+      "assignedAgent": "前端工程师",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 7,
+      "requirementIds": [
+        "req-fe-compare",
+        "req-fe-states-responsive",
+        "req-tests-frontend"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedPaths": [
+        "frontend/src/hooks/useCompare.ts",
+        "frontend/src/components/CompareTray.tsx",
+        "frontend/src/components/CompareView.tsx",
+        "frontend/src/components/CompareView.test.tsx",
+        "frontend/src/App.test.tsx",
+        "frontend/src/App.tsx",
+        "frontend/src/styles.css"
+      ],
+      "allowedScopes": [
+        "frontend/src/**"
+      ],
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    }
+  ],
+  "proofs": {
+    "55f855d3-7ae2-4205-81b7-5a3c0b091a20.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": [
+        {
+          "path": "docs/api-contract.md",
+          "exists": true,
+          "changed": true
+        }
+      ],
+      "commands": [],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-25T17:21:23.470Z"
+    },
+    "bf519042-fd7e-463f-97ba-17f301c53441.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": [
+        {
+          "path": "frontend/package.json",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/vite.config.ts",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/tsconfig.json",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/index.html",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/src/main.tsx",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/src/App.tsx",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/src/types.ts",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/src/styles.css",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/src/vite-env.d.ts",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/src/api/client.ts",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/src/api/client.test.ts",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "frontend/src/test/setup.ts",
+          "exists": true,
+          "changed": true
+        }
+      ],
+      "commands": [
+        {
+          "command": "npm test",
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 2834,
+          "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run\n\n\n RUN  v2.1.9 D:/agenthub-eval-phone-pick-20261225/workspaces/61d59a97-2180-4d83-afdd-3b4ebbff27bc/tasks/bf519042-fd7e-463f-97ba-17f301c53441/frontend\n\n ✓ src/api/client.test.ts (32 tests) 19ms\n\n Test Files  1 pass"
+        },
+        {
+          "command": "npm run build",
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 2415,
+          "outputSummary": "> phonepick-frontend@1.0.0 build\n> tsc --noEmit && vite build\n\nvite v5.4.21 building for production...\ntransforming...\n✓ 31 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                   0.56 kB │ gzip:  0.46 kB\ndist/assets/i"
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-25T17:30:39.785Z"
+    },
+    "ea65735f-600b-4d00-b252-772b659ddd8b.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": [
+        {
+          "path": "requirements.txt",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "pytest.ini",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "app/__init__.py",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "app/data/phones.json",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "app/database.py",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "app/models.py",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "app/repository.py",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "app/main.py",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "tests/conftest.py",
+          "exists": true,
+          "changed": true
+        },
+        {
+          "path": "tests/test_seed_db.py",
+          "exists": true,
+          "changed": true
+        }
+      ],
+      "commands": [
+        {
+          "command": "pytest -q",
+          "cwd": ".",
+          "exitCode": 0,
+          "durationMs": 2170,
+          "outputSummary": ".........                                                                [100%]\r\n9 passed in 0.12s\nD:\\python\\project\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:247: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" i"
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-25T17:30:34.142Z"
+    }
+  },
+  "projectDir": {
+    "filesAfterRun": [
+      "EVAL_SPEC.md"
+    ],
+    "evalSpecSha256Current": "bb46f51dc248ed93639c9fba2664d5ae44ad00bb21760a2427def4c29e58c35a",
+    "evalSpecSha256Source": "bb46f51dc248ed93639c9fba2664d5ae44ad00bb21760a2427def4c29e58c35a",
+    "zeroPollution": true
+  },
+  "accept": {
+    "executed": false,
+    "reason": "Per protocol Accept/smoke test only when all core tasks are complete; 3/8 code tasks completed, 2 failed, 3 pending."
+  },
+  "fullStackVerification": {
+    "pytest": null,
+    "npmTest": null,
+    "npmBuild": null,
+    "backendStart": null,
+    "frontendStart": null,
+    "apiSmoke": null,
+    "uiSmoke": null,
+    "reason": "Not executed: core tasks incomplete; no code written back to projectDir."
+  },
+  "evidence": {
+    "evalRoot": "D:\\agenthub-eval-phone-pick-20261225",
+    "logs": [
+      "turn1-sse.log",
+      "turn1b-confirm-sse.log",
+      "turn2-exec-sse.log",
+      "turn3-resume-sse.log",
+      "live-probe.log",
+      "server.out.log",
+      "server.err.log",
+      "failure-stats-b.txt",
+      "decision-trace.json",
+      "agents-config.json"
+    ],
+    "note": "Raw SSE logs (about 3.8 MB) remain in the isolated eval directory and are not committed."
+  }
+}

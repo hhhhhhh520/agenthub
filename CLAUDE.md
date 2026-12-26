@@ -59,9 +59,9 @@ src/
 
 ## ACP 适配器与进程生命周期红线
 
-- **唯一接法**：Claude Code / OpenCode / Codex 全走 `AcpAdapter`（`createAdapter()` 固定返回 `AcpAdapter`），禁止重新引入旧 CLI adapter 或 `AGENTHUB_AGENT_TRANSPORT`；转接程序缺失直接报错，不静默降级。
-- **平台边界**：Claude 走 `_meta.claudeCode.options`；OpenCode 走 `OPENCODE_CONFIG_CONTENT`（inline provider + primary agent `system/default_agent` + permission ask）；Codex 走 `CODEX_CONFIG`（按方案 C，`Agent.tools` 仅策略提示，**不加 fail-closed、不宣称三家工具限制等价**）。
-- **权限与重试**：三助手均支持 `default` 逐次确认与 `auto`（仅自动 `allow_once`，不升级 `always`）；未显式传 `permissionMode` 的后台调用 ask 自动拒绝；副作用（tool call / permission）出现前最多重试 2 次，出现后禁重放。
+- **唯一接法**：Claude / OpenCode / Codex 全走 `AcpAdapter`（`createAdapter()` 固定返回 `AcpAdapter`），禁重引旧 CLI adapter 或 `AGENTHUB_AGENT_TRANSPORT`；转接程序缺失直接报错不降级。
+- **平台边界**：Claude 走 `_meta.claudeCode.options`；OpenCode 走 `OPENCODE_CONFIG_CONTENT`（inline provider + primary agent + ask）；Codex 走 `CODEX_CONFIG`（方案 C：`Agent.tools` 仅策略提示，**不加 fail-closed、不宣称等价**）。
+- **权限与重试**：三助手支持 `default` 逐次确认与 `auto`（仅 `allow_once`，不升级 `always`）；未传 `permissionMode` 的后台 ask 自动拒；副作用前最多重试 2 次，之后禁重放。
 - **ProcessRegistry 外部生命周期**：
   - Key 格式固定为 `${sessionId}:${agentId}:${workDir}`，chat 与 permission 路由必须一致；`executeTaskBatch` 的 agents 数组必含 `id`。
   - 超时清理统一调 `processRegistry.gracefulKillEntry(adapter.getRegistryKey())`，内部路径仅用私有 `killEntryIfCurrent` 防误删新 entry。
@@ -79,15 +79,15 @@ src/
 - **Phase 2.9 与 U14**：
   - 默认开启 U14（`AGENTHUB_U14_ISOLATION=off` 为逃生门，勿删隔离或回退代码）。
   - 单任务顺序 `pending → in_progress → reviewing → completed`：必须通过 `verifyTaskProof` 并落盘 `proofs/<sessionId>/<taskId>.json` 才写 `completed`；U14 `proofVerified` 通过后跳过冗余 LLM review，且 `structuredMonitorVerdict` 尊重 `schemaMode`。
-  - 跨栈验证失败优先按 `VERIFY_TARGETS` 定向重置失配上游子集（无标记回退全量上游）；非 `verify-*` 下游任务的跨任务 `blocked_reason` / `blocked_targets` 同样路由至上游定向回退（绝不盲退全量）；并行前后端任务须有共同前置共享契约（`MISSING_CROSS_STACK_CONTRACT`），下游自动注入上游真实代码签名骨架；仍**不宣称可零人工介入完成大型复杂项目**。
+  - 跨栈验证失败优先按 `VERIFY_TARGETS` 定向重置失配上游子集（无标记回退全量上游）；非 `verify-*` 跨任务 `blocked_reason`/`blocked_targets` 同样路由至上游定向回退（禁盲退全量）；并行前后端须有共同前置共享契约（`MISSING_CROSS_STACK_CONTRACT`），下游注入上游代码签名骨架。
   - 后台执行经 `SessionRunner` + `SessionEventBus` 与单次 HTTP SSE 连接解耦（刷新/多标签页经 `GET /api/sessions/[id]/events?live=1` 实时接管），同批并发受 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 `3`）闸门控制。
-  - **计划可满足性与共享事实源**：Plan Compiler 校验验收命令可满足性（测试命令需闭包内同生态测试文件、build 需 `package.json`/Vite `index.html`、非 `.` cwd 需声明文件）及并行 `allowedScopes` 与 `declaredFiles` 双向互斥；默认 `schemaMode=soft`；架构方案落盘 `<workspaceRoot>/contracts/<sessionId>/architecture.md`；依赖块经 `dependency-budget.ts` 优先完整保留骨架（12k 上限）；预设角色去技术栈并在 `agent-identity.ts` 兼容清洗旧 DB 预设。
-  - **增量纠偏、止损与显式路由**：常规 Proof 失败默认增量修复（保留 worktree+原始 `baseSha`+CLI 会话），同归一化指纹连续两次直接 `failed` 止损，audit 越界才清空重建；Gate 2 达上限仍需纠偏须标 `failed`；redo 补 `declaredFiles` 须 patch 原契约保留 `acceptance.commands` 并同步 `allowNoChange=false`/`Write`；显式「继续执行/确认执行」走 `explicit-intent.ts` 确定性表。仍**不宣称可零人工介入完成大型复杂项目**。
+  - **计划可满足性与共享事实源**：Plan Compiler 校验验收命令可满足性（测试命令需闭包同生态测试文件、build 需 `package.json`/Vite `index.html`、非 `.` cwd 需声明文件）及并行 `allowedScopes`↔`declaredFiles` 双向互斥；默认 `schemaMode=soft`；架构方案落盘 `contracts/<sessionId>/architecture.md`；依赖块经 `dependency-budget.ts` 优先保留骨架（12k 上限）；角色去技术栈并在 `agent-identity.ts` 兼容清洗旧 DB 预设。
+  - **增量纠偏、止损与显式路由**：常规 Proof 失败默认增量修复（保留 worktree+原始 `baseSha`+CLI 会话），同归一化指纹连续两次直标 `failed` 止损，audit 越界才清空重建；Gate 2 达上限仍需纠偏须标 `failed`；redo 补 `declaredFiles` 须 patch 原契约保留 `acceptance.commands` 并同步 `allowNoChange=false`/`Write`；显式「继续/确认执行」走 `explicit-intent.ts`。仍**不宣称可零人工介入完成大型复杂项目**。
   - 所有 worktree 销毁统一经 `src/lib/u14/lifecycle.ts`（含 Windows 进程树与 PEB CWD 孤儿进程清理、腾退 `cleanup_pending` 不把内容任务标 `failed`）。
   - 启动 `reconcileInterruptedSessions()` 恢复 `in_progress` 与 `reviewing` 任务；`GET /api/sessions/[id]` 5 分钟兜底保留 `status: 'in_progress'` 前置条件。
 - **Session Lock 与取消**：
-  - 所有写消息/任务的 POST 路由必经 `acquireSessionLock(sessionId)`（60s 超时 429 fail-closed，显式 waiter 队列，`lockHandedOff` + `finally` 释放）；**例外**：`POST /api/sessions/[id]/stop` 不等锁，走 `requestSessionCancel` + `cancelByOwnerSession`。
-  - **HTTP 断开 ≠ 取消**（禁把 `request.signal` 当停止信号）；`DELETE` 按「取消 → 杀并确认进程树退出 → 等锁 30s → 清 worktree/附件/shadow-git → 删 DB → 清取消标记」执行，任一终止未确认回 409 且绝不删 DB。
+  - 写消息/任务的 POST 路由必经 `acquireSessionLock(sessionId)`（60s 超时 429 fail-closed，显式队列，`lockHandedOff` + `finally` 释放）；**例外**：`POST /api/sessions/[id]/stop` 不等锁，走 `requestSessionCancel` + `cancelByOwnerSession`。
+  - **HTTP 断开 ≠ 取消**（禁把 `request.signal` 当停止信号）；`DELETE` 按「取消 → 确认进程树退出 → 等锁 30s → 清 worktree/附件/shadow-git → 删 DB → 清取消标记」执行，未确认退出回 409 且禁删 DB。
   - `withTimeout` 的 `onTimeout` 与 `iterator.return()` 各 10s 上限，超时只警告不覆盖 `TimeoutError`、不跳过锁释放。
 
 ## 安全红线

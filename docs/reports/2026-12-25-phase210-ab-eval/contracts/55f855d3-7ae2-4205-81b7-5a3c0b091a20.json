@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "taskId": "55f855d3-7ae2-4205-81b7-5a3c0b091a20",
+  "requirementIds": [
+    "req-contract"
+  ],
+  "intent": {
+    "goal": "按架构设计稿将跨端契约落盘为 docs/api-contract.md（唯一契约源，前后端共同依赖），内容必须完整包含：(1) 通用约定：后端 http://127.0.0.1:8000，前端相对路径 /api、Vite 代理 /api→127.0.0.1:8000，CORS 允许 http://localhost:5173 与 http://127.0.0.1:5173，JSON UTF-8，错误体 {\"detail\": string}，SQLite 默认 data/phones.db 可由 PHONEPICK_DB 覆盖；(2) Phone 数据模型字段表（id/brand/name/price/chipset/antutu_score/camera_score/battery_mah/charging_w/screen_size/weight_g/tags/summary/aliases）与种子数据硬约束（24 条、10 品牌、≤1000 不含旗舰 tag、camera_score≥85 价格≥2500、小米或红米≤2500≥4 款、≤3000 带拍照+续航≥4 款且 camera_score≥78 且 battery_mah≥5000、含 xiaomi-14 小米14 与 redmi-k70 红米K70）；(3) GET /api/health、GET /api/phones（参数 budget/brand/scenario/limit/sort、别名归一、非法 scenario 422、排序 score 降序→price 升序→id 升序、响应 {items,total,filters}，RecommendedPhone=Phone+score+reasons+matched_tags）；(4) POST /api/compare（2–4 个互异 id，未知 404，响应 {ids,phones,rows,summary}，CompareRow={key,label,unit,values,best_index,lower_is_better,diff}，固定 8 行顺序 price/chipset/antutu_score/camera_score/battery_mah/charging_w/screen_size/weight_g 及对应中文标签、单位、lower_is_better 与 best_index 并列规则）；(5) POST /api/chat：请求 {message,session_id?}（message 1–500 去空白，否则 422 JSON），SSE 帧格式 event+data，事件表（session/intent/question/phones/compare/content/error/done 的精确字段与类型），Intent 全部字段（raw,budget_max,brands,scenarios,scenario_weights,quality_tier,limit,mode,compare_ids,compare_targets,missing），事件顺序矩阵（推荐命中/推荐无结果/澄清/对比/对比不明/流内异常），done 恒为最后且仅一次；(6) 规则基线：场景关键词表、场景权重公式（游戏 norm(antutu,300000→2400000)；拍照 camera_score；续航 0.7×norm(battery_mah,4500→6500)+0.3×norm(charging_w,18→120)；轻薄反向 norm(weight_g,220→0,160→100)）、旗舰档门槛（tags 含旗舰 + 拍照 camera_score≥85 / 游戏 antutu≥1500000 / 续航 battery_mah≥5500 / 轻薄 weight_g≤190）、无结果放宽顺序（放宽预算→去掉旗舰→不限品牌→静态示例）、会话 TTL 与 ID 格式 s_<12位>。仅写文档，不写代码；不写任何密钥。完成标准：字段名与类型无歧义，后续任务 2–7 的代码与测试严格按本文档实现。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write"
+    ],
+    "allowedPaths": [
+      "docs/api-contract.md"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "docs/api-contract.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

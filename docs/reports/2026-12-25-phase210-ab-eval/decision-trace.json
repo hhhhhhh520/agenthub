@@ -1,0 +1,118 @@
+[
+  {
+    "ts": "2026-12-25T17:00:30.857Z",
+    "decisionPoint": "handleOrchestratorDecision",
+    "inputState": {
+      "phase": "idle",
+      "phaseStep": "",
+      "state": "idle"
+    },
+    "llmProposal": {
+      "action": "align_confirm",
+      "target": "产品经理",
+      "targets": [
+        "产品经理"
+      ],
+      "reason": "新开发任务尚未对齐，需产品经理先确认需求理解与规格口径"
+    },
+    "corrections": [],
+    "validation": {
+      "passed": true,
+      "validator": "applyTransition"
+    },
+    "actualTransition": {
+      "from": "idle",
+      "to": "align_pm",
+      "action": "align_confirm",
+      "applied": true,
+      "escalated": false
+    }
+  },
+  {
+    "ts": "2026-12-25T17:01:01.344Z",
+    "decisionPoint": "handleOrchestratorDecision",
+    "inputState": {
+      "phase": "alignment",
+      "phaseStep": "pm_confirm",
+      "state": "align_pm"
+    },
+    "llmProposal": {
+      "action": "align_decompose",
+      "target": "架构师",
+      "targets": [
+        "架构师"
+      ],
+      "reason": "用户确认 PM 需求理解，进入方案拆解阶段，由架构师出架构与任务计划"
+    },
+    "corrections": [],
+    "validation": {
+      "passed": true,
+      "validator": "applyTransition"
+    },
+    "actualTransition": {
+      "from": "align_pm",
+      "to": "align_arch",
+      "action": "align_decompose",
+      "applied": true,
+      "escalated": false
+    }
+  },
+  {
+    "ts": "2026-12-25T17:09:52.326Z",
+    "decisionPoint": "handleOrchestratorDecision",
+    "inputState": {
+      "phase": "alignment",
+      "phaseStep": "architect_plan",
+      "state": "align_arch"
+    },
+    "llmProposal": {
+      "action": "execute",
+      "target": null,
+      "targets": [
+        "后端工程师"
+      ],
+      "reason": "用户已确认架构方案与任务计划，直接进入执行阶段"
+    },
+    "corrections": [],
+    "validation": {
+      "passed": true,
+      "validator": "applyTransition"
+    },
+    "actualTransition": {
+      "from": "align_arch",
+      "to": "exec",
+      "action": "execute",
+      "applied": true,
+      "escalated": false
+    }
+  },
+  {
+    "ts": "2026-12-25T18:04:55.696Z",
+    "decisionPoint": "handleOrchestratorDecision",
+    "inputState": {
+      "phase": "execution",
+      "phaseStep": "",
+      "state": "exec"
+    },
+    "llmProposal": {
+      "action": "execute",
+      "target": "后端工程师",
+      "targets": [
+        "后端工程师"
+      ],
+      "reason": "用户已确认方案并继续执行，批次1从契约文档开始，交由后端工程师落盘"
+    },
+    "corrections": [],
+    "validation": {
+      "passed": true,
+      "validator": "applyTransition"
+    },
+    "actualTransition": {
+      "from": "exec",
+      "to": "exec",
+      "action": "execute",
+      "applied": true,
+      "escalated": false
+    }
+  }
+]
