@@ -1,6 +1,6 @@
 # AgentHub Threat Model
 
-> Scope: AgentHub 0.1.x (`main` / `feature/acp-agent-transport`), local single-user deployment (updated 2026-12-07).
+> Scope: AgentHub 0.1.x (`main` / `feature/acp-agent-transport`), local single-user deployment (updated 2026-12-26).
 > This document describes trust boundaries and known residual risk. It is not a
 > claim that the system is free of vulnerabilities. Report issues through
 > [SECURITY.md](../../SECURITY.md), not a public issue.
@@ -58,13 +58,21 @@ GitHub PR / CI         -- 8. npm ci / build -->  dependency supply chain
    arrays without shell interpolation.
 4. **ACP process → machine.** Once running, an agent has the same filesystem,
    shell, and network permissions as the user. Tool allowlists and permission
-   modes narrow this (Codex `Agent.tools` is a policy hint rather than a strict
-   security boundary per option C), and U14 worktrees isolate writes until
-   Accept, but this is not an OS sandbox or container.
-5. **MCP server.** The server runs as a child process with the selected project
-   directory as its work dir. It reads and writes the same SQLite database.
+   modes narrow this (OpenCode headless turns explicitly deny mutating tools;
+   Codex `read-only` and Claude `default` fail closed if `setMode` fails;
+   Codex `Agent.tools` remains a policy hint rather than a strict security
+   boundary per option C; `isSensitivePath` matches any directory depth
+   case-insensitively), and U14 worktrees isolate writes until Accept, but this
+   is not an OS sandbox or container.
+5. **MCP server.** The server runs as a child process launched directly via
+   `process.execPath` + bundled `tsx` (`node_modules/tsx/dist/cli.mjs`, avoiding
+   `npx`/`cmd.exe`) with the selected project directory as its work dir. It
+   enforces `isPathSafe`, `isSensitivePath`, and a 2 MB file size cap on
+   `read_artifact`, skips `node_modules`/`.git` with a 500-entry cap on
+   `list_files`, and shares the local SQLite database with `PRAGMA busy_timeout=5000`.
 6. **Provider configuration.** Each agent can be pointed at an arbitrary HTTPS
-   `baseUrl`; prompts and API keys are sent there.
+   or loopback HTTP `baseUrl` (enforced via `assertSafeBaseUrl` across Claude,
+   OpenCode, and decision-LLM channels); prompts and API keys are sent there.
 7. **Attachments.** Uploaded files are written under `uploads/` and can be
    passed to an agent's context.
 8. **Supply chain.** Dependencies are installed with `npm ci`; CI runs on

@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1710%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1759%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -97,7 +97,7 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2026-12-26): **190 test files (188 passed / 2 skipped), 1,710 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on pushes to `master` and pull requests.
+Baseline (2026-12-26): **193 test files (191 passed / 2 skipped), 1,759 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on pushes to `master` and pull requests.
 
 ## Status and roadmap
 
@@ -114,7 +114,7 @@ Baseline (2026-12-26): **190 test files (188 passed / 2 skipped), 1,710 passed /
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)
-- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP is the only transport; Phase 2.9 Task Execution Trustworthiness v1; Phase 2.10 P0 and B1/B2 hardening landed; 2026-12-26 B3-Go reached `done` + 9/9 Accept + independent tests and API smoke (UI layout gap noted), with 30 audited chassis issues queued in Batch A/B/C
+- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7 U14 3/3 PASS; Phase 2.8 ACP is the only transport; Phase 2.9 Task Execution Trustworthiness v1; Phase 2.10 P0 and B1/B2 hardening landed; 2026-12-26 B3-Go reached `done` + 9/9 Accept + independent tests and API smoke (UI layout gap noted), and all 30 audited chassis issues are resolved in Batch A/B/C
 - [Task execution contract](docs/design/task-execution-contract.md) (Chinese) — TaskContract / Plan Compiler / Proof of Done / Resource Ownership ([Phase 2.9 3-model re-eval](docs/reports/2026-12-06-phase29-three-model-eval/README.md))
 - [ACP three-assistant acceptance](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) (Chinese) — normal/U14 mixed, per-write approval, failure/redo, stop, refresh recovery, Chinese paths, rename, discussion; Codex arbitrary tool whitelist accepted as a documented difference (option C)
 - [ACP three-assistant transport](docs/design/acp-agent-transport.md) (Chinese) — shared ACP v1, resume ids, permissions/stop/MCP, capability differences

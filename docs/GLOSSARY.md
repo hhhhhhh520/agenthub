@@ -80,7 +80,7 @@ done + ""                     → done
 | 名字 | 存储 | 内容 | 消费者 |
 |---|---|---|---|
 | `Session.decisionTrace` | JSON 数组字符串 | 每次 Orchestrator 决策：`decisionPoint` / `inputState` / `llmProposal` / `corrections` / `validation` / `actualTransition` | `/api/sessions/[id]/process`、`/api/analytics/process`、流程挖掘；**不回客户端**（GET/list/PUT 全部 omit） |
-| `Task.trace` | JSON 数组字符串 | 任务执行事件：`contract` / `start` / `proof` / `cleanup` / `error` / `success` / `blocked` / `correction` / `monitor` / `preflight` / `review` / `verification` / `audit_unavailable` | 任务卡 trace Dialog、契约哈希校验、审计、纠偏上下文、分析 |
+| `Task.trace` | JSON 数组字符串 | 任务执行事件：`contract` / `start` / `proof` / `cleanup` / `redo` / `error` / `success` / `blocked` / `correction` / `monitor` / `preflight` / `review` / `verification` / `audit_unavailable` | 任务卡 trace Dialog、契约哈希校验、审计、纠偏与同因止损截断、分析 |
 | `AgentProcessEvent` | 独立表 | 过程事件：`thinking` / `tool_use` / `tool_result` / `permission_request` / `permission_cancel` | SSE 实时推送 + 刷新后按 `seq` 补发；UI thinking / tool call 区块 |
 
 补充：
@@ -119,7 +119,7 @@ done + ""                     → done
 `transitionToExecution` 分两条路：
 
 - **任务已存在**：先 `ensureExecutableState`。phase 停在 `align_pm` / `align_arch` / `align_qa` 时，沿合法边恢复到 `exec`；计划未展示/未批准则重新展示计划，**绝不自动执行未批准的计划**。
-- **任务为空**：先 `handleArchitectPlan` 补拆；拆解失败则中止，不会空跑执行。
+- **任务为空**：先 `handleArchitectPlan` 补拆并停在 `align_arch` 等待用户明确批准，不跳过审批自动执行；拆解失败则中止。
 
 ### discussion（讨论）
 
@@ -166,7 +166,7 @@ done + ""                     → done
 
 - 审计通过前，不写 `Task.result` / `completed`，不发 `task_status completed` / `done`。
 - 共享 `projectDir` 绝不自动删除文件；`cleanupUndeclared` 仅保留给 U14 隔离工作区，且有护栏。
-- **例外**：如果本批所有任务的 `declaredFiles` 都为空，`auditBatchChanges` 仍会调用 `getChangedFilesDetailed`（失败仍是 `unavailable`），但会跳过声明边界与敏感路径判定，最终返回 `pass`。这叫“通过但未做边界检查”，不是“完全没有审计”，改审计时必须显式处理。
+- **空声明边界**：即使本批所有任务的 `declaredFiles` 都为空，`auditBatchChanges` 仍会调用 `getChangedFilesDetailed`（失败仍是 `unavailable`）并对所有变更文件执行 `pickSensitive` 敏感路径检查；仅跳过普通未声明白名单判定。
 - 影子 git 会在 `projectDir` 下创建 `.agenthub/shadow-git/` 元数据目录（不在项目根 `git init`，并用 `.agenthub/.gitignore` 自排除）；它不是零文件、零副作用的。
 
 ### correction / replan / redo
@@ -216,7 +216,7 @@ done + ""                     → done
 |---|---|
 | **workspace meta** | `<workspace>/<session>/meta.json`：`projectDir`、`baselineSha`、`acceptedSha`、`acceptedOrder`、`activeBatch`、`operation` |
 | **task worktree** | 每个任务的独立 git worktree；从 `accepted` + 依赖闭包创建；`Task.workspacePath` 指向它 |
-| **review** | `Task.trace` 里的 `review` 事件：`pending` / `accepted` / `rejected` / `rolled_back` / `not_applicable` |
+| **review** | `Task.trace` 里的 `review` 事件：`pending` / `accepted` / `rejected` / `rolled_back` / `invalidated` / `not_applicable`（回退/重做/阻塞重置显式置 `invalidated` 防误 Accept） |
 | **VERIFY_RESULT** | 系统验证任务最后非空行的机器标记：`VERIFY_RESULT: PASS` 或 `VERIFY_RESULT: FAIL`；缺失/冲突/格式错误均 FAIL |
 | **verification trace** | `Task.trace` 里的 `verification` 事件：判定状态（pass/fail/waiting）、原始标记、摘要；等待上游时不写 failed |
 | **operation journal** | `meta.operation`：Accept/Reject/Rollback 的 stage、备份、prevAccepted、projectDir；恢复/删除前必须先处理 |

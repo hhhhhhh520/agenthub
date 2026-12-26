@@ -43,7 +43,7 @@ src/
 
 ## 数据层与框架红线
 
-- **Prisma v7**：必传 `@prisma/adapter-libsql`；导入 `@/generated/prisma/client`；`db.ts` 与 `mcp-server/index.ts` 设 `PRAGMA foreign_keys=ON`；schema 变更用 `npx prisma db push`（**禁 `migrate dev`**，drift 会触发 reset 丢库）。
+- **Prisma v7**：必传 `@prisma/adapter-libsql`；导入 `@/generated/prisma/client`；`db.ts` 与 `mcp-server/index.ts` 设 `PRAGMA foreign_keys=ON` 与 `PRAGMA busy_timeout=5000`；schema 变更用 `npx prisma db push`（**禁 `migrate dev`**）。
 - **Next.js 16**：动态路由 `params` 是 `Promise` 必 `await`；暗色走 `next-themes`，Toast 走 `sonner`。
 - **禁改 `Message.rawContent` 历史系统文案**：协议/提示变更在 `src/lib/system-events.ts` 做展示层改写（唯一覆盖用户路径为 `chat/route.ts` 的 `regenerate`）。
 - **成员状态与隐私**：用 per-session `SessionMember.status`（禁写 `Agent.status`）；Session GET/PUT/list 必 `omit: { decisionTrace: true }`，仅经 `/process` 暴露。
@@ -51,30 +51,27 @@ src/
 ## ACP 适配器与进程生命周期红线
 
 - **唯一接法**：Claude / OpenCode / Codex 全走 `AcpAdapter`（`createAdapter()` 固定返回 `AcpAdapter`），禁重引旧 CLI adapter 或 `AGENTHUB_AGENT_TRANSPORT`；转接程序缺失直接报错不降级。
-- **平台边界与隔离**：Claude 走 `_meta.claudeCode.options`（禁用宿主 `CLAUDE.md`）；OpenCode 走 `OPENCODE_CONFIG_CONTENT`（inline provider + primary agent + ask），默认按 `XDG_CONFIG_HOME` + `OPENCODE_DISABLE_CLAUDE_CODE*` 隔离宿主全局规则/MCP（`AGENTHUB_OPENCODE_INHERIT_USER_CONFIG=on` 逃生门），`set_mode('agenthub')` 遇 `mode not found` 短退避重试；Codex 走 `CODEX_CONFIG`（方案 C：`Agent.tools` 仅策略提示，**不加 fail-closed、不宣称等价**）。
-- **权限、重试与子进程环境**：三助手支持 `default` 逐次确认与 `auto`（仅 `allow_once`，不升级 `always`）；未传 `permissionMode` 的后台 ask 自动拒；副作用前（纯只读 `read/glob/grep/list/ls` 不计副作用）进程崩溃最多重试 2 次、空闲断流最多重试 1 次，之后禁重放；所有 Agent 与验收/preflight 子进程须经 `buildSanitizedChildEnv()` 剔除宿主 `NODE_ENV`/`DATABASE_URL`/`PORT`/`HOSTNAME`/`NEXT_*`/`AGENTHUB_*`。
-- **ProcessRegistry 外部生命周期**：
-  - Key 格式固定为 `${sessionId}:${agentId}:${workDir}`，chat 与 permission 路由必须一致；`executeTaskBatch` 的 agents 数组必含 `id`。
-  - 超时清理统一调 `processRegistry.gracefulKillEntry(adapter.getRegistryKey())`，内部路径仅用私有 `killEntryIfCurrent` 防误删新 entry。
-  - `respondPermissionByRequestId` 必须校验 `ownerSessionId` 防跨会话审批；未确认终止保留 `terminationUnconfirmed` 供二次 stop 重试。
-  - **进程清理防误杀**：`terminateProcessesForTask` 仅对 UUID 或 ≥16 位含数字/分隔符的 taskId 生成命令行 needle，强制排除当前进程及整条祖先链；短通用 ID（如 `code`）禁做全机子串匹配。
-- **UX 身份与会话失效**：systemPrompt 必须经 `buildAgentSystemPrompt()`；`runDiscussion` 必传 `systemPrompt`、`chatSessionId`、`agentId: agent.name`、`workDir`（不注 MCP）；Agent 改名/改 prompt/换平台必须调 `invalidateAgentCliSessions()`；创建会话必须透传 `projectDir`（禁回落 `process.cwd()`）。
-- **快通道与模型配置**：`getOrchestratorDecision` / `callLLM` 在配置 `AGENTHUB_DECISION_MODEL` 时走 `decision-llm.ts` 直连，**请求体固定 `enable_thinking: false`**，失败显性化上抛不静默；严禁硬编码模型名 fallback（空 model 返回 `""`）；chunk 累加只拼 `type === 'text'`，不拼 `status`/`error`。
-- **MCP 与路径**：stdio command 须为绝对路径（Windows `.cmd` 用绝对 `cmd.exe` 包装）；路径校验走 `isPathSafe()`（`realpathSync` + `sep` 防 symlink 与前缀绕过）。
+- **平台边界与隔离**：Claude 走 `_meta.claudeCode.options`（禁宿主 `CLAUDE.md`、`baseUrl` 必过 `assertSafeBaseUrl`）；OpenCode 走 `OPENCODE_CONFIG_CONTENT`（始终输出 `permission`，后台默认拒写；默认 `XDG_CONFIG_HOME` + 清宿主 `OPENCODE_CONFIG*` 隔离，`AGENTHUB_OPENCODE_INHERIT_USER_CONFIG=on` 逃生门；`set_mode('agenthub')` 遇 `mode not found` 短退避重试）；Codex 走 `CODEX_CONFIG`（方案 C：仅策略提示，不宣称等价）。
+- **权限、重试与子进程环境**：三助手支持 `default` 与 `auto`（仅 `allow_once`）；严格模式（Codex `read-only` / Claude `default`）设置失败 fail-closed；单 Agent 对话/委派/重生成必透传 `tools`；所有 `spawn` 必挂 `once('error')`，`AcpAdapter` 单调 `disposed`、副作用前崩溃最多重试 2 次/空闲 1 次；全部子进程经 `buildSanitizedChildEnv()` 清洗宿主 `NODE_ENV`/`DATABASE_URL`/`PORT`/`HOSTNAME`/`NEXT_*`/`AGENTHUB_*`（Windows 覆写键大小写去重）；Windows 验收命令优先直调 Node JS 入口，回退 `cmd.exe` 必带 `windowsVerbatimArguments: true` 并拒 `%`。
+- **ProcessRegistry 与进程级单例**：
+  - 全部进程级 Map/Set（`ProcessRegistry`/`requestIdToKey`/`sessionEventBus`/`activeRuns`/`sessionMutexes`/`controls`/`deletingSessions`/`event-log`）无条件挂 `globalThis`；外部 ACP 条目标记 `state:'working'`，溢出清理禁杀活跃项。
+  - Windows Stop 死父 exit-128 改走带 `CreationDate` 窗口的 `terminateProcessTreeConfirmed`（禁对死 PID 重打 `taskkill`）；`terminateProcessesForTask` 仅匹配 UUID/≥16 位 taskId 并排除祖先链；`respondPermissionByRequestId` 校验 `ownerSessionId` 且前置校验 `behavior`。
+- **UX 身份与会话失效**：systemPrompt 必经 `buildAgentSystemPrompt()`；`runDiscussion` 必传 `systemPrompt`/`chatSessionId`/`agentId`/`workDir`（不注 MCP）；`reviewResult` 必绑 `ownerChatSessionId` 与 `TIMEOUT.MONITORING`；Agent 改名/改 prompt/换平台必调 `invalidateAgentCliSessions()`；禁回落 `process.cwd()`。
+- **快通道与模型配置**：`decision-llm.ts` 固定 `enable_thinking: false`、接 `getSessionCancelSignal`、脱敏精确 `apiKey` 与任意 `Bearer`，失败上抛不静默；禁硬编码模型名 fallback；`callLLM`/`callLLMForAnalysis` 遇 `chunk.type==='error'` 抛异常不拼正文。
+- **MCP 与路径**：MCP Server 经 `process.execPath` + 依赖内 `tsx`（`/*turbopackIgnore: true*/`）直启，绕开 `npx`/`cmd.exe`；`read_artifact` 强制 `isPathSafe` + `isSensitivePath` + 2MB 上限，`list_files` 跳过 `node_modules`/`.git` 并限 500 项；`isSensitivePath` 任意目录层级小写匹配；`isWithin` 兼容 Windows 盘符根与大小写。
 
 ## 状态机、执行与并发不变量
 
 - **Phase 写入**：一律经 `transitionPhase()`（快照 CAS + 3 次重试 + fail-closed），非法转移 escalate 不静默；每轮决策先写 `appendDecisionTrace` 再派发 handler，`transitionPhase` 对代码驱动转移补记（chat-router 已记路径传 `recordTrace: false` 防双记）。
 - **Task 状态写入**：全部带前置条件 `updateMany where { id, status: <前置> }`，`count === 0` 必须弃权并重读（新增写点必补 where 形状断言测试）。
-- **闸门与防重跑**：`idle → execute` 必过 `idleExecuteGate`；有代码任务时 `exec → done` 必有 `verify-*` 任务 `completed` 且最后非空行为 `VERIFY_RESULT: PASS`；`handleExecution` 必须保留 `preloadedIds` 守卫禁重跑已完成任务；`redo` 路由必过状态机校验并走主链路 `handleExecution`（禁直调 `executeSingleAgent`）。
+- **闸门与防重跑**：`idle → execute` 必过 `idleExecuteGate`（显式意图不绕过 `idle`）；0 任务回退规划后停在待审批态；U14 `allDone` 须全员 `completed`（不含 `blocked`）且代码任务必有 `verify-*` `VERIFY_RESULT: PASS`；`handleExecution` 保留 `preloadedIds`；`redo` 必过状态机并经 `startSessionRun` 走主链路 `handleExecution`。
 - **Phase 2.9 与 U14**：
-  - U14 默认开启（`AGENTHUB_U14_ISOLATION=off` 为逃生门，勿删隔离或回退代码）。
-  - 任务状态 `pending → in_progress → reviewing → completed`：须经 `verifyTaskProof` 并落盘 `proofs/<sid>/<tid>.json` 才标 `completed`；U14 `proofVerified` 跳过冗余 LLM review，`structuredMonitorVerdict` 尊重 `schemaMode`。
-  - 跨栈失败优先按 `VERIFY_TARGETS` / 非 `verify-*` `blocked_reason`/`blocked_targets` 定向重置失配上游（禁盲退全量）；并行前后端须有前置共享契约（`MISSING_CROSS_STACK_CONTRACT`）并注入上游代码签名骨架。
-  - 执行经 `SessionRunner` + `SessionEventBus` 与单次 SSE 解耦（`GET /api/sessions/[id]/events?live=1` 实时接管），并发受 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 `3`）控制。
-  - **计划与事实源**：Plan Compiler 校验收命令可满足性、并行 `allowedScopes`↔`declaredFiles` 双向互斥与非 verify 单任务 `declared_files > 16`（`TASK_TOO_LARGE`）；默认 `schemaMode=soft`；`parseArchitectPlanOutput` 全语言围栏落盘 `contracts/<sid>/architecture.md`；依赖块骨架优先（12k 上限）；非 verify 代码子任务禁自起 dev server/无头截图；预设角色去技术栈并清洗旧 DB。
-  - **增量纠偏、单提交与续跑**：常规 Proof 失败保留 worktree + CLI 会话增量修复，同指纹连败两轮直标 `failed`；运行期瞬时失败（`transient-failure.ts`）保留 worktree + `meta.taskBaseShas` 跨 turn 续跑（受 `maxCorrections` 约束，完成/重置/回退清空）；`commitTaskChanges` 必传 `baseSha` 守住单任务单原子 commit（下游与 Accept 保留范围兜底）；建 worktree 异常按任务粒度隔离禁连坐并清理残骸，嵌套 `node_modules` 跨依赖复用；Gate 2 达上限标 `failed`；redo 补 `declaredFiles` 须 patch 原契约保留 `acceptance.commands` 并同步 `allowNoChange=false`/`Write`；显式意图走 `explicit-intent.ts`。仍**不宣称可零人工介入完成大型复杂项目**。
-  - worktree 销毁统一经 `src/lib/u14/lifecycle.ts`（Windows 进程树 + PEB CWD 清理、腾退 `cleanup_pending` 不标内容任务 `failed`）；启动 `reconcileInterruptedSessions()` 恢复 `in_progress`/`reviewing`；`GET /api/sessions/[id]` 5min 兜底保留 `status:'in_progress'` 前置条件。
+  - U14 默认开启（`AGENTHUB_U14_ISOLATION=off` 为逃生门）；`pending → in_progress → reviewing → completed` 经 `verifyTaskProof` 落盘 `proof.json` 才标 `completed`（结构化 JSON 提取统一走 `contracts/json-extract.ts`）。
+  - 跨栈失败按 `VERIFY_TARGETS` / `blocked_reason` 定向重置失配上游（拒触已 `accepted` 上游、2B 按 trace 计预算防无限弹回）；并行前后端须有共享前置契约（`MISSING_CROSS_STACK_CONTRACT`）并注入上游代码签名骨架。
+  - 执行经 `SessionRunner` + `SessionEventBus` 与 SSE 解耦（`/events?live=1` 含 30s 终态重放，`cancel()` 必清轮询），并发受 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 `3`）控制。
+  - **计划与事实源**：Plan Compiler 校验验收命令可满足性（Vite `index.html` 限定前端子目录）、声明路径防 `..`、并行 `allowedScopes`↔`declaredFiles` 互斥与 `>16` 报 `TASK_TOO_LARGE`；默认 `schemaMode=soft`；CommonMark 围栏落盘 `architecture.md` 并剥离坏 JSON；依赖块骨架优先（12k 上限）；非 verify 子任务禁自起 dev server/无头截图。
+  - **事务、增量纠偏与续跑**：`acceptTask`/`rejectTask`/`acceptedTaskIds` 强检 `status==='completed'`，回退/重做/阻塞重置显式置 review `invalidated`；Accept 从合并 `HEAD` 写盘+失败回滚备份，Rollback 先 `cherryPickCommitOrRange` 重建 `accepted` 再写盘；审查按单任务隔离、Stop `resetBatch` 不毁已完成兄弟、心跳延至审查结束；常规 Proof 失败增量修复，同指纹两连败止损（`redo` 截断）；`commitTaskChanges` 必传 `baseSha` 守单原子 commit；工作树复用校 `taskDepFingerprints`；`redo` 传递解锁且 CAS 后落盘契约。不宣称零介入交付大型复杂项目。
+  - worktree 销毁统一经 `src/lib/u14/lifecycle.ts`；启动 `reconcileInterruptedSessions()` 单会话隔离恢复；`GET /api/sessions/[id]` 5min 重置仅在 `!isSessionLocked && !isSessionRunning` 时生效。
 - **Session Lock 与取消**：
   - 写消息/任务的 POST 路由必经 `acquireSessionLock(sessionId)`（60s 超时 429 fail-closed，显式队列，`lockHandedOff` + `finally` 释放）；**例外**：`POST /api/sessions/[id]/stop` 不等锁，走 `requestSessionCancel` + `cancelByOwnerSession`。
   - **HTTP 断开 ≠ 取消**（禁把 `request.signal` 当停止信号）；`DELETE` 按「取消 → 确认进程树退出 → 等锁 30s → 清 worktree/附件/shadow-git → 删 DB → 清取消标记」执行，未确认退出回 409 且禁删 DB。
@@ -84,8 +81,8 @@ src/
 
 - **凭证隔离**：Key 不经浏览器（`/api/providers/import` 服务端解析），GET 排除 `apiKey`（providers `maskApiKey()`），成员查询排除 `systemPrompt`，PUT 空值不覆盖凭证，baseUrl 仅 `https`/回环 `http`。
 - **Mass Assignment**：Agent PUT 禁写 `status`；Session PUT 仅允许 `title / projectDir / permissionMode / isPinned / isArchived`。
-- **命令与注入**：ACP 走绝对路径，shadow-git 走 `execFileSync` 数组（**禁 `execSync`**）；`<dependency>`/`<authoritative_input>` 必过 `escapeContractTags()`。
-- **输入与边界**：`POST /api/sessions` 校 `hasLoneSurrogates(title)`；附件限 10MB + MIME 白名单 + UUID + 路径遍历防护；本机无认证，`dev` 绑 `127.0.0.1`、访问 `http://localhost:3000`，禁公网暴露。
+- **命令与注入**：ACP 走绝对路径，shadow-git 走 `execFileSync` 数组 + `-c core.quotepath=false` + `buildSanitizedChildEnv`（**禁 `execSync`**）；`<dependency>`/`<authoritative_input>` 必过 `escapeContractTags()`。
+- **输入与边界**：Session/Chat/Permission API 校验 JSON 与字段类型/`hasLoneSurrogates`，拿锁断连 `AbortError` 返 499；附件限 10MB + MIME 白名单 + UUID + 路径遍历防护；本机无认证，`dev` 绑 `127.0.0.1`、访问 `http://localhost:3000`，禁公网暴露。
 
 ## P5 受控实验开关（勿改默认值）
 

@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-12-26）：**190 个测试文件（188 passed / 2 skipped）/ 1,710 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C 已全部落地；Phase 2.10 P0 Batch 1–3 与 B1/B2 实测两轮根治加固（单提交 squash 不变量、宿主子进程环境清洗、OpenCode 隔离、瞬时失败增量续跑、嵌套 `node_modules` 复用）已落地并通过确定性测试；2026-12-26 B3-Go 零人工修补 + 1 次「继续执行」走通 `done`（10/10 Proof PASS、9/9 Accept、独立 pytest 320 / vitest 120 / build 与 API/SSE 冒烟通过，UI 冒烟暴露生成应用 `CompareTray` 定位缺陷，[报告](reports/2026-12-26-phase210-ab-eval-b3-go/README.md)），同日全仓底盘对抗式审查定位 30 项待修缺陷（[审查报告](reports/2026-12-26-chassis-code-review/README.md)），不宣称全自动交付。
+> 当前基线（2026-12-26）：**193 个测试文件（191 passed / 2 skipped）/ 1,759 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C 已全部落地；Phase 2.10 P0 Batch 1–3 与 B1/B2 实测两轮根治加固已落地；2026-12-26 B3-Go 零人工修补 + 1 次「继续执行」走通 `done`（10/10 Proof PASS、9/9 Accept、独立 pytest 320 / vitest 120 / build 与 API/SSE 冒烟通过，UI 冒烟暴露生成应用 `CompareTray` 定位缺陷，[报告](reports/2026-12-26-phase210-ab-eval-b3-go/README.md)），同日全仓底盘对抗式审查定位的 30 项缺陷已按 Batch A/B/C 全部清零（`76a38fe` / `63bb917` / `b4d15e1`，[审查报告](reports/2026-12-26-chassis-code-review/README.md)），不宣称全自动交付。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -36,7 +36,7 @@ AgentHub 是一个**本地优先的 IM 风格多 Agent 工作区**：用户在�
                      ├─ align_decompose → handleArchitectPlan（Task + verify 同事务）
                      ├─ align_qa        → handleAgentQA
                      ├─ execute         → transitionToExecution
-                     │     ├─ 0 任务      → handleArchitectPlan
+                     │     ├─ 0 任务      → handleArchitectPlan（停在待用户批准，不自动执行）
                      │     ├─ 已有任务    → ensureExecutableState
                      │     └─ handleExecution
                      └─ done            → transitionPhase('done')
@@ -60,7 +60,7 @@ handleExecution（默认 U14：src/lib/execution/u14-pipeline.ts；off 回退 pi
   │    ├─ verifyTaskProof（交付文件存在、三态 diff、blocked_reason、schemaMode、验收命令退出码 → proof.json）
   │    ├─ runCompletionQualityGates（proofVerified 时跳过冗余 LLM review；尊重 schemaMode）
   │    └─ 验证任务失败按 VERIFY_TARGETS 定向重置失配上游子集（无标记时回退全量上游）
-  └─ 全部 completed/blocked 且系统验证 PASS → phase done；否则诚实收尾并提示 redo/续跑
+  └─ 全员 completed（不含 blocked）且系统验证 PASS → phase done；否则诚实收尾并提示 redo/续跑
 ```
 
 ### 事件与持久化

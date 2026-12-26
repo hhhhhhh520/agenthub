@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-25）：**190 个测试文件（188 passed / 2 skipped）/ 1,710 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-26）：**193 个测试文件（191 passed / 2 skipped）/ 1,759 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -43,6 +43,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `scheduler.test.ts`、`prompts.test.ts`、`context-builder.test.ts`
 - `reconcile.test.ts`、`startup-reconcile.test.ts`、`chat-recovery-route.test.ts`
 - `session-lock.test.ts`、`chat-lock-release.test.ts`、`session-stop-delete.test.ts`
+- `chassis-batch-a.test.ts`、`chassis-batch-b.test.ts`、`chassis-batch-c.test.ts`（30 项底盘对抗审查回归锁死）
 - `task-conditional-write.test.ts`
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
 - `u14-blocked-upstream-rollback.test.ts`、`cross-stack-contract-and-skeleton.test.ts`、`runner-bus-semaphore.test.ts`

@@ -1,6 +1,11 @@
 # AgentHub 全仓底盘对抗式 Code Review 报告（2026-12-26）
 
 > **审查基线**：`feature/acp-agent-transport @ 2c85563`（代码基线 `c5303cf`，Windows 平台）
+> **修复状态（2026-12-26）**：**30/30 项全部清零**，已分三批落盘并由确定性集成测试锁死：
+> - **Batch A**（`76a38fe`）：P0-1~P0-6, P0-12 → `tests/chassis-batch-a.test.ts`
+> - **Batch B**（`63bb917`）：P0-7~P0-11, P1-6~P1-8, P1-13 → `tests/chassis-batch-b.test.ts`
+> - **Batch C**（`b4d15e1`）：P1-1~P1-5, P1-9~P1-12, P2-1~P2-5 → `tests/chassis-batch-c.test.ts`
+> - **复验基线**：ESLint 0-error；`npx vitest run` **191 passed / 2 skipped（193 文件），1,759 passed / 4 skipped**；`npm run build` ✓（22/22 路由）；`npm run docs:check` ✓。
 > **审查方式**：3 路并行只读审计（适配器与进程层 / U14 Git 与执行管线 / 规划路由与运行层）+ 主线程逐行交叉核实 + 关键 Windows 运行时行为本机实测复现。
 > **口径**：不含风格建议；全部 **30 项（12 P0 / 13 P1 / 5 P2）** 均为经源码核实的真实不变量漏洞、边界缺陷或资源泄漏。
 
@@ -122,10 +127,10 @@
 
 ---
 
-## 4. 建议分批修复计划（全部用秒级确定性集成测试锁死）
+## 4. 分批修复落盘清单（30/30 已清零）
 
-| 批次 | 覆盖范围 | 核心交付 |
-|---|---|---|
-| **Batch A（安全、崩溃、Windows 进程与命令止血）** | P0-1, P0-2, P0-3（方案 2：`tsx` 进依赖 + `node` 直启）, P0-4, P0-5, P0-6, P0-12 | 消除服务崩溃、Stop 128 永久死锁、MCP 启动失败、带引号验收命令损坏、子目录敏感文件与只读越权、SSE 轮询泄漏 |
-| **Batch B（U14 事务、回退与状态机闭环）** | P0-7, P0-8, P0-9, P0-10, P0-11, P1-6, P1-7, P1-8, P1-13 | 封死废弃提交 Accept、合并覆写、审查期 Stop 误毁、5 分钟丢 Proof、多级 Redo 卡死、腾退目录与 `node_modules` 边界 |
-| **Batch C（解析、路由、单例、超时与 P2 边界）** | P1-1 ~ P1-5, P1-9 ~ P1-12, P2-1 ~ P2-5 | 封死嵌套 JSON 阻塞漏报、确认死循环、非 `sk-` Key 泄漏、中文编码与跨模块单例分裂 |
+| 批次 | 提交 | 覆盖范围 | 核心交付与锁定测试 |
+|---|---|---|---|
+| **Batch A（安全、崩溃、Windows 进程与命令止血）** | `76a38fe` | P0-1, P0-2, P0-3（方案 2：`tsx` 进依赖 + `node` 直启）, P0-4, P0-5, P0-6, P0-12 | 消除服务崩溃、Stop 128 永久死锁、MCP 启动失败、带引号验收命令损坏、子目录敏感文件与只读越权、SSE 轮询泄漏（`tests/chassis-batch-a.test.ts`） |
+| **Batch B（U14 事务、回退与状态机闭环）** | `63bb917` | P0-7, P0-8, P0-9, P0-10, P0-11, P1-6, P1-7, P1-8, P1-13 | 封死废弃提交 Accept、合并覆写、审查期 Stop 误毁、5 分钟丢 Proof、多级 Redo 卡死、腾退目录与 `node_modules` 边界（`tests/chassis-batch-b.test.ts`） |
+| **Batch C（解析、路由、单例、超时与 P2 边界）** | `b4d15e1` | P1-1 ~ P1-5, P1-9 ~ P1-12, P2-1 ~ P2-5 | 封死嵌套 JSON 阻塞漏报、确认死循环、非 `sk-` Key 泄漏、中文编码与跨模块单例分裂（`tests/chassis-batch-c.test.ts`） |
