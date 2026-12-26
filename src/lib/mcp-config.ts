@@ -2,6 +2,7 @@ import { execFileSync } from 'child_process'
 import { existsSync } from 'fs'
 import { dirname, isAbsolute, join, resolve } from 'path'
 import type { McpServer } from '@agentclientprotocol/sdk'
+import { getWorkspaceRoot } from '@/lib/contracts/workspace-config'
 
 const WIN_EXECUTABLE_PRIORITY = ['.exe', '.cmd', '.bat', '.com'] as const
 
@@ -114,11 +115,23 @@ function resolveDatabaseUrl(): string {
   return `file:${resolve(process.cwd(), pathPart)}${query}`
 }
 
+export interface BuildMCPConfigOptions {
+  /** Bound task ID during DAG execution, enabling MCP `submit_task_result`. */
+  taskId?: string
+  /** Explicit workspace root override so MCP side-channel writes match the host runner. */
+  workspaceRoot?: string
+}
+
 /**
- * 构造 Claude Code CLI 的 --mcp-config JSON 字符串
- * 每个 Agent 进程会启动自己的 MCP Server 实例，通过环境变量传入会话信息
+ * 构造 Claude Code / ACP CLI 的 --mcp-config JSON 字符串
+ * 每个 Agent 进程会启动自己的 MCP Server 实例，通过环境变量传入会话与任务信息
  */
-export function buildMCPConfig(sessionId: string, agentName: string, workDir: string): string {
+export function buildMCPConfig(
+  sessionId: string,
+  agentName: string,
+  workDir: string,
+  opts?: BuildMCPConfigOptions,
+): string {
   const isProd = process.env.NODE_ENV === 'production'
   const builtEntry = resolve(/*turbopackIgnore: true*/ process.cwd(), 'src', 'mcp-server', 'index.js')
   // Prisma 7 generates TS client imports (`src/generated/prisma/client.ts`), so
@@ -131,18 +144,23 @@ export function buildMCPConfig(sessionId: string, agentName: string, workDir: st
     : [resolveTsxCliPath(), resolve(/*turbopackIgnore: true*/ process.cwd(), 'src', 'mcp-server', 'index.ts')]
 
   const dbUrl = resolveDatabaseUrl()
+  const workspaceRoot = opts?.workspaceRoot?.trim() || getWorkspaceRoot()
+
+  const env: Record<string, string> = {
+    AGENTHUB_SESSION_ID: sessionId,
+    AGENTHUB_AGENT_NAME: agentName,
+    AGENTHUB_WORK_DIR: workDir,
+    AGENTHUB_WORKSPACE_ROOT: workspaceRoot,
+    DATABASE_URL: dbUrl,
+    ...(opts?.taskId?.trim() ? { AGENTHUB_TASK_ID: opts.taskId.trim() } : {}),
+  }
 
   const config = {
     mcpServers: {
       agenthub: {
         command,
         args,
-        env: {
-          AGENTHUB_SESSION_ID: sessionId,
-          AGENTHUB_AGENT_NAME: agentName,
-          AGENTHUB_WORK_DIR: workDir,
-          DATABASE_URL: dbUrl,
-        },
+        env,
       },
     },
   }

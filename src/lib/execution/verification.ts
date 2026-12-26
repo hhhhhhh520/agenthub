@@ -477,6 +477,8 @@ export function selectCrossTaskBlockedResetTargets(input: {
   result: string | null | undefined
   blockedReasons: string[]
   upstreamTasks: VerificationResetCandidate[]
+  /** Optional authoritative blocked targets submitted via MCP `submit_task_result`. */
+  structuredTargets?: VerifyFailureTarget[]
   /** Optional wider pool (e.g. completed sibling tasks) used only for downstream cascade expansion. */
   cascadeCandidates?: VerificationResetCandidate[]
 }): CrossTaskBlockedTargetSelection | null {
@@ -486,6 +488,7 @@ export function selectCrossTaskBlockedResetTargets(input: {
     result,
     blockedReasons,
     upstreamTasks,
+    structuredTargets,
     cascadeCandidates,
   } = input
   if (upstreamTasks.length === 0 || blockedReasons.length === 0) return null
@@ -507,8 +510,10 @@ export function selectCrossTaskBlockedResetTargets(input: {
     expandPool.push(t)
   }
 
-  // Tier 1: Explicit structured targets (VERIFY_TARGETS or JSON blocked_targets)
-  const structured = parseBlockedTargets(result)
+  // Tier 1: Explicit structured targets (MCP side-channel first, then VERIFY_TARGETS / prose JSON)
+  const structured = structuredTargets && structuredTargets.length > 0
+    ? structuredTargets
+    : parseBlockedTargets(result)
   if (structured.length > 0) {
     const matchedRoots = new Set<string>()
     for (const item of structured) {

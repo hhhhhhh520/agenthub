@@ -21,6 +21,10 @@ import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { buildReviewEvent, type ReviewEvent } from '@/lib/u14/review'
 import { MAX_CORRECTION_RETRIES } from '@/lib/contracts/state-machine-spec'
 import type { TaskContract } from '@/lib/contracts/task-contract'
+import {
+  clearStructuredTaskResult,
+  loadStructuredTaskResult,
+} from '@/lib/contracts/task-result-channel'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import { isVerificationTaskId } from '@/lib/contracts/verification-spec'
 import { auditChangedFiles, normalizePath } from '@/lib/execution/audit'
@@ -330,6 +334,7 @@ export async function processBatchReviewAndCompletion(
           return false
         }
         allResults.delete(taskId)
+        clearStructuredTaskResult(sessionId, taskId, workspaceRoot)
         task.status = 'pending'
         task.correctionCount = retryCount + 1
         task.trace = correctionTrace
@@ -364,6 +369,7 @@ export async function processBatchReviewAndCompletion(
       }
 
       const cleanup = await destroyTaskWorkspace({ sessionId, taskId, workspaceRoot })
+      clearStructuredTaskResult(sessionId, taskId, workspaceRoot)
       clearTaskBaseSha?.(taskId)
       let finalTrace = correctionTrace
       if (!cleanup.ok) {
@@ -414,6 +420,7 @@ export async function processBatchReviewAndCompletion(
     const undeclaredInDiff = diff.files.filter(f => !ownNormalized.has(normalizePath(f)))
     const forbiddenInDiff = undeclaredInDiff.filter(f => !isPathInAllowedScopes(f, allowedScopes))
     const traceBeforeProof = task.trace || '[]'
+    const structuredResult = loadStructuredTaskResult(sessionId, taskId, workspaceRoot)
 
     const proof = await verifyTaskProof({
       contract,
@@ -425,6 +432,7 @@ export async function processBatchReviewAndCompletion(
       outputSchema: task.outputSchema,
       auditStatus: audit.status,
       undeclaredFiles: forbiddenInDiff,
+      structuredResult,
     })
     const savedProof = saveTaskProof(sessionId, taskId, proof, workspaceRoot)
     const failureFingerprint = proof.ok ? null : computeProofFailureFingerprint(proof)
@@ -462,12 +470,18 @@ export async function processBatchReviewAndCompletion(
       }
 
       if (proof.blockedReasons.length > 0 && !isVerificationTaskId(taskId)) {
+        const structuredTargets = structuredResult?.blockedTargets.map(t => ({
+          taskId: t.taskId || '',
+          ...(t.files && t.files.length > 0 ? { files: t.files } : {}),
+          reason: t.reason,
+        }))
         const routedUpstream = await resetUpstreamForBlockedTask({
           sessionId,
           workspaceRoot,
           blockedTask: task,
           blockedReasons: proof.blockedReasons,
           result: outcome.result,
+          structuredTargets,
           maxCorrections,
           tasks,
           allResults,

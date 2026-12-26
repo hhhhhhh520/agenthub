@@ -22,6 +22,7 @@ import {
   type TaskContract,
   type TaskContractDeliverable,
 } from '@/lib/contracts/task-contract'
+import { clearStructuredTaskResult } from '@/lib/contracts/task-result-channel'
 
 const TEST_FILE_RE = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[a-z0-9]+$/i
 
@@ -350,6 +351,7 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   if (pendingContractSave) {
     saveTaskContract(sessionId, pendingContractSave)
   }
+  clearStructuredTaskResult(sessionId, taskId)
 
   // 4. Unblock / invalidate downstream tasks:
   //    - For failed/blocked redo: unblock transitive blocked descendants whose external deps are completed.

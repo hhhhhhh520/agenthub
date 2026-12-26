@@ -22,7 +22,9 @@ import {
 import {
   selectCrossTaskBlockedResetTargets,
   selectVerificationResetTargets,
+  type VerifyFailureTarget,
 } from '@/lib/execution/verification'
+import { clearStructuredTaskResult } from '@/lib/contracts/task-result-channel'
 import { dependencyClosure, parseList, type U14TaskRow } from './graph-helpers'
 
 export interface VerificationRollbackParams {
@@ -43,6 +45,8 @@ export interface BlockedTaskRollbackParams {
   blockedTask: U14TaskRow
   blockedReasons: string[]
   result: string
+  /** Optional authoritative targets submitted via MCP `submit_task_result`. */
+  structuredTargets?: VerifyFailureTarget[]
   maxCorrections?: number
   tasks: U14TaskRow[]
   allResults: Map<string, string>
@@ -151,6 +155,7 @@ async function finalizeWorktreeCleanupForRollback(reset: PendingDbReset): Promis
   } = input
 
   const cleanup = await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot })
+  clearStructuredTaskResult(sessionId, task.id, workspaceRoot)
   clearTaskBaseSha?.(task.id)
   let finalTaskTrace = correctionTrace
   if (!cleanup.ok) {
@@ -329,6 +334,7 @@ export async function resetUpstreamForBlockedTask(
     blockedTask,
     blockedReasons,
     result,
+    structuredTargets,
     maxCorrections = MAX_CORRECTION_RETRIES,
     tasks,
     allResults,
@@ -364,6 +370,7 @@ export async function resetUpstreamForBlockedTask(
     blockedTaskDeclaredFiles: parseList(blockedTask.declaredFiles),
     result,
     blockedReasons,
+    structuredTargets,
     upstreamTasks: upstream.map(t => ({
       id: t.id,
       description: t.description,

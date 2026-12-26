@@ -10,6 +10,10 @@ import {
   type AgentCapabilityInput,
 } from '@/lib/contracts/agent-capabilities'
 import type { RawArchitectPlan } from '@/lib/contracts/plan-schema'
+import {
+  deriveSpecRequirements,
+  formatDerivedSpecRequirementsPrompt,
+} from '@/lib/contracts/spec-requirements'
 
 /** Spec prompt truncation limit (Phase 2.10 P0: lifted from 8k/12k to 32k). */
 export const MAX_SPEC_PROMPT_CHARS = 32_000
@@ -345,13 +349,14 @@ export function buildArchitectPlanPrompt(opts: {
     MAX_SPEC_PROMPT_CHARS,
     '工作区规格文件内容（权威需求基准，所有要求必须完整覆盖，不得遗漏后端或前端；规格过长时请按提示读取原文件）：',
   )
+  const derivedSpecSection = formatDerivedSpecRequirementsPrompt(deriveSpecRequirements(opts.specText))
 
   return `你是本项目的软件架构师。请根据用户需求与工作区规格，输出两部分内容：
 第一部分：简洁清晰的架构设计说明（architecture.md，包含技术栈、目录与模块边界、核心接口/数据契约、SSE 事件与字段名；不要在工作区写代码文件）。
 第二部分：在回复末尾附上严格的 \`\`\`json 代码块（plan.json），供计划编译器做硬校验后派发执行。
 
 用户需求：
-${opts.requestText}${specSection}
+${opts.requestText}${specSection}${derivedSpecSection}
 
 当前会话可用角色及工具权限（硬约束）：
 ${roleTable}
@@ -416,6 +421,7 @@ export function buildArchitectRepairPrompt(opts: {
     MAX_SPEC_PROMPT_CHARS,
     '规格文件内容（权威需求基准）：',
   )
+  const derivedSpecSection = formatDerivedSpecRequirementsPrompt(deriveSpecRequirements(opts.specText))
   const architectureText = opts.architectureText.slice(0, MAX_ARCHITECTURE_PROMPT_CHARS)
   const architectureNote = opts.architectureText.length > MAX_ARCHITECTURE_PROMPT_CHARS
     ? `\n[架构方案已按 ${MAX_ARCHITECTURE_PROMPT_CHARS} 字符截断；请优先依据上述校验错误修复 plan.json 并保留已有架构决策。]`
@@ -428,7 +434,7 @@ ${opts.diagnosticErrors.map((e, i) => `${i + 1}. ${e}`).join('\n')}
 
 原始用户需求：
 ${opts.requestText}
-${specSection}
+${specSection}${derivedSpecSection}
 你上一轮的架构方案上下文（请完整保留其中的架构决策、接口契约与技术栈）：
 <previous_architecture>
 ${architectureText}${architectureNote}

@@ -17,12 +17,15 @@ prisma.$executeRawUnsafe('PRAGMA foreign_keys=ON').catch(() => {})
 
 const SESSION_ID = process.env.AGENTHUB_SESSION_ID || ''
 const AGENT_NAME = process.env.AGENTHUB_AGENT_NAME || ''
+const TASK_ID = process.env.AGENTHUB_TASK_ID || ''
+const WORKSPACE_ROOT = process.env.AGENTHUB_WORKSPACE_ROOT || ''
 const WORK_DIR = resolve(process.env.AGENTHUB_WORK_DIR || '.')
 
 import { isPathSafe as _isPathSafe } from '../lib/path-safety'
 import { listProjectFiles } from '../lib/list-dir'
 import { isSensitivePath } from '../lib/services/sensitive-paths'
 import { buildChannelQuery } from './message-channel'
+import { handleSubmitTaskResultTool } from './task-result-tool'
 
 const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
 
@@ -144,6 +147,33 @@ server.tool(
     } catch (err) {
       return { content: [{ type: 'text', text: `读取失败: ${err}` }] }
     }
+  }
+)
+
+// 工具 6: 通过独立结构化通道提交当前任务完成/阻塞结果（解耦自然语言汇报与 Proof/2B 阻塞解析）
+server.tool(
+  'submit_task_result',
+  '提交当前任务的结构化执行结果（落盘至独立结果通道，权威用于 Proof of Done 与跨任务阻塞定向回退）。任务完成或遇到真实上游阻塞时优先调用。',
+  {
+    status: z.enum(['completed', 'blocked']).optional().describe('任务状态：completed 或 blocked（blocked 时必须填 blocked_reason）'),
+    summary: z.string().describe('一句话概括完成内容或阻塞情况'),
+    implemented_files: z.array(z.string()).optional().describe('实际创建或修改的工作区相对文件路径列表'),
+    blocked_reason: z.string().optional().describe('仅阻断当前任务自身验收的真实缺陷或外部阻塞；无阻塞必须留空字符串 ""'),
+    blocked_targets: z.array(z.object({
+      taskId: z.string().optional().describe('需要回退修复的上游任务 ID'),
+      files: z.array(z.string()).optional().describe('涉及的上游文件路径列表'),
+      reason: z.string().describe('具体失配原因与修复要求'),
+    })).optional().describe('因上游缺陷阻塞时，指定需定向回退的最小上游任务集合'),
+    verification_notes: z.string().optional().describe('已执行的验证命令与结果摘要'),
+  },
+  async (args) => {
+    const outcome = handleSubmitTaskResultTool(args, {
+      sessionId: SESSION_ID,
+      taskId: TASK_ID,
+      agentName: AGENT_NAME,
+      workspaceRoot: WORKSPACE_ROOT || undefined,
+    })
+    return { content: [{ type: 'text', text: outcome.text }] }
   }
 )
 

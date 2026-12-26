@@ -33,6 +33,10 @@ import {
   normalizeScopePattern,
   scopesOverlap,
 } from '@/lib/contracts/file-scopes'
+import {
+  deriveSpecRequirements,
+  mergeAndValidateSpecRequirements,
+} from '@/lib/contracts/spec-requirements'
 import { checkTaskAcceptanceSatisfiability } from './plan-satisfiability'
 
 export type {
@@ -626,16 +630,11 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     }
   }
 
-  // Requirement coverage check
+  // Requirement coverage check (including auto-derived spec section requirements)
   const coveredReqIds = new Set(draftTasks.flatMap(d => d.contract.requirementIds))
-  for (const req of requirements) {
-    if (!coveredReqIds.has(req.id)) {
-      errors.push({
-        code: 'UNCOVERED_REQUIREMENT',
-        message: `需求项「${req.id}」（${req.summary}）未被任何任务覆盖`,
-      })
-    }
-  }
+  const derivedSpecReqs = deriveSpecRequirements(specText)
+  const reqValidation = mergeAndValidateSpecRequirements(requirements, derivedSpecReqs, coveredReqIds)
+  errors.push(...reqValidation.errors)
 
   // Spec-level full-stack coverage & backend engineer assignment check
   const specExpectations = detectSpecExpectations(requestText, specText)
@@ -780,7 +779,7 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     ok: true,
     plan: {
       techStack,
-      requirements,
+      requirements: reqValidation.requirements,
       tasks: orderedTasks,
     },
   }

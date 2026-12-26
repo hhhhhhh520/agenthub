@@ -18,6 +18,10 @@ import {
   type TaskContract,
   type TaskContractCommand,
 } from '@/lib/contracts/task-contract'
+import {
+  formatStructuredResultAsJson,
+  type StructuredTaskResult,
+} from '@/lib/contracts/task-result-channel'
 import { isPathSafe } from '@/lib/path-safety'
 import { validateAgainstSchema } from '@/lib/services/schema-validator'
 import { pickSensitive } from '@/lib/services/sensitive-paths'
@@ -54,6 +58,7 @@ export interface TaskProof {
   audit: 'pass' | 'violation' | 'audit_unavailable'
   blockedReasons: string[]
   failureReasons: string[]
+  resultChannel?: 'mcp' | 'text'
   verifiedAt: string
 }
 
@@ -67,6 +72,8 @@ export interface VerifyTaskProofInput {
   outputSchema?: string | null
   auditStatus?: 'pass' | 'violation' | 'unavailable'
   undeclaredFiles?: string[]
+  /** Authoritative structured result submitted via MCP `submit_task_result`, when present. */
+  structuredResult?: StructuredTaskResult | null
   commandRunner?: (cmd: TaskContractCommand, worktree: string) => Promise<TaskProofCommandResult>
 }
 
@@ -363,6 +370,7 @@ export async function verifyTaskProof(input: VerifyTaskProofInput): Promise<Task
     outputSchema,
     auditStatus = 'pass',
     undeclaredFiles = [],
+    structuredResult = null,
     commandRunner = runContractAcceptanceCommand,
   } = input
   void baseSha
@@ -428,16 +436,21 @@ export async function verifyTaskProof(input: VerifyTaskProofInput): Promise<Task
     }
   }
 
-  // 3. Structured blocked_reason check
-  const blockedReasons = extractBlockedReasons(result)
+  // 3. Structured blocked_reason check (MCP side-channel is authoritative when present)
+  const blockedReasons = structuredResult
+    ? (structuredResult.blockedReason.trim() ? [structuredResult.blockedReason.trim()] : [])
+    : extractBlockedReasons(result)
   if (blockedReasons.length > 0) {
     failureReasons.push(`Agent 报告任务阻塞（blocked_reason 非空）: ${blockedReasons.join('；')}`)
   }
 
-  // 4. Schema check
+  // 4. Schema check (prefer MCP structured payload when submitted; fall back to prose JSON)
   let schema: TaskProof['schema'] = 'skipped'
   if (contract.acceptance.schemaMode !== 'none' && outputSchema) {
-    const schemaRes = validateAgainstSchema(result, outputSchema)
+    const channelRes = structuredResult
+      ? validateAgainstSchema(formatStructuredResultAsJson(structuredResult), outputSchema)
+      : null
+    const schemaRes = channelRes?.valid ? channelRes : validateAgainstSchema(result, outputSchema)
     if (schemaRes.valid) {
       schema = 'ok'
     } else if (contract.acceptance.schemaMode === 'hard') {
@@ -472,6 +485,7 @@ export async function verifyTaskProof(input: VerifyTaskProofInput): Promise<Task
     audit,
     blockedReasons,
     failureReasons,
+    resultChannel: structuredResult ? 'mcp' : 'text',
     verifiedAt: new Date().toISOString(),
   }
 }

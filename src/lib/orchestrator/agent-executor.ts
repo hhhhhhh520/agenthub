@@ -18,6 +18,7 @@ import { buildAgentSystemPrompt } from './agent-identity'
 import { reasonToString } from './reason'
 import { isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
 import { deriveTaskContractFromTask } from '@/lib/contracts/task-contract'
+import { clearStructuredTaskResult } from '@/lib/contracts/task-result-channel'
 import { getSessionArchitecturePath } from '@/lib/contracts/session-artifacts'
 import { composeDependencyPrefix } from './dependency-budget'
 import { validateTaskAssignment, isReadOnlyAgent, findBestAgent } from '@/lib/contracts/agent-capabilities'
@@ -70,7 +71,8 @@ const AGENT_BEHAVIOR_RULES = `<role>你是 AgentHub 平台上的独立 Agent，�
     <rule>遇到阻塞立即上报，不要等待超时</rule>
     <rule>依赖其他 Agent 的产出时，明确说明需要什么、格式要求</rule>
     <rule>发现其他 Agent 的产出有问题时，指出问题但不要自行修改</rule>
-    <rule>blocked_reason 仅填写阻断当前任务自身验收的真实缺陷或外部阻塞；因上游任务代码缺陷被阻塞且本任务无权修改上游文件时，在 JSON 块中填写 blocked_reason 与 blocked_targets（[{"taskId":"...","files":["..."],"reason":"..."}]），或在末尾附单行 VERIFY_TARGETS: {"failedTasks":[...]}，以便系统自动定向回退上游修复；属于后续下游任务尚未实现的功能一律不要写入 blocked_reason，必须留空字符串 ""</rule>
+    <rule>任务完成或被真实阻塞时，优先调用 MCP 工具 submit_task_result（填 status、summary、implemented_files、blocked_reason、blocked_targets）作为权威结构化结果通道；未提供该工具时再在回复末尾附 JSON 块</rule>
+    <rule>blocked_reason 仅填写阻断当前任务自身验收的真实缺陷或外部阻塞；因上游任务代码缺陷被阻塞且本任务无权修改上游文件时，优先通过 submit_task_result 的 blocked_reason 与 blocked_targets（[{"taskId":"...","files":["..."],"reason":"..."}]）上报（或在 JSON 块/末尾 VERIFY_TARGETS 行上报），以便系统自动定向回退上游修复；属于后续下游任务尚未实现的功能一律不要写入 blocked_reason，必须留空字符串 ""</rule>
     <rule>代码修改后运行相关测试验证</rule>
   </collaboration>
 
@@ -260,9 +262,12 @@ export async function executeTaskBatch(
       try {
         const platform = (agent.platform || 'claude-code') as AdapterConfig['platform']
         const taskWorkDir = workDirByTaskId?.get(task.id) || projectDir
+        if (chatSessionId) {
+          clearStructuredTaskResult(chatSessionId, task.id)
+        }
         const adapter = createAdapter({ platform })
         const mcpConfig = chatSessionId
-          ? buildMCPConfig(chatSessionId, agent.name, taskWorkDir || '')
+          ? buildMCPConfig(chatSessionId, agent.name, taskWorkDir || '', { taskId: task.id })
           : undefined
         const toolsList = parseAgentTools(agent.tools)
         const systemPrompt = buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt)
@@ -286,8 +291,8 @@ export async function executeTaskBatch(
           const safeDeclaredFiles = task.declaredFiles?.map(f => escapeContractTags(f)) ?? []
           const safeAllowedScopes = task.allowedScopes?.map(s => escapeContractTags(s)) ?? []
           const schemaHint = task.outputSchema
-            ? `\n\n[产出格式]（建议，soft 非硬门）如方便，请在最终回复末尾附上一个 \`\`\`json 代码块，字段包含：${escapeContractTags(task.outputSchema)}。blocked_reason 仅在阻断当前任务自身验收时填写，属于下游任务的未实现项必须留空字符串 ""。`
-            : '\n\n[阻塞约定] 若当前任务被真实缺陷或外部条件阻塞无法验收，请在回复末尾附 ```json 代码块并填写非空 blocked_reason；属于后续下游任务尚未实现的功能不要填 blocked_reason。'
+            ? `\n\n[产出格式]（建议，soft 非硬门，优先独立结构化通道）完成或阻塞时请优先调用 MCP 工具 submit_task_result（提交 status、summary、implemented_files、blocked_reason、blocked_targets）；如该工具不可用，再在回复末尾附 \`\`\`json 代码块（字段参考：${escapeContractTags(task.outputSchema)}）。blocked_reason 仅在阻断当前任务自身验收时填写，属于下游任务的未实现项必须留空字符串 ""。`
+            : '\n\n[结构化结果与阻塞约定] 完成或阻塞时请优先调用 MCP 工具 submit_task_result 上报 summary/implemented_files/blocked_reason/blocked_targets；若工具不可用且被真实缺陷阻塞，再在回复末尾附 ```json 代码块填写非空 blocked_reason；属于后续下游任务尚未实现的功能不要填 blocked_reason。'
           const completionGuard = !task.id.startsWith('verify-') && (task.declaredFiles ?? []).some(f => CODE_FILE_RE.test(f))
             ? NON_VERIFY_COMPLETION_GUARD
             : ''
