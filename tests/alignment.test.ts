@@ -189,9 +189,8 @@ describe('transitionToExecution — task-empty fallback', () => {
     mocks.mockSessionMemberFindMany.mockResolvedValue([])
   })
 
-  it('sends auto-decompose status when Task table is empty', async () => {
-    // transitionToExecution 的 findMany 返回空 → 触发兜底
-    // handleArchitectPlan 内部也会调 findMany
+  it('sends auto-decompose status when Task table is empty and waits for explicit plan approval', async () => {
+    // transitionToExecution 的 findMany 返回空 → 触发兜底拆解，但不应跳过审批自动执行
     mocks.mockTaskFindMany.mockResolvedValue([])
     mocks.mockDecomposeTasks.mockResolvedValue([
       { id: 'uuid-1', description: 'task1', assignedAgent: '前端工程师', dependencies: [], declaredFiles: [], batch: 0 },
@@ -203,7 +202,10 @@ describe('transitionToExecution — task-empty fallback', () => {
     expect(mocks.mockSendEvent).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'status', content: '任务列表为空，正在自动拆解...' })
     )
-    expect(mocks.mockHandleExecution).toHaveBeenCalled()
+    expect(mocks.mockSendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'awaiting_user_input', content: 'architect_plan' })
+    )
+    expect(mocks.mockHandleExecution).not.toHaveBeenCalled()
   })
 
   it('skips auto-decompose when tasks already exist', async () => {

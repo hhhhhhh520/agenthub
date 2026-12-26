@@ -34,7 +34,11 @@ export interface StartSessionRunParams {
   formatError?: (err: unknown) => string
 }
 
-const activeRuns = new Map<string, SessionRunHandle>()
+const globalForRunner = globalThis as unknown as {
+  __agenthubActiveRuns?: Map<string, SessionRunHandle>
+}
+const activeRuns =
+  globalForRunner.__agenthubActiveRuns ?? (globalForRunner.__agenthubActiveRuns = new Map<string, SessionRunHandle>())
 
 function defaultFormatError(error: unknown): string {
   const errMsg = error instanceof Error ? error.message : String(error)
@@ -70,6 +74,7 @@ export async function waitForSessionRun(sessionId: string): Promise<void> {
  */
 export function startSessionRun(params: StartSessionRunParams): SessionRunHandle {
   const { sessionId, releaseLock, execute, formatError = defaultFormatError } = params
+  sessionEventBus.clearRecentTerminal(sessionId)
   const runId = crypto.randomUUID()
   const startedAt = Date.now()
   let status: SessionRunStatus = 'running'

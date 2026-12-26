@@ -80,16 +80,26 @@ export function groupByBatch(tasks: ScheduledTask[]): ScheduledTask[][] {
   return batches
 }
 
+function normalizeOverlapPath(file: string): string {
+  return file.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase()
+}
+
 export function enforceFileOverlap(tasks: ScheduledTask[]): ScheduledTask[] {
   if (tasks.length <= 1) return tasks
 
-  // Build file -> taskIds map
+  // Compute real topological batches first so overlap ordering follows existing DAG order
+  // instead of treating every task as batch 0.
+  topologicalSort(tasks)
+
+  // Build normalized file -> unique taskIds map
   const fileToTasks = new Map<string, string[]>()
   for (const task of tasks) {
     for (const file of task.declaredFiles) {
-      const normalized = file.replace(/\\/g, '/')
-      if (!fileToTasks.has(normalized)) fileToTasks.set(normalized, [])
-      fileToTasks.get(normalized)!.push(task.id)
+      const normalized = normalizeOverlapPath(file)
+      if (!normalized) continue
+      const list = fileToTasks.get(normalized) ?? []
+      if (!list.includes(task.id)) list.push(task.id)
+      fileToTasks.set(normalized, list)
     }
   }
 

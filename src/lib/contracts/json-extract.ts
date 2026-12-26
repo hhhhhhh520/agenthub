@@ -18,7 +18,7 @@ function missingRequiredKey(value: unknown, requiredKeys?: string[]): string | n
  * Extract balanced JSON object/array candidates from arbitrary text while
  * respecting JSON string literals and continuing past non-JSON braces.
  */
-function extractBalancedJsonValues(text: string): unknown[] {
+export function extractBalancedJsonValues(text: string): unknown[] {
   const values: unknown[] = []
   let i = 0
   while (i < text.length) {
@@ -73,6 +73,32 @@ function extractBalancedJsonValues(text: string): unknown[] {
     i++
   }
   return values
+}
+
+/**
+ * Collect all parseable JSON values from `text`: direct JSON, markdown code
+ * fences, and balanced `{...}` / `[...]` values embedded in prose.
+ */
+export function extractJsonCandidates(text: string): unknown[] {
+  if (!text || typeof text !== 'string') return []
+  const candidates: unknown[] = []
+
+  try {
+    candidates.push(JSON.parse(text))
+  } catch { /* fall through */ }
+
+  const fenceRe = /```(?:json)?\s*([\s\S]*?)```/gi
+  let fenceMatch: RegExpExecArray | null
+  while ((fenceMatch = fenceRe.exec(text)) !== null) {
+    try {
+      candidates.push(JSON.parse(fenceMatch[1].trim()))
+    } catch { /* fall through */ }
+  }
+
+  for (const val of extractBalancedJsonValues(text)) {
+    candidates.push(val)
+  }
+  return candidates
 }
 
 export function parseJSON<T>(text: string, requiredKeys?: string[]): T {

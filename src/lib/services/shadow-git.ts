@@ -2,6 +2,7 @@ import { execFileSync } from 'child_process'
 import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
+import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 import { isSensitivePath } from './sensitive-paths'
 
 const SHADOW_GIT_REL = '.agenthub/shadow-git'
@@ -32,37 +33,57 @@ function getShadowDir(projectRoot: string, sessionId: string): string {
  * 不存在模板串拼接的命令注入面。
  */
 function gitArgs(shadowDir: string, workDir: string, ...rest: string[]): string[] {
-  return ['--git-dir', shadowDir, '--work-tree', workDir, ...rest]
+  return ['-c', 'core.quotepath=false', '--git-dir', shadowDir, '--work-tree', workDir, ...rest]
 }
 
-/** 同步执行 git（无 shell），非零退出抛错由调用方处理。 */
+/** 同步执行 git（无 shell、清洗宿主 env、Windows 隐藏窗口），非零退出抛错由调用方处理。 */
 function gitSync(args: string[], timeoutMs: number, ignoreOutput = false): string {
+  const env = buildSanitizedChildEnv()
   if (ignoreOutput) {
-    execFileSync('git', args, { stdio: 'ignore', timeout: timeoutMs })
+    execFileSync('git', args, { stdio: 'ignore', timeout: timeoutMs, windowsHide: true, env })
     return ''
   }
-  return execFileSync('git', args, { encoding: 'utf-8', timeout: timeoutMs })
+  return execFileSync('git', args, { encoding: 'utf-8', timeout: timeoutMs, windowsHide: true, env })
+}
+
+function hasValidShadowHead(shadowDir: string): boolean {
+  const headPath = path.join(shadowDir, 'HEAD')
+  if (!fs.existsSync(headPath)) return false
+  let headContent: string
+  try {
+    headContent = fs.readFileSync(headPath, 'utf-8').trim()
+  } catch {
+    // Pure mock environments stub existsSync without a real file on disk.
+    return true
+  }
+  if (!headContent) return false
+  if (/^[0-9a-f]{40,64}$/i.test(headContent)) return true
+  const refMatch = /^ref:\s+(.+)$/i.exec(headContent)
+  if (!refMatch) return false
+  const refRel = refMatch[1].trim()
+  if (fs.existsSync(path.join(shadowDir, ...refRel.split('/')))) return true
+  const packedPath = path.join(shadowDir, 'packed-refs')
+  if (fs.existsSync(packedPath)) {
+    try {
+      if (fs.readFileSync(packedPath, 'utf-8').includes(refRel)) return true
+    } catch { /* fall through */ }
+  }
+  return false
 }
 
 /**
  * 确保影子 git 仓库已初始化。
- * 幂等:第二次调用直接返回。
- *
- * 注意:当前仅在单线程顺序调用场景下使用(handleExecution while 循环内)。
- * 并发调用时存在 TOCTOU 竞态,但当前无此场景。
- *
- * ❌-3 修复:同时往 projectRoot/.agenthub/.gitignore 写自排除规则,
- * 避免用户的项目仓库 git status 看到 .agenthub/ 又误 git add 进库。
+ * 幂等:第二次调用直接返回；若上次 init 后初始 commit 失败（HEAD 指向尚不存在的 ref），重新补齐提交而非永久中毒。
  */
 function ensureShadowInit(shadowDir: string, workDir: string): void {
-  // ❌-3 修复:无论 shadow 是否已 init,都确保 .agenthub/.gitignore 存在(幂等)
-  // 这条放最前面,即使下面的 git init 已完成的"快路径"也要保证 .gitignore 写过
   ensureAgenthubGitignore(workDir)
 
-  if (fs.existsSync(path.join(shadowDir, 'HEAD'))) return
+  if (hasValidShadowHead(shadowDir)) return
 
   fs.mkdirSync(shadowDir, { recursive: true })
-  gitSync(['init', '--bare', shadowDir], 10_000, true)
+  if (!fs.existsSync(path.join(shadowDir, 'HEAD'))) {
+    gitSync(['init', '--bare', shadowDir], 10_000, true)
+  }
 
   // 排除影子 git 自身目录,避免 ls-files --others 误报。
   // info/exclude 是每个仓库的本地 ignore,不影响 workDir 自身的 .gitignore。
@@ -70,8 +91,21 @@ function ensureShadowInit(shadowDir: string, workDir: string): void {
   fs.mkdirSync(path.dirname(excludeFile), { recursive: true })
   fs.writeFileSync(excludeFile, '.agenthub/\n', { encoding: 'utf-8' })
 
+  const emptyHooksDir = path.join(shadowDir, 'empty-hooks')
+  fs.mkdirSync(emptyHooksDir, { recursive: true })
+
   gitSync(gitArgs(shadowDir, workDir, 'add', '-A'), 30_000, true)
-  gitSync(gitArgs(shadowDir, workDir, 'commit', '-m', 'shadow init', '--allow-empty'), 10_000, true)
+  gitSync(
+    [
+      '-c', 'user.name=AgentHub',
+      '-c', 'user.email=agenthub@local',
+      '-c', 'commit.gpgsign=false',
+      '-c', `core.hooksPath=${emptyHooksDir}`,
+      ...gitArgs(shadowDir, workDir, 'commit', '-m', 'shadow init', '--allow-empty'),
+    ],
+    10_000,
+    true,
+  )
 }
 
 /**

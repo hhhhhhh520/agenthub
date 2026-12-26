@@ -7,10 +7,11 @@ import { handlePMConfirm, handleArchitectPlan, handleAgentQA, transitionToExecut
 import type { SendEvent } from './review'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
-import { stateFromSession, applyTransitionWithOverride, canonicalCorrect, transitionPhase, idleExecuteGate, isExperimentOff, isSeqgateOn, idlePrematureDoneGate, applyTransition } from '@/lib/orchestrator/state-machine'
+import { stateFromSession, applyTransitionWithOverride, canonicalCorrect, transitionPhase, idleExecuteGate, isExperimentOff, isSeqgateOn, idlePrematureDoneGate, applyTransition, MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
 import { appendDecisionTrace, type DecisionTraceEntry } from '@/lib/orchestrator/decision-trace'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
+import { classifyTransientRuntimeFailure, lastTraceErrorMessage } from '@/lib/execution/transient-failure'
 import { classifyExplicitIntent, resolveExplicitIntentAction } from './explicit-intent'
 
 export { isCreateAgentIntent } from './explicit-intent'
@@ -143,18 +144,31 @@ export async function handleOrchestratorDecision(
     }
 
     // 显式执行意图入口（收敛后）：LLM 可能把「继续执行 / 确认执行」判成 self/delegate/align_*；
-    // 只要存在待执行任务且状态机允许进入 exec，由确定性表直接纠正为 execute。
+    // 只要不在 idle/align_pm 且存在待执行或可增量续跑的瞬时失败任务，由确定性表直接纠正为 execute。
     const explicitIntent = classifyExplicitIntent(message)
     if (
       (explicitIntent === 'resume_execution' || explicitIntent === 'confirm_execution')
       && decision.action !== 'execute'
+      && state !== 'idle'
     ) {
       const executeAllowed = applyTransition(state, 'execute').ok
       if (executeAllowed) {
         const pendingTaskCount = await prisma.task.count({ where: { sessionId, status: 'pending' } })
+        let recoverableFailedTasks = 0
+        if (pendingTaskCount === 0 && state === 'exec') {
+          const failedRows = await prisma.task.findMany({
+            where: { sessionId, status: 'failed' },
+            select: { trace: true, correctionCount: true },
+          })
+          recoverableFailedTasks = failedRows.filter(
+            t => (t.correctionCount ?? 0) < MAX_CORRECTION_RETRIES
+              && !!classifyTransientRuntimeFailure(lastTraceErrorMessage(t.trace)),
+          ).length
+        }
         const override = resolveExplicitIntentAction(explicitIntent, {
           state,
           pendingTasks: pendingTaskCount,
+          recoverableFailedTasks,
           executeTransitionAllowed: executeAllowed,
         })
         if (override) {
@@ -277,11 +291,15 @@ export async function handleOrchestratorDecision(
     case 'delegate':
       if (decision.target) {
         await delegateToAgent(decision.target, decision.message || message, sessionId, agents, sendEvent, attachments, orchSessionId)
+      } else {
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: '决策要求委派执行但未指定目标 Agent，请明确 @目标角色 或重试。' })
       }
       break
     case 'discuss':
       if (decision.targets && decision.targets.length > 0) {
         await runMultiAgentDiscussion(decision.targets, decision.message || message, sessionId, agents, sendEvent, workDir)
+      } else {
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: '决策要求多角色讨论但未指定参与角色，请明确参与成员或重试。' })
       }
       break
     case 'align_confirm':

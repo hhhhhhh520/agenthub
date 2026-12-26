@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { handleExecution } from '@/lib/services/execution'
 import { invalidateCliSession } from '@/lib/services/cli-session'
-import { createEventLogger } from '@/lib/services/event-log'
+import { startSessionRun } from '@/lib/services/session-runner'
 import { acquireSessionLock } from '@/lib/session-lock'
 import { stateFromSession, applyTransition, transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
@@ -443,31 +443,39 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     tools: a.tools || '',
   }))
 
-  // ❌-2 + §3.1: noopSendEvent 退役——HTTP fire-and-forget 模式不变（前端轮询
-  // task_status），但过程事件经 persist-only logger 落库（无 stream 不推流），
-  // redo 执行过程经 GET events 流可见、可重放
-  const eventLogger = await createEventLogger(sessionId)
+  // Route redo through SessionRunner so `isSessionRunning(sessionId)` is active,
+  // live events stream to `/events?live=1` via SessionEventBus, and EventLogger flushes cleanly.
+  // Outer POST finally still owns the session lock; pass a no-op releaseLock here and await run.done.
+  let executionError: unknown = null
+  const run = startSessionRun({
+    sessionId,
+    releaseLock: () => {},
+    execute: async (sendEvent) => {
+      try {
+        await handleExecution('[redo]', sessionId, agentsForHandle, sendEvent)
+      } catch (err) {
+        executionError = err
+        throw err
+      }
+    },
+  })
+  await run.done
 
-  try {
-    await handleExecution('[redo]', sessionId, agentsForHandle, eventLogger.sendEvent)
-    // 流关闭前排空持久化队列
-    await eventLogger.flush()
-    // handleExecution 内部已经把 task.status 改成 completed/failed,这里只查最终状态返回
-    const finalTask = await prisma.task.findUnique({ where: { id: taskId } })
-    return NextResponse.json({
-      taskId,
-      status: finalTask?.status ?? 'unknown',
-      message: `Task redo ${finalTask?.status}`,
-    })
-  } catch (err) {
-    // 失败路径同样排空（已产生的执行事件不丢）
-    await eventLogger.flush()
-    const errorMsg = err instanceof Error ? err.message : 'Unknown error'
+  if (executionError) {
+    const errorMsg = executionError instanceof Error ? executionError.message : 'Unknown error'
     return NextResponse.json({
       taskId,
       status: 'failed',
       error: errorMsg,
-      message: 'Task redo failed'
+      message: 'Task redo failed',
     }, { status: 500 })
   }
+
+  // handleExecution 内部已经把 task.status 改成 completed/failed,这里只查最终状态返回
+  const finalTask = await prisma.task.findUnique({ where: { id: taskId } })
+  return NextResponse.json({
+    taskId,
+    status: finalTask?.status ?? 'unknown',
+    message: `Task redo ${finalTask?.status}`,
+  })
 }

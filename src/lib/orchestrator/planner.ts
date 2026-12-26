@@ -62,7 +62,7 @@ ${context}
 
 只输出 JSON。第一个字符必须是 {，最后一个字符必须是 }。不要输出任何其他内容。`
 
-  const fast = await callDecisionLLMIfConfigured(systemPrompt, fullPrompt)
+  const fast = await callDecisionLLMIfConfigured(systemPrompt, fullPrompt, chatSessionId)
   if (fast !== null) {
     return { decision: normalizeDecision(parseJSON(fast, ['action'])), sessionId: undefined }
   }

@@ -15,7 +15,10 @@ export function getWorkspaceRoot(workspaceRoot?: string): string {
 }
 
 function isWithin(candidate: string, base: string): boolean {
-  return candidate === base || candidate.startsWith(base + sep)
+  const c = process.platform === 'win32' ? candidate.toLowerCase() : candidate
+  const b = process.platform === 'win32' ? base.toLowerCase() : base
+  const prefix = b.endsWith(sep) ? b : b + sep
+  return c === b || c.startsWith(prefix)
 }
 
 /**

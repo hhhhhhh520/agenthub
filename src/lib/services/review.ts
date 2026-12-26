@@ -6,6 +6,7 @@ import { buildMonitoringPrompt } from '@/lib/orchestrator/prompts'
 import { MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
 import { TIMEOUT } from '@/lib/orchestrator/timeout'
 import { isSessionCancelled } from '@/lib/cancellation'
+import { extractJsonCandidates } from '@/lib/contracts/json-extract'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
 
 export type SendEvent = (data: { agentId: string; type: string; content: string; data?: { requestId?: string; toolName?: string; toolInput?: Record<string, unknown>; quality?: string } }) => void
@@ -69,11 +70,13 @@ export async function reviewResult(
       retryContext?.projectDir
     )
     if (isSessionCancelled(sessionId)) return { quality: 'poor' }
-    const cleaned = reviewOutput.replace(/```json?\s*([\s\S]*?)```/, '$1').trim()
-    const jsonMatch = cleaned.match(/\{[\s\S]*\}/)
-    if (jsonMatch) {
-      const review = JSON.parse(jsonMatch[0])
-      if (review.needsCorrection && review.correctionNote) {
+    const candidates = extractJsonCandidates(reviewOutput).filter(
+      (v): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v),
+    )
+    const review = [...candidates].reverse().find(obj => 'quality' in obj || 'needsCorrection' in obj)
+      ?? candidates[candidates.length - 1]
+    if (review) {
+      if (review.needsCorrection && typeof review.correctionNote === 'string' && review.correctionNote) {
         const correctionMsg = `Orchestrator 纠偏：${review.correctionNote}`
         await prisma.message.create({ data: { role: 'orchestrator', rawContent: correctionMsg, sessionId } })
         sendEvent({ agentId: 'orchestrator', type: 'text', content: correctionMsg, data: { quality: 'poor' } })
@@ -123,9 +126,9 @@ export async function reviewResult(
           }
         }
 
-        return { quality: review.quality || 'poor' }
+        return { quality: typeof review.quality === 'string' ? review.quality : 'poor' }
       }
-      return { quality: review.quality || 'good' }
+      return { quality: typeof review.quality === 'string' ? review.quality : 'good' }
     }
   } catch (err) {
     console.warn(`[reviewResult] Monitoring failed, skipping: ${err}`)

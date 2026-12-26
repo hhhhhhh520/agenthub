@@ -233,43 +233,47 @@ export async function ensureSessionWorkspace({
     return paths
   }
 
-  mkdirSync(paths.root, { recursive: true, mode: 0o700 })
-  mkdirSync(paths.integration, { recursive: true })
-  mkdirSync(paths.tasksDir, { recursive: true })
-  mkdirSync(paths.backupsDir, { recursive: true, mode: 0o700 })
-  mkdirSync(join(paths.backupsDir, 'undeclared'), { recursive: true, mode: 0o700 })
-  mkdirSync(join(paths.backupsDir, 'evidence'), { recursive: true, mode: 0o700 })
-  mkdirSync(paths.emptyHooksDir, { recursive: true })
-
-  copyProjectTree(absProject, paths.integration)
-  git(['init', '-b', 'base'], paths.integration)
-  configureRepo(paths.integration, paths.emptyHooksDir)
-  writeGitExclude(paths.integration)
-  git(['add', '-A'], paths.integration)
-  git(['commit', '--allow-empty', '-m', 'agenthub baseline'], paths.integration)
-
-  const baselineSha = git(['rev-parse', 'HEAD'], paths.integration).trim()
-  git(['branch', 'accepted'], paths.integration)
-  git(['checkout', 'accepted'], paths.integration)
-
-  const meta: WorkspaceMeta = {
-    version: 1,
-    sessionId,
-    projectDir: absProject,
-    baselineSha,
-    acceptedSha: baselineSha,
-    lastStableAcceptedSha: baselineSha,
-    acceptedOrder: [],
-    activeBatch: null,
-    operation: null,
-    createdAt: new Date().toISOString(),
-    exclusions: [...DEFAULT_EXCLUSIONS],
-    nodeModulesMode,
+  const existedBefore = existsSync(paths.root)
+  try {
+    mkdirSync(paths.root, { recursive: true, mode: 0o700 })
+    mkdirSync(paths.integration, { recursive: true })
+    mkdirSync(paths.tasksDir, { recursive: true })
+    mkdirSync(paths.backupsDir, { recursive: true, mode: 0o700 })
+    mkdirSync(join(paths.backupsDir, 'undeclared'), { recursive: true, mode: 0o700 })
+    mkdirSync(join(paths.backupsDir, 'evidence'), { recursive: true, mode: 0o700 })
+    mkdirSync(paths.emptyHooksDir, { recursive: true })
+    copyProjectTree(absProject, paths.integration)
+    git(['init', '-b', 'base'], paths.integration)
+    configureRepo(paths.integration, paths.emptyHooksDir)
+    writeGitExclude(paths.integration)
+    git(['add', '-A'], paths.integration)
+    git(['commit', '--allow-empty', '-m', 'agenthub baseline'], paths.integration)
+    const baselineSha = git(['rev-parse', 'HEAD'], paths.integration).trim()
+    git(['branch', 'accepted'], paths.integration)
+    git(['checkout', 'accepted'], paths.integration)
+    const meta: WorkspaceMeta = {
+      version: 1,
+      sessionId,
+      projectDir: absProject,
+      baselineSha,
+      acceptedSha: baselineSha,
+      lastStableAcceptedSha: baselineSha,
+      acceptedOrder: [],
+      activeBatch: null,
+      operation: null,
+      createdAt: new Date().toISOString(),
+      exclusions: [...DEFAULT_EXCLUSIONS],
+      nodeModulesMode,
+    }
+    atomicWriteJson(paths.manifestPath, buildManifest(paths.integration))
+    atomicWriteJson(paths.metaPath, meta)
+    return paths
+  } catch (err) {
+    if (!existedBefore && existsSync(paths.root)) {
+      try { rmSync(paths.root, { recursive: true, force: true }) } catch { /* best effort */ }
+    }
+    throw err
   }
-
-  atomicWriteJson(paths.metaPath, meta)
-  atomicWriteJson(paths.manifestPath, buildManifest(paths.integration))
-  return paths
 }
 
 /**

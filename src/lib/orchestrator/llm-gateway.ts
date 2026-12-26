@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { prisma } from '@/lib/db'
 import { getOrchestratorConfig, ensureOrchestratorAgent } from '@/lib/app-config'
 import { createAdapter, type AdapterConfig } from '../adapter'
+import { processRegistry } from '../adapter/process-registry'
 import { withTimeout, TIMEOUT } from './timeout'
 import { readDecisionModelEnv, resolveDecisionLLMConfig, callDecisionLLM } from './decision-llm'
 
@@ -52,13 +53,17 @@ export async function getOrchestratorAgent(): Promise<{
  * 设 AGENTHUB_DECISION_MODEL 即启用；未设返回 null（走原 adapter 路径）；
  * 调用失败直接上抛，不静默回落慢路径。
  */
-export async function callDecisionLLMIfConfigured(systemPrompt: string, userPrompt: string): Promise<string | null> {
+export async function callDecisionLLMIfConfigured(
+  systemPrompt: string,
+  userPrompt: string,
+  chatSessionId?: string,
+): Promise<string | null> {
   const model = readDecisionModelEnv()
   if (!model) return null
   const orch = await getOrchestratorAgent()
   const cfg = resolveDecisionLLMConfig(model, orch)
   if (!cfg) return null
-  return callDecisionLLM(cfg, systemPrompt, userPrompt)
+  return callDecisionLLM(cfg, systemPrompt, userPrompt, chatSessionId)
 }
 
 export async function callLLMForAnalysis(userPrompt: string, chatSessionId?: string): Promise<string> {
@@ -77,8 +82,17 @@ export async function callLLMForAnalysis(userPrompt: string, chatSessionId?: str
 
   let result = ''
   try {
-    for await (const chunk of withTimeout(adapter.send({ prompt: userPrompt }), TIMEOUT.LLM_CALL)) {
-      if (chunk.type === 'text' || chunk.type === 'error') result += chunk.content
+    for await (const chunk of withTimeout(adapter.send({ prompt: userPrompt }), TIMEOUT.LLM_CALL, {
+      onTimeout: async () => {
+        const key = adapter.getRegistryKey()
+        if (key) await processRegistry.gracefulKillEntry(key)
+      },
+    })) {
+      if (chunk.type === 'text') {
+        result += chunk.content
+      } else if (chunk.type === 'error') {
+        throw new Error(chunk.content)
+      }
     }
   } finally {
     await adapter.close()
@@ -89,7 +103,7 @@ export async function callLLMForAnalysis(userPrompt: string, chatSessionId?: str
 }
 
 export async function callLLM(systemPrompt: string, userPrompt: string, chatSessionId?: string): Promise<string> {
-  const fast = await callDecisionLLMIfConfigured(systemPrompt, userPrompt)
+  const fast = await callDecisionLLMIfConfigured(systemPrompt, userPrompt, chatSessionId)
   if (fast !== null) return fast
 
   const combinedPrompt = `${systemPrompt}\n\n---\n\n用户输入：${userPrompt}\n\n你必须严格按照上述指令返回结果，不要说其他话。`
@@ -109,7 +123,12 @@ export async function callLLM(systemPrompt: string, userPrompt: string, chatSess
 
   let result = ''
   try {
-    for await (const chunk of withTimeout(adapter.send({ prompt: combinedPrompt }), TIMEOUT.LLM_CALL)) {
+    for await (const chunk of withTimeout(adapter.send({ prompt: combinedPrompt }), TIMEOUT.LLM_CALL, {
+      onTimeout: async () => {
+        const key = adapter.getRegistryKey()
+        if (key) await processRegistry.gracefulKillEntry(key)
+      },
+    })) {
       if (chunk.type === 'text') {
         result += chunk.content
       } else if (chunk.type === 'error') {

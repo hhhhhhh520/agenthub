@@ -60,6 +60,7 @@ export type PlanValidationErrorCode =
   | 'MISSING_FRONTEND_COVERAGE'
   | 'MISSING_BACKEND_AGENT_COVERAGE'
   | 'CAPABILITY_MISMATCH'
+  | 'INVALID_DECLARED_FILE'
   | 'OVERLAPPING_FILES_WITHOUT_DEPENDENCY'
   | 'MISSING_ACCEPTANCE_COMMAND'
   | 'UNSATISFIABLE_ACCEPTANCE_COMMAND'
@@ -295,6 +296,13 @@ function buildReachability(tasks: ScheduledTask[]): Map<string, Set<string>> {
   return memo
 }
 
+function isSafeRelativePlanPath(raw: string): boolean {
+  const s = raw.trim().replace(/\\/g, '/')
+  if (!s || s.startsWith('/') || /^[A-Za-z]:/.test(s) || /^\/\//.test(s)) return false
+  const parts = s.replace(/^\.\//, '').split('/').filter(Boolean)
+  return parts.length > 0 && !parts.some(p => p === '.' || p === '..')
+}
+
 export function compilePlan(input: CompilePlanInput): CompilePlanResult {
   const { rawPlan, requestText, specText, agents } = input
   const requireCodeAcceptance = input.requireCodeAcceptanceCommands ?? true
@@ -374,6 +382,16 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
       .filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
       .map(f => f.trim())
 
+    for (const filePath of declaredFiles) {
+      if (!isSafeRelativePlanPath(filePath)) {
+        errors.push({
+          code: 'INVALID_DECLARED_FILE',
+          taskId: rawKey,
+          message: `任务 #${rawKey} 声明了非法路径（禁止绝对路径或 .. 穿越）：${filePath}`,
+        })
+      }
+    }
+
     if (!taskId.startsWith('verify-') && declaredFiles.length > MAX_TASK_DECLARED_FILES) {
       errors.push({
         code: 'TASK_TOO_LARGE',
@@ -420,6 +438,16 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
           required: true,
           mustChange: true,
         }))
+
+    for (const d of deliverables) {
+      if (d.kind !== 'command-result' && !isSafeRelativePlanPath(d.path || '')) {
+        errors.push({
+          code: 'INVALID_DECLARED_FILE',
+          taskId: rawKey,
+          message: `任务 #${rawKey} 的 deliverables 包含非法路径：${d.path}`,
+        })
+      }
+    }
 
     const explicitAllowNoChange = rawTask.allow_no_change ?? rawTask.allowNoChange
     const allowNoChange = typeof explicitAllowNoChange === 'boolean'

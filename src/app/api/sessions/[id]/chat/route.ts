@@ -8,6 +8,7 @@ import { startSessionRun } from '@/lib/services/session-runner'
 import { maybeAutoTitleSession } from '@/lib/services/session-title'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
+import { hasLoneSurrogates } from '@/lib/utils'
 import type { TaskAttachment } from '@/lib/adapter/types'
 
 export async function POST(
@@ -18,15 +19,37 @@ export async function POST(
 
   let message: string, mentionAll: boolean | undefined, targetAgent: string | undefined, replyToId: string | undefined, regenerate: string | undefined, attachmentIds: string[] | undefined
   try {
-    ({ message, mentionAll, targetAgent, replyToId, regenerate, attachmentIds } = await request.json())
+    const body = await request.json()
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return new Response('Invalid JSON body', { status: 400 })
+    }
+    ({ message, mentionAll, targetAgent, replyToId, regenerate, attachmentIds } = body)
   } catch {
     return new Response('Invalid JSON body', { status: 400 })
+  }
+  if (message !== undefined && typeof message !== 'string') {
+    return new Response('message must be a string', { status: 400 })
+  }
+  if (mentionAll !== undefined && typeof mentionAll !== 'boolean') {
+    return new Response('mentionAll must be a boolean', { status: 400 })
+  }
+  if (targetAgent !== undefined && typeof targetAgent !== 'string') {
+    return new Response('targetAgent must be a string', { status: 400 })
+  }
+  if (regenerate !== undefined && typeof regenerate !== 'string') {
+    return new Response('regenerate must be a string', { status: 400 })
+  }
+  if (attachmentIds !== undefined && (!Array.isArray(attachmentIds) || !attachmentIds.every(id => typeof id === 'string'))) {
+    return new Response('attachmentIds must be an array of strings', { status: 400 })
   }
   // Allow empty message if attachments or regenerate are present
   if ((!message || typeof message !== 'string') && (!attachmentIds || attachmentIds.length === 0) && !regenerate) {
     return new Response('message is required and must be a string', { status: 400 })
   }
   message = message || ''
+  if (hasLoneSurrogates(message)) {
+    return new Response('message contains invalid UTF-16 surrogates', { status: 400 })
+  }
 
   // P3 #15: replyToId 必须指向当前会话内的消息；在拿锁/写消息前 fail-closed。
   if (replyToId !== undefined && typeof replyToId !== 'string') {
@@ -63,6 +86,12 @@ export async function POST(
       return Response.json(
         { error: '会话正忙（上一请求仍在执行），请稍后重试' },
         { status: 429, headers: { 'Retry-After': '60' } },
+      )
+    }
+    if ((err as { name?: unknown })?.name === 'AbortError') {
+      return Response.json(
+        { error: '请求已取消' },
+        { status: 499 },
       )
     }
     throw err
@@ -271,7 +300,11 @@ export async function POST(
                 sendEvent({ agentId: existingAgents[0].name, type: 'error', content: `执行失败: ${err instanceof Error ? err.message : String(err)}` })
               }
             } else {
-              const isCreateIntent = isCreateAgentIntent(message)
+              // Only hijack for create-agent flow in idle/done phases; during active
+              // alignment/execution phases, route through the orchestrator state machine.
+              const isCreateIntent =
+                (currentSession.phase === 'idle' || currentSession.phase === 'done')
+                && isCreateAgentIntent(message)
 
               if (isCreateIntent) {
                 await handleCreateAgent(message, sessionId, sendEvent)

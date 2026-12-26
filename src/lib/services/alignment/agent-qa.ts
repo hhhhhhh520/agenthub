@@ -40,7 +40,7 @@ export async function handleAgentQA(
 
   const history = await prisma.message.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' } })
   const originalRequest = history.find(m => m.role === 'user')?.rawContent || ''
-  const architectPlan = history.find(m => m.agentId === '架构师')?.rawContent || ''
+  const architectPlan = [...history].reverse().find(m => m.agentId === '架构师')?.rawContent || ''
 
   sendEvent({ agentId: 'orchestrator', type: 'status', content: '多个 Agent 正在整理问题...' })
 

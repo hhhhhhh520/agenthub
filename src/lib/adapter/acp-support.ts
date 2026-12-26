@@ -3,7 +3,9 @@
  * side-effect classification). Kept separate from the adapter so the main
  * connection/queue state machine stays within the 800-line architecture cap.
  */
+import { readFileSync } from 'fs'
 import type * as acp from '@agentclientprotocol/sdk'
+import type { AgentTask, StreamChunk } from './types'
 
 export class AcpTimeoutError extends Error {
   constructor(message: string) {
@@ -37,6 +39,84 @@ export function summarizeToolInput(update: acp.ToolCallUpdate | acp.ToolCall): R
   const raw = update.rawInput
   if (raw && typeof raw === 'object') return raw as Record<string, unknown>
   return {}
+}
+
+export function buildAcpPromptBlocks(
+  task: AgentTask,
+  systemPromptDelivery: 'system' | 'user',
+): acp.ContentBlock[] {
+  const blocks: acp.ContentBlock[] = []
+  const systemPrefix = systemPromptDelivery === 'user' && task.systemPrompt
+    ? `[角色设定]\n${task.systemPrompt}\n\n---\n\n`
+    : ''
+  blocks.push({ type: 'text', text: `${systemPrefix}${task.prompt}` })
+
+  const nonImage = (task.attachments || []).filter(a => !a.mimeType.startsWith('image/'))
+  if (nonImage.length > 0) {
+    const list = nonImage.map(a => `- ${a.filename} (${a.path})`).join('\n')
+    blocks.push({ type: 'text', text: `用户附带了以下文件，请使用工具读取：\n${list}` })
+  }
+  for (const attachment of (task.attachments || []).filter(a => a.mimeType.startsWith('image/'))) {
+    try {
+      blocks.push({
+        type: 'image',
+        data: readFileSync(attachment.path).toString('base64'),
+        mimeType: attachment.mimeType,
+      })
+    } catch {
+      // Missing attachment is not fatal; the prompt still proceeds.
+    }
+  }
+  return blocks
+}
+
+export function mapAcpSessionUpdate(update: acp.SessionUpdate): StreamChunk | null {
+  switch (update.sessionUpdate) {
+    case 'agent_message_chunk': {
+      const text = textOfContent(update.content)
+      if (!text) return null
+      // Claude Code plugins (e.g. mempalace) append a "Notice:" block after
+      // the answer. It is UI chrome, not task output; keeping it would put
+      // text after `VERIFY_RESULT: PASS` and fail the strict final-line gate.
+      if (/^\s*(?:>\s*)?(?:\*\*)?Notice(?:\*\*)?:/i.test(text)) {
+        return { type: 'status', content: 'plugin_notice' }
+      }
+      return { type: 'text', content: text }
+    }
+    case 'agent_thought_chunk': {
+      const text = textOfContent(update.content)
+      return text ? { type: 'thinking', content: text } : null
+    }
+    case 'tool_call': {
+      const rawInput = summarizeToolInput(update)
+      return {
+        type: 'tool_use',
+        content: update.title || update.kind || 'tool',
+        data: { toolName: update.title || update.kind || 'tool', toolInput: rawInput },
+      }
+    }
+    case 'tool_call_update': {
+      const text = (update.content || [])
+        .map(block => block.type === 'content' && block.content.type === 'text' ? block.content.text : '')
+        .filter(Boolean)
+        .join('\n')
+      return {
+        type: 'tool_result',
+        content: text || update.status || 'tool update',
+        data: { toolName: update.title || update.kind || 'tool' },
+      }
+    }
+    case 'plan': {
+      const entries = (update.entries || []).map(e => `- [${e.status}] ${e.content}`).join('\n')
+      return entries ? { type: 'status', content: `plan\n${entries}` } : null
+    }
+    case 'current_mode_update':
+      return { type: 'status', content: `mode:${update.currentModeId}` }
+    case 'session_info_update':
+      return update.title ? { type: 'status', content: `title:${update.title}` } : null
+    default:
+      return null
+  }
 }
 
 const READ_ONLY_TOOL_NAMES = new Set([

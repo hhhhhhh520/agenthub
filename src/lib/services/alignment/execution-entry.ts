@@ -229,8 +229,10 @@ export async function transitionToExecution(
   let atExec = false
   if (existingTasks.length === 0) {
     sendEvent({ agentId: 'orchestrator', type: 'status', content: '任务列表为空，正在自动拆解...' })
-    const ok = await handleArchitectPlan(userMessage || '', sessionId, agents, sendEvent)
-    if (!ok) return
+    await handleArchitectPlan(userMessage || '', sessionId, agents, sendEvent)
+    // handleArchitectPlan 已写入计划消息并进入 align_arch 等待用户「确认执行」，
+    // 绝不可直接继续自动执行未经批准的新计划。
+    return
   } else {
     const ensured = await ensureExecutableState(sessionId, { recordExecuteTrace: opts?.recordExecuteTrace })
     if (isSessionCancelled(sessionId)) {

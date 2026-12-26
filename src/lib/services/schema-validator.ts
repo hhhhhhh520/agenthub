@@ -1,3 +1,5 @@
+import { extractBalancedJsonValues } from '@/lib/contracts/json-extract'
+
 /**
  * Contract v1 §1.2 a (动作 5,降级版):
  * 上游 task.result 的 outputSchema 校验。
@@ -64,15 +66,22 @@ function extractLastJsonBlock(result: string): string | null {
   }
   if (lastFenced) return lastFenced
 
-  // fallback: 从末尾找最后一个独立的 { ... } JSON 对象
-  // 简单策略:从字符串末尾向前找最后一个 '{',然后向前匹配到对应的 '}'
-  // 注意:不做完整 JSON 解析,只做粗略括号匹配,真正解析交给调用方 JSON.parse
-  const lastOpenBrace = result.lastIndexOf('{')
-  if (lastOpenBrace === -1) return null
-  // 向后找最后一个 '}'
-  const lastCloseBrace = result.lastIndexOf('}')
-  if (lastCloseBrace <= lastOpenBrace) return null
+  // fallback: 扫描文本中所有成对闭合的裸 JSON 值（支持嵌套对象与字符串内花括号），取最后一个对象
+  const balanced = extractBalancedJsonValues(result)
+  for (let i = balanced.length - 1; i >= 0; i--) {
+    const val = balanced[i]
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      return JSON.stringify(val)
+    }
+  }
+  if (balanced.length > 0) {
+    return JSON.stringify(balanced[balanced.length - 1])
+  }
 
+  // 若存在未合法闭合的裸 `{...}`（如语法损坏），保留原始切片交由 JSON.parse 产出 parse-error
+  const lastOpenBrace = result.lastIndexOf('{')
+  const lastCloseBrace = result.lastIndexOf('}')
+  if (lastOpenBrace === -1 || lastCloseBrace <= lastOpenBrace) return null
   return result.slice(lastOpenBrace, lastCloseBrace + 1)
 }
 

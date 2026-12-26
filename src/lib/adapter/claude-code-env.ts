@@ -44,7 +44,7 @@ function defaultRoot(): string {
  * 权威投递终点——拒绝把鉴权头发往非 https / 非回环目标（http 明文可被链路窃听）。
  * 回环 http 放行以兼容本地协议桥（p5 local-anthropic-bridge 场景）。
  */
-function assertSafeBaseUrl(baseUrl: string): void {
+export function assertSafeBaseUrl(baseUrl: string): void {
   let url: URL
   try {
     url = new URL(baseUrl)

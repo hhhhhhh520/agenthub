@@ -71,6 +71,37 @@ function isTaskReviewAccepted(task: U14TaskRow): boolean {
   return parseReviewState(task.trace, { hasWorkspace: !!task.workspacePath })?.status === 'accepted'
 }
 
+/**
+ * Count prior upstream-rollback corrections in `trace` since the last explicit `redo`.
+ * Because `task-review-stage` resets `correctionCount` to 0 on completion, relying solely
+ * on `task.correctionCount` would allow a completed upstream task to bounce back infinitely.
+ */
+function countUpstreamRollbacksSinceRedo(trace: string | null | undefined): number {
+  if (!trace) return 0
+  try {
+    const entries = JSON.parse(trace)
+    if (!Array.isArray(entries)) return 0
+    let count = 0
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue
+      const ev = (entry as { event?: unknown; message?: unknown }).event
+      if (ev === 'redo') {
+        count = 0
+        continue
+      }
+      if (ev === 'correction') {
+        const msg = String((entry as { message?: unknown }).message || '')
+        if (msg.includes('上游缺陷阻塞') || msg.includes('报告上游阻塞') || msg.includes('阻塞反馈定向重置')) {
+          count++
+        }
+      }
+    }
+    return count
+  } catch {
+    return 0
+  }
+}
+
 interface PendingDbReset {
   input: ResetSingleTaskInput
   retryCount: number
@@ -360,7 +391,7 @@ export async function resetUpstreamForBlockedTask(
     selectedTasks.some(t =>
       (rootSet.has(t.id) && t.status !== 'completed')
       || (!rootSet.has(t.id) && !['completed', 'in_progress', 'pending'].includes(t.status))
-      || (t.correctionCount ?? 0) >= maxCorrections,
+      || Math.max(t.correctionCount ?? 0, countUpstreamRollbacksSinceRedo(t.trace)) >= maxCorrections,
     )
   ) {
     return false

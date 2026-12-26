@@ -25,6 +25,7 @@ import {
   compilePlan,
   parseArchitectPlanOutput,
 } from '../plan-compiler'
+import { stripBrokenJsonFences } from '../architect-plan-prompts'
 import {
   MAX_REPLAN_ROUNDS,
   buildPlanId,
@@ -102,7 +103,9 @@ export async function handleArchitectPlan(
 
       let currentSessionId = archCliSessionId || member?.cliSessionId || undefined
       let candidateOutput = firstResult
-      let preservedArchText = firstResult
+      // Never initialize preservedArchText with raw `firstResult` (which may hold broken
+      // or rejected plan.json); extract clean non-JSON prose only.
+      let preservedArchText = ''
       let compiledOk = false
       let lastDiagnostics: string[] = []
 
@@ -117,7 +120,7 @@ export async function handleArchitectPlan(
             agents,
           })
           if (compiled.ok) {
-            architectureSummary = architectureMd || (preservedArchText !== candidateOutput ? preservedArchText : '')
+            architectureSummary = architectureMd || preservedArchText
             scheduledTasks = compiled.plan.tasks.map(t => t.scheduled)
             for (const item of compiled.plan.tasks) {
               contractsByTaskId.set(item.scheduled.id, item.contract)
@@ -127,6 +130,10 @@ export async function handleArchitectPlan(
           }
           lastDiagnostics = compiled.errors.map(e => `[${e.code}] ${e.message}`)
         } catch (parseErr) {
+          if (!preservedArchText) {
+            const stripped = stripBrokenJsonFences(candidateOutput)
+            if (stripped) preservedArchText = stripped
+          }
           lastDiagnostics = [`[JSON_PARSE_ERROR] ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`]
         }
 
@@ -264,6 +271,22 @@ export async function handleArchitectPlan(
     }
 
     await prisma.$transaction(async (tx) => {
+      // When replanning during alignment (before any task has executed), clear stale
+      // unapproved pending tasks so old draft tasks don't accumulate alongside the new plan.
+      if (typeof tx.task.findMany === 'function' && typeof tx.task.deleteMany === 'function') {
+        const existingInSession = await tx.task.findMany({
+          where: { sessionId },
+          select: { id: true, status: true },
+        })
+        if (
+          Array.isArray(existingInSession)
+          && existingInSession.length > 0
+          && existingInSession.every(t => t.status === 'pending')
+        ) {
+          await tx.task.deleteMany({ where: { sessionId, status: 'pending' } })
+        }
+      }
+
       for (const task of scheduledTasks) {
         const initialTrace = contractTraces.get(task.id)
         await tx.task.create({

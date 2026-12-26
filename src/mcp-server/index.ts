@@ -2,8 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { PrismaClient } from '../generated/prisma/client'
 import { PrismaLibSql } from '@prisma/adapter-libsql'
-import { readFileSync } from 'fs'
-import { resolve } from 'path'
+import { readFileSync, statSync } from 'fs'
+import { relative, resolve } from 'path'
 import { z } from 'zod'
 
 // 独立 Prisma 初始化（不依赖 Next.js）
@@ -21,7 +21,10 @@ const WORK_DIR = resolve(process.env.AGENTHUB_WORK_DIR || '.')
 
 import { isPathSafe as _isPathSafe } from '../lib/path-safety'
 import { listProjectFiles } from '../lib/list-dir'
+import { isSensitivePath } from '../lib/services/sensitive-paths'
 import { buildChannelQuery } from './message-channel'
+
+const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
 
 function isPathSafe(filePath: string): boolean {
   return _isPathSafe(filePath, WORK_DIR)
@@ -42,7 +45,18 @@ server.tool(
     if (!isPathSafe(fullPath)) {
       return { content: [{ type: 'text', text: '错误：路径超出项目目录' }] }
     }
+    const relPath = relative(WORK_DIR, fullPath).replace(/\\/g, '/')
+    if (isSensitivePath(filePath) || isSensitivePath(relPath)) {
+      return { content: [{ type: 'text', text: '错误：禁止读取敏感文件（如 .env、密钥或数据库文件）' }] }
+    }
     try {
+      const stat = statSync(fullPath)
+      if (!stat.isFile()) {
+        return { content: [{ type: 'text', text: '错误：目标不是普通文件' }] }
+      }
+      if (stat.size > MAX_ARTIFACT_BYTES) {
+        return { content: [{ type: 'text', text: `错误：文件过大（${stat.size} 字节，上限 ${MAX_ARTIFACT_BYTES} 字节）` }] }
+      }
       const content = readFileSync(fullPath, 'utf-8')
       return { content: [{ type: 'text', text: content }] }
     } catch (err) {

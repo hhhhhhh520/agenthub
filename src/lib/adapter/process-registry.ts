@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'child_process'
+import { execFileSync, spawn, type ChildProcess } from 'child_process'
 import { isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
 import { terminateProcessTreeConfirmed } from './process-tree'
 
@@ -65,9 +65,10 @@ const IDLE_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes
  */
 export const NO_DATA_TIMEOUT_MS = 6 * 60 * 1000
 
-// Use globalThis to survive Next.js dev mode hot reloads
+// Use globalThis unconditionally so Next.js/Turbopack route bundles share one state
 declare global {
   var __processRegistry: Map<string, ProcessEntry> | undefined
+  var __processRegistryRequestIdToKey: Map<string, string> | undefined
   var __processRegistryCleanupTimer: ReturnType<typeof setInterval> | undefined
   var __processRegistryShutdownRegistered: boolean | undefined
 }
@@ -76,13 +77,18 @@ class ProcessRegistry {
   private registry: Map<string, ProcessEntry>
   private cleanupTimer: ReturnType<typeof setInterval> | null = null
   // 反向索引：requestId -> registryKey，供 permission 路由按 requestId 精确投递
-  private requestIdToKey = new Map<string, string>()
+  private requestIdToKey: Map<string, string>
 
   constructor() {
     if (!globalThis.__processRegistry) {
       globalThis.__processRegistry = new Map<string, ProcessEntry>()
     }
     this.registry = globalThis.__processRegistry
+
+    if (!globalThis.__processRegistryRequestIdToKey) {
+      globalThis.__processRegistryRequestIdToKey = new Map<string, string>()
+    }
+    this.requestIdToKey = globalThis.__processRegistryRequestIdToKey
 
     if (!globalThis.__processRegistryCleanupTimer) {
       this.cleanupTimer = setInterval(() => this.cleanupIdle(), 60_000)
@@ -160,7 +166,8 @@ class ProcessRegistry {
       sessionId: config.sessionId || null,
       lastActive: Date.now(),
       alive: true,
-      state: 'idle',
+      // External ACP processes are single-turn active runs, never idle pool members.
+      state: 'working',
       workDir: config.workDir,
       permissionMode: config.permissionMode || 'default',
       cleanedUp: false,
@@ -503,6 +510,16 @@ class ProcessRegistry {
     return false
   }
 
+  /** Terminate a single registered entry by key and await process-tree confirmation. */
+  async terminateByKey(
+    key: string,
+    opts?: { graceMs?: number; forceMs?: number },
+  ): Promise<boolean> {
+    const entry = this.registry.get(key)
+    if (!entry) return true
+    return this.terminateEntry(key, entry, opts)
+  }
+
   /** 按 chat session 取消所有归属进程，返回逐 entry 结果（不删 DB，只终止进程）。 */
   async cancelByOwnerSession(
     sessionId: string,
@@ -619,8 +636,9 @@ class ProcessRegistry {
 
     const overflow = this.registry.size - MAX_PROCESSES
     if (overflow > 0) {
+      // Never evict active working ACP turns when pool size exceeds MAX_PROCESSES.
       const candidates = Array.from(this.registry.entries())
-        .filter(([, entry]) => !entry.cancelled && !entry.terminationUnconfirmed)
+        .filter(([, entry]) => entry.state !== 'working' && !entry.cancelled && !entry.terminationUnconfirmed)
       candidates.sort((a, b) => a[1].lastActive - b[1].lastActive)
       for (const [key, entry] of candidates.slice(0, overflow)) {
         this.killEntryIfCurrent(key, entry)
@@ -648,23 +666,34 @@ class ProcessRegistry {
       const pid = entry.process.pid
       if (pid) {
         if (process.platform === 'win32') {
-          spawnDetachedTaskkill(['/pid', pid.toString(), '/T', '/F'])
+          try {
+            execFileSync('taskkill', ['/pid', pid.toString(), '/T', '/F'], {
+              timeout: 2_000,
+              stdio: 'ignore',
+              windowsHide: true,
+            })
+          } catch {
+            spawnDetachedTaskkill(['/pid', pid.toString(), '/T', '/F'])
+          }
         } else {
           try { process.kill(-pid, 'SIGTERM') } catch {}
         }
       }
+      this.cleanupEntry(entry)
     }
 
-    setTimeout(() => {
+    if (process.platform === 'win32') {
+      this.registry.clear()
+      this.requestIdToKey.clear()
+      return
+    }
+
+    const timer = setTimeout(() => {
       for (const [, entry] of this.registry) {
         if (entry.alive && entry.process.exitCode === null) {
           const pid = entry.process.pid
           if (pid) {
-            if (process.platform === 'win32') {
-              spawnDetachedTaskkill(['/pid', pid.toString(), '/T', '/F'])
-            } else {
-              try { process.kill(-pid, 'SIGKILL') } catch {}
-            }
+            try { process.kill(-pid, 'SIGKILL') } catch {}
           }
         }
         this.cleanupEntry(entry)
@@ -672,6 +701,7 @@ class ProcessRegistry {
       this.registry.clear()
       this.requestIdToKey.clear()
     }, 5000)
+    timer.unref?.()
   }
 }
 

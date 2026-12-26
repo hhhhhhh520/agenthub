@@ -20,9 +20,31 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const { title, type, agentIds, projectDir, permissionMode } = await request.json()
+  let body: Record<string, unknown>
+  try {
+    const parsed = await request.json()
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+    body = parsed as Record<string, unknown>
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+  }
+  const { title, type, agentIds, projectDir, permissionMode } = body
+  if (title !== undefined && typeof title !== 'string') {
+    return NextResponse.json({ error: 'title must be a string' }, { status: 400 })
+  }
   if (title && hasLoneSurrogates(title)) {
     return NextResponse.json({ error: '标题包含无效编码，请使用 UTF-8 编码发送请求' }, { status: 400 })
+  }
+  if (type !== undefined && type !== 'group' && type !== 'private') {
+    return NextResponse.json({ error: 'type must be group or private' }, { status: 400 })
+  }
+  if (projectDir !== undefined && typeof projectDir !== 'string') {
+    return NextResponse.json({ error: 'projectDir must be a string' }, { status: 400 })
+  }
+  if (projectDir && hasLoneSurrogates(projectDir)) {
+    return NextResponse.json({ error: '项目目录包含无效编码，请使用 UTF-8 编码发送请求' }, { status: 400 })
   }
   if (permissionMode !== undefined && !isPermissionMode(permissionMode)) {
     return NextResponse.json({ error: 'permissionMode must be default or auto' }, { status: 400 })

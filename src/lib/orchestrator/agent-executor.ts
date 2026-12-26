@@ -103,6 +103,17 @@ const AGENT_BEHAVIOR_RULES = `<role>你是 AgentHub 平台上的独立 Agent，�
 ⏳ 下一步：编写 API 接口"
 </milestone_report>`
 
+const globalForAgentStatus = globalThis as unknown as {
+  __agenthubActiveAgentRuns?: Map<string, number>
+  __agenthubWorkingSyncPromises?: Map<string, Promise<void>>
+}
+const activeAgentRuns =
+  globalForAgentStatus.__agenthubActiveAgentRuns
+  ?? (globalForAgentStatus.__agenthubActiveAgentRuns = new Map<string, number>())
+const workingSyncPromises =
+  globalForAgentStatus.__agenthubWorkingSyncPromises
+  ?? (globalForAgentStatus.__agenthubWorkingSyncPromises = new Map<string, Promise<void>>())
+
 async function updateAgentSessionStatus(
   sessionId: string | undefined,
   agentId: string | undefined,
@@ -110,18 +121,43 @@ async function updateAgentSessionStatus(
   status: string,
 ) {
   if (!sessionId) return
-  try {
-    if (agentId) {
-      await prisma.sessionMember.updateMany({ where: { sessionId, agentId }, data: { status } })
-    } else {
-      const agent = await prisma.agent.findFirst({ where: { name: agentName }, select: { id: true } })
-      if (agent) {
-        await prisma.sessionMember.updateMany({ where: { sessionId, agentId: agent.id }, data: { status } })
-      }
+  const key = `${sessionId}:${agentId || agentName}`
+  if (status === 'working') {
+    const next = (activeAgentRuns.get(key) ?? 0) + 1
+    activeAgentRuns.set(key, next)
+    if (next > 1) {
+      // Wait for the first concurrent task's DB 'working' transition to land
+      // so sibling tasks observe consistent status and deterministic dispatch ordering.
+      await workingSyncPromises.get(key)
+      return
     }
-  } catch (err) {
-    console.warn(`[updateAgentSessionStatus] Failed to update status for ${agentName}: ${err}`)
+  } else if (status === 'idle') {
+    const prev = activeAgentRuns.get(key) ?? 0
+    if (prev > 1) {
+      activeAgentRuns.set(key, prev - 1)
+      return
+    }
+    activeAgentRuns.delete(key)
+    workingSyncPromises.delete(key)
   }
+  const writePromise = (async () => {
+    try {
+      if (agentId) {
+        await prisma.sessionMember.updateMany({ where: { sessionId, agentId }, data: { status } })
+      } else {
+        const agent = await prisma.agent.findFirst({ where: { name: agentName }, select: { id: true } })
+        if (agent) {
+          await prisma.sessionMember.updateMany({ where: { sessionId, agentId: agent.id }, data: { status } })
+        }
+      }
+    } catch (err) {
+      console.warn(`[updateAgentSessionStatus] Failed to update status for ${agentName}: ${err}`)
+    }
+  })()
+  if (status === 'working') {
+    workingSyncPromises.set(key, writePromise)
+  }
+  await writePromise
 }
 
 function parseAgentTools(tools?: string): string[] {
@@ -245,77 +281,77 @@ export async function executeTaskBatch(
           systemPrompt,
         })
 
-        const safeDescription = escapeContractTags(task.description)
-        const safeDeclaredFiles = task.declaredFiles?.map(f => escapeContractTags(f)) ?? []
-        const safeAllowedScopes = task.allowedScopes?.map(s => escapeContractTags(s)) ?? []
-        const schemaHint = task.outputSchema
-          ? `\n\n[产出格式]（建议，soft 非硬门）如方便，请在最终回复末尾附上一个 \`\`\`json 代码块，字段包含：${escapeContractTags(task.outputSchema)}。blocked_reason 仅在阻断当前任务自身验收时填写，属于下游任务的未实现项必须留空字符串 ""。`
-          : '\n\n[阻塞约定] 若当前任务被真实缺陷或外部条件阻塞无法验收，请在回复末尾附 ```json 代码块并填写非空 blocked_reason；属于后续下游任务尚未实现的功能不要填 blocked_reason。'
-        const completionGuard = !task.id.startsWith('verify-') && (task.declaredFiles ?? []).some(f => CODE_FILE_RE.test(f))
-          ? NON_VERIFY_COMPLETION_GUARD
-          : ''
-
-        const fileConstraint = safeDeclaredFiles.length > 0
-          ? `[任务边界] 只能修改: ${safeDeclaredFiles.join(', ')}。禁止修改其他文件${safeAllowedScopes.length > 0 ? `；允许在目录范围 [${safeAllowedScopes.join(', ')}] 内新增普通文件（敏感路径除外）` : ''}。\n\n`
-          : ''
-
-        let sharedTruthConstraint = ''
-        if (chatSessionId) {
-          try {
-            const archPath = getSessionArchitecturePath(chatSessionId)
-            if (existsSync(archPath)) {
-              sharedTruthConstraint = `[共享事实源] 架构方案已落盘：${escapeContractTags(archPath)}（动手前先 Read 该文件）。若工作区存在 docs/api-contract.md 或共享契约/类型文件，接口路径、字段名、SSE 事件名以这些实际文件为准。\n\n`
-            }
-          } catch {
-            // Best effort: missing/unreadable workspace root never blocks task dispatch.
-          }
-        }
-
-        let hasCodeSkeleton = false
-        const depParts = task.dependencies
-          .map(depId => {
-            const upstreamResult = results.get(depId)?.result
-            const meta = taskMetaMap.get(depId)
-            const skeleton = meta?.codeSkeleton?.trim()
-            if (!upstreamResult && !skeleton) return null
-            if (skeleton) hasCodeSkeleton = true
-            const name = escapeContractTags(meta?.description ?? depId)
-            const safeOutputSchema = meta?.outputSchema ? escapeContractTags(meta.outputSchema) : ''
-            const schemaAttr = safeOutputSchema ? ` output_schema=${JSON.stringify(safeOutputSchema)}` : ''
-            return {
-              name,
-              schemaAttr,
-              skeleton: skeleton ? escapeContractTags(skeleton) : undefined,
-              summary: upstreamResult ? escapeContractTags(upstreamResult) : undefined,
-            }
-          })
-          .filter((d): d is NonNullable<typeof d> => !!d)
-
-        const AUTHORITATIVE_HEADER =
-          '<authoritative_input>\n' +
-          '以下是 orchestrator 本轮注入的权威输入(依赖产出 + 任务边界 + 任务描述)。\n' +
-          '如与你之前会话历史冲突,**以下内容为准**,历史记录作废。\n\n'
-        const AUTHORITATIVE_FOOTER = '\n</authoritative_input>'
-        const MAX_PROMPT_LEN = hasCodeSkeleton ? 12_000 : 4_000
-        const wrapperLen = AUTHORITATIVE_HEADER.length + AUTHORITATIVE_FOOTER.length
-        const tailLen = (fileConstraint + sharedTruthConstraint + safeDescription + schemaHint + completionGuard).length
-        const depBudget = Math.max(0, MAX_PROMPT_LEN - wrapperLen - tailLen)
-        const composedDeps = composeDependencyPrefix(depParts, depBudget)
-        if (composedDeps.truncated) {
-          console.warn(
-            `[executeTaskBatch] 依赖块已按依赖配额截断: skeleton=${composedDeps.skeletonChars} chars, summary=${composedDeps.summaryChars} chars, deps=${depParts.length}`,
-          )
-        }
-        const prompt = AUTHORITATIVE_HEADER
-          + composedDeps.prefix
-          + fileConstraint
-          + sharedTruthConstraint
-          + safeDescription
-          + schemaHint
-          + completionGuard
-          + AUTHORITATIVE_FOOTER
-
         try {
+          const safeDescription = escapeContractTags(task.description)
+          const safeDeclaredFiles = task.declaredFiles?.map(f => escapeContractTags(f)) ?? []
+          const safeAllowedScopes = task.allowedScopes?.map(s => escapeContractTags(s)) ?? []
+          const schemaHint = task.outputSchema
+            ? `\n\n[产出格式]（建议，soft 非硬门）如方便，请在最终回复末尾附上一个 \`\`\`json 代码块，字段包含：${escapeContractTags(task.outputSchema)}。blocked_reason 仅在阻断当前任务自身验收时填写，属于下游任务的未实现项必须留空字符串 ""。`
+            : '\n\n[阻塞约定] 若当前任务被真实缺陷或外部条件阻塞无法验收，请在回复末尾附 ```json 代码块并填写非空 blocked_reason；属于后续下游任务尚未实现的功能不要填 blocked_reason。'
+          const completionGuard = !task.id.startsWith('verify-') && (task.declaredFiles ?? []).some(f => CODE_FILE_RE.test(f))
+            ? NON_VERIFY_COMPLETION_GUARD
+            : ''
+
+          const fileConstraint = safeDeclaredFiles.length > 0
+            ? `[任务边界] 只能修改: ${safeDeclaredFiles.join(', ')}。禁止修改其他文件${safeAllowedScopes.length > 0 ? `；允许在目录范围 [${safeAllowedScopes.join(', ')}] 内新增普通文件（敏感路径除外）` : ''}。\n\n`
+            : ''
+
+          let sharedTruthConstraint = ''
+          if (chatSessionId) {
+            try {
+              const archPath = getSessionArchitecturePath(chatSessionId)
+              if (existsSync(archPath)) {
+                sharedTruthConstraint = `[共享事实源] 架构方案已落盘：${escapeContractTags(archPath)}（动手前先 Read 该文件）。若工作区存在 docs/api-contract.md 或共享契约/类型文件，接口路径、字段名、SSE 事件名以这些实际文件为准。\n\n`
+              }
+            } catch {
+              // Best effort: missing/unreadable workspace root never blocks task dispatch.
+            }
+          }
+
+          let hasCodeSkeleton = false
+          const depParts = task.dependencies
+            .map(depId => {
+              const upstreamResult = results.get(depId)?.result
+              const meta = taskMetaMap.get(depId)
+              const skeleton = meta?.codeSkeleton?.trim()
+              if (!upstreamResult && !skeleton) return null
+              if (skeleton) hasCodeSkeleton = true
+              const name = escapeContractTags(meta?.description ?? depId)
+              const safeOutputSchema = meta?.outputSchema ? escapeContractTags(meta.outputSchema) : ''
+              const schemaAttr = safeOutputSchema ? ` output_schema=${JSON.stringify(safeOutputSchema)}` : ''
+              return {
+                name,
+                schemaAttr,
+                skeleton: skeleton ? escapeContractTags(skeleton) : undefined,
+                summary: upstreamResult ? escapeContractTags(upstreamResult) : undefined,
+              }
+            })
+            .filter((d): d is NonNullable<typeof d> => !!d)
+
+          const AUTHORITATIVE_HEADER =
+            '<authoritative_input>\n' +
+            '以下是 orchestrator 本轮注入的权威输入(依赖产出 + 任务边界 + 任务描述)。\n' +
+            '如与你之前会话历史冲突,**以下内容为准**,历史记录作废。\n\n'
+          const AUTHORITATIVE_FOOTER = '\n</authoritative_input>'
+          const MAX_PROMPT_LEN = hasCodeSkeleton ? 12_000 : 4_000
+          const wrapperLen = AUTHORITATIVE_HEADER.length + AUTHORITATIVE_FOOTER.length
+          const tailLen = (fileConstraint + sharedTruthConstraint + safeDescription + schemaHint + completionGuard).length
+          const depBudget = Math.max(0, MAX_PROMPT_LEN - wrapperLen - tailLen)
+          const composedDeps = composeDependencyPrefix(depParts, depBudget)
+          if (composedDeps.truncated) {
+            console.warn(
+              `[executeTaskBatch] 依赖块已按依赖配额截断: skeleton=${composedDeps.skeletonChars} chars, summary=${composedDeps.summaryChars} chars, deps=${depParts.length}`,
+            )
+          }
+          const prompt = AUTHORITATIVE_HEADER
+            + composedDeps.prefix
+            + fileConstraint
+            + sharedTruthConstraint
+            + safeDescription
+            + schemaHint
+            + completionGuard
+            + AUTHORITATIVE_FOOTER
+
           for await (const chunk of withTimeout(
             adapter.send({
               prompt,
@@ -334,7 +370,9 @@ export async function executeTaskBatch(
               },
             },
           )) {
-            if (chunk.type === 'session') {
+            if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
+              result = ''
+            } else if (chunk.type === 'session') {
               capturedSessionId = chunk.content
             } else if (chunk.type === 'text') {
               result += chunk.content
@@ -441,7 +479,9 @@ export async function executeSingleAgent(
           },
         },
       )) {
-        if (chunk.type === 'session') {
+        if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
+          result = ''
+        } else if (chunk.type === 'session') {
           capturedSessionId = chunk.content
         } else if (chunk.type === 'text') {
           result += chunk.content
@@ -522,7 +562,8 @@ export async function runDiscussion(
               },
             },
           )) {
-            if (chunk.type === 'text') result += chunk.content
+            if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') result = ''
+          else if (chunk.type === 'text') result += chunk.content
             onChunk(agent.name, chunk)
           }
         } finally {

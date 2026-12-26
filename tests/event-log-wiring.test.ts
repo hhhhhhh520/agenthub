@@ -161,7 +161,10 @@ describe('redo 路由 × event-log 接线（§3.1 "redo 改 SSE"）', () => {
     )
     expect(res.status).toBe(200)
 
-    expect(mockCreateEventLogger).toHaveBeenCalledWith('s1')
+    expect(mockCreateEventLogger).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({ stream: expect.any(Function) }),
+    )
     expect(flushSpy).toHaveBeenCalledTimes(1)
     // 关键断言：handleExecution 收到的 sendEvent 就是 logger.sendEvent（noop 已退役）——
     // 执行链路发出的 thinking 走到了 logger（由 flush 前的真实调用链证明）

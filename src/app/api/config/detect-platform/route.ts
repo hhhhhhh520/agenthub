@@ -4,6 +4,7 @@ import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { homedir } from 'os'
 import { detectCLIPlatform, detectCLIPlatforms } from '@/lib/cli-detect'
+import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 
 function detectDefaultModel(): string {
   // 1. 从 ~/.claude/settings.json 读取 ANTHROPIC_MODEL
@@ -17,7 +18,12 @@ function detectDefaultModel(): string {
 
   // 2. 从 claude config get model 获取
   try {
-    const model = execSync('claude config get model', { timeout: 3000, stdio: 'pipe' }).toString().trim()
+    const model = execSync('claude config get model', {
+      timeout: 3000,
+      stdio: 'pipe',
+      windowsHide: true,
+      env: buildSanitizedChildEnv(),
+    }).toString().trim()
     if (model && !model.includes('not set')) return model.replace(/\[.*?\]/g, '')
   } catch {}
 

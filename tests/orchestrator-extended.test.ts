@@ -108,12 +108,11 @@ describe('callLLMForAnalysis', () => {
     await expect(callLLMForAnalysis('test')).rejects.toThrow('LLM returned empty response')
   })
 
-  it('collects error chunks as result', async () => {
+  it('throws on error chunks instead of returning error text as analysis', async () => {
     mockAdapterSend.mockImplementation(async function* () {
       yield { type: 'error', content: 'something went wrong' }
     })
-    const result = await callLLMForAnalysis('test')
-    expect(result).toBe('something went wrong')
+    await expect(callLLMForAnalysis('test')).rejects.toThrow('something went wrong')
   })
 })
 

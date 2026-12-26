@@ -11,6 +11,8 @@ import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
 import { markSessionDeleting, clearSessionDeleting, isSessionDeleting } from '@/lib/session-lifecycle'
 import { acquireSessionLock, isSessionLocked, waitForSessionUnlock } from '@/lib/session-lock'
 import { isSessionRunning } from '@/lib/services/session-runner'
+import { clearEventLogSession } from '@/lib/services/event-log'
+import { sessionEventBus } from '@/lib/services/session-event-bus'
 import { isPermissionMode } from '@/lib/permission-mode'
 import { samePath } from '@/lib/u14/paths'
 
@@ -98,8 +100,31 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  const body = await request.json()
+  let body: Record<string, unknown>
+  try {
+    const parsed = await request.json()
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+    body = parsed as Record<string, unknown>
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+  }
   const { projectDir } = body
+  if (projectDir !== undefined) {
+    if (typeof projectDir !== 'string') {
+      return NextResponse.json({ error: 'projectDir must be a string' }, { status: 400 })
+    }
+    if (hasLoneSurrogates(projectDir)) {
+      return NextResponse.json({ error: '项目目录包含无效编码，请使用 UTF-8 编码发送请求' }, { status: 400 })
+    }
+  }
+  if (body.isPinned !== undefined && typeof body.isPinned !== 'boolean') {
+    return NextResponse.json({ error: 'isPinned must be a boolean' }, { status: 400 })
+  }
+  if (body.isArchived !== undefined && typeof body.isArchived !== 'boolean') {
+    return NextResponse.json({ error: 'isArchived must be a boolean' }, { status: 400 })
+  }
 
   // projectDir changes race with review actions; hold the same session lock.
   let release: (() => void) | undefined
@@ -284,6 +309,8 @@ export async function DELETE(
     }
 
     await prisma.session.delete({ where: { id } })
+    clearEventLogSession(id)
+    sessionEventBus.clearRecentTerminal(id)
     clearSessionCancel(id)
     return NextResponse.json({ success: true })
   } finally {

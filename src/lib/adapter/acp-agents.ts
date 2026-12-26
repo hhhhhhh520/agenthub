@@ -10,7 +10,7 @@ import {
 import { getWorkspaceRoot } from '@/lib/contracts/workspace-config'
 import { buildOpenCodePermissionConfig } from './opencode-permissions'
 import { buildOpencodeProviderConfig } from './opencode-config'
-import { claudeSettingsEnv } from './claude-code-env'
+import { assertSafeBaseUrl, claudeSettingsEnv } from './claude-code-env'
 
 export class AcpUnavailableError extends Error {
   constructor(
@@ -27,7 +27,8 @@ export interface AcpLaunchSpec {
   platform: AgentPlatform
   command: string
   args: string[]
-  env: Record<string, string>
+  /** Env overrides passed to `buildSanitizedChildEnv` (`undefined` explicitly strips inherited host vars). */
+  env: Record<string, string | undefined>
   /** How this adapter can receive the role/system prompt in ACP v1. */
   preferredSystemPromptDelivery: 'system' | 'user'
   /** Provider-resolved model id injected through platform config. */
@@ -129,7 +130,7 @@ export function buildOpenCodeAcpEnv(opts: AcpLaunchOptions = {}): Record<string,
  * ~/.config/opencode/{AGENTS.md,opencode.json}. Set
  * AGENTHUB_OPENCODE_INHERIT_USER_CONFIG=on as an explicit escape hatch.
  */
-export function buildOpenCodeIsolationEnv(): Record<string, string> {
+export function buildOpenCodeIsolationEnv(): Record<string, string | undefined> {
   const inherit = (process.env.AGENTHUB_OPENCODE_INHERIT_USER_CONFIG || '').trim().toLowerCase()
   if (inherit === 'on' || inherit === '1' || inherit === 'true') return {}
   const configHome = join(getWorkspaceRoot(), '.opencode-isolated-config')
@@ -140,6 +141,9 @@ export function buildOpenCodeIsolationEnv(): Record<string, string> {
   }
   return {
     XDG_CONFIG_HOME: configHome,
+    OPENCODE_CONFIG: undefined,
+    OPENCODE_CONFIG_DIR: undefined,
+    OPENCODE_CONFIG_CONTENT: undefined,
     OPENCODE_DISABLE_CLAUDE_CODE: '1',
     OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: '1',
     OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: '1',
@@ -220,10 +224,10 @@ export function buildAcpLaunchSpec(
       command: executable,
       args: ['acp'],
       env: {
+        ...buildOpenCodeIsolationEnv(),
         ...(Object.keys(built.config).length > 0
           ? { OPENCODE_CONFIG_CONTENT: JSON.stringify(built.config) }
           : {}),
-        ...buildOpenCodeIsolationEnv(),
       },
       preferredSystemPromptDelivery: 'user',
       defaultModel: built.defaultModel,
@@ -255,7 +259,10 @@ export function buildAcpLaunchSpec(
       CLAUDE_AGENT_ACP_PROTOCOL: 'v1',
     }
     if (opts.apiKey) env.ANTHROPIC_API_KEY = opts.apiKey
-    if (opts.baseUrl) env.ANTHROPIC_BASE_URL = opts.baseUrl
+    if (opts.baseUrl) {
+      assertSafeBaseUrl(opts.baseUrl)
+      env.ANTHROPIC_BASE_URL = opts.baseUrl
+    }
     return {
       platform,
       command: process.execPath,

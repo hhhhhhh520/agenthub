@@ -41,25 +41,27 @@ interface FenceBlock {
   innerEnd: number
   /** Offset just past the closing fence line (exclusive, includes trailing newline when present). */
   end: number
-  /** Normalized lowercase fence language tag (empty string for bare ```). */
+  /** Number of opening backticks (>= 3). */
+  fenceLen: number
+  /** Normalized lowercase fence language tag (first token of info string; empty for bare fence). */
   lang: string
   inner: string
 }
 
-const FENCE_ANY_OPEN_LINE_RE = /^\s*```([a-zA-Z0-9_+-]*)\s*$/
-const FENCE_JSON_OPEN_LINE_RE = /^\s*```(?:json|JSON)?\s*$/
-const FENCE_CLOSE_LINE_RE = /^\s*```\s*$/
+// CommonMark backtick fences: 3+ backticks, optional info string (without backticks).
+const FENCE_ANY_OPEN_LINE_RE = /^\s*(`{3,})([^`]*)$/
+const FENCE_JSON_OPEN_LINE_RE = /^\s*`{3,}(?:json|JSON)?(?:\s+[^`]*)?$/
+const FENCE_CLOSE_LINE_RE = /^\s*(`{3,})\s*$/
 
 /**
- * Scan all standalone Markdown fence blocks across every language tag (not inline
- * triple-backticks inside prose). Tracking non-JSON fences (e.g. ```python, ```ts)
- * prevents their closing ``` line from being misread as a new opening fence that
- * swallows subsequent architecture prose.
+ * Scan all standalone CommonMark backtick fence blocks across every language tag
+ * (supporting 4+ backtick fences and parameterized info strings like ```ts title="a.ts").
  */
 function scanLineFences(rawOutput: string): FenceBlock[] {
   const blocks: FenceBlock[] = []
   let openStart = -1
   let innerStart = -1
+  let openFenceLen = 0
   let openLang = ''
   let offset = 0
   for (const rawLine of rawOutput.split('\n')) {
@@ -69,30 +71,86 @@ function scanLineFences(rawOutput: string): FenceBlock[] {
       const openMatch = FENCE_ANY_OPEN_LINE_RE.exec(content)
       if (openMatch) {
         openStart = offset
-        openLang = (openMatch[1] || '').toLowerCase()
+        openFenceLen = openMatch[1].length
+        const info = (openMatch[2] || '').trim()
+        openLang = (info.split(/\s+/)[0] || '').toLowerCase()
         innerStart = Math.min(rawOutput.length, lineEnd + 1)
       }
-    } else if (FENCE_CLOSE_LINE_RE.test(content)) {
-      const end = Math.min(rawOutput.length, lineEnd + 1)
-      blocks.push({
-        start: openStart,
-        innerStart,
-        innerEnd: offset,
-        end,
-        lang: openLang,
-        inner: rawOutput.slice(innerStart, offset).trim(),
-      })
-      openStart = -1
-      innerStart = -1
-      openLang = ''
+    } else {
+      const closeMatch = FENCE_CLOSE_LINE_RE.exec(content)
+      if (closeMatch && closeMatch[1].length >= openFenceLen) {
+        const end = Math.min(rawOutput.length, lineEnd + 1)
+        blocks.push({
+          start: openStart,
+          innerStart,
+          innerEnd: offset,
+          end,
+          fenceLen: openFenceLen,
+          lang: openLang,
+          inner: rawOutput.slice(innerStart, offset).trim(),
+        })
+        openStart = -1
+        innerStart = -1
+        openFenceLen = 0
+        openLang = ''
+      }
     }
     offset = lineEnd + 1
   }
   return blocks
 }
 
+/**
+ * Verify `value` is an architect plan object (not an API example like `{"tasks": [{"title": "buy milk"}]}`).
+ */
 function isPlanObject(value: unknown): value is RawArchitectPlan {
-  return !!value && typeof value === 'object' && Array.isArray((value as RawArchitectPlan).tasks)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const rec = value as Record<string, unknown>
+  if (!Array.isArray(rec.tasks)) return false
+  const hasTopLevelPlanHint =
+    typeof rec.techStack === 'string'
+    || typeof rec.tech_stack === 'string'
+    || Array.isArray(rec.requirements)
+  if (rec.tasks.length === 0) return hasTopLevelPlanHint
+  const looksLikePlanTask = rec.tasks.every(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false
+    const t = item as Record<string, unknown>
+    return typeof t.assignedAgent === 'string'
+      || Array.isArray(t.declared_files)
+      || Array.isArray(t.declaredFiles)
+      || Array.isArray(t.acceptance_commands)
+      || Array.isArray(t.acceptanceCommands)
+      || Array.isArray(t.requirementIds)
+      || Array.isArray(t.requirement_ids)
+      || (typeof t.description === 'string' && ('dependencies' in t || 'id' in t))
+  })
+  return looksLikePlanTask
+}
+
+/**
+ * Remove trailing/embedded plan.json fences (including malformed JSON blocks) and
+ * `<plan_json>` tags so fallback architecture prose never pollutes `architecture.md`
+ * with broken plan JSON.
+ */
+export function stripBrokenJsonFences(rawOutput: string): string {
+  if (!rawOutput || !rawOutput.trim()) return ''
+  let text = rawOutput.replace(/<plan_json>[\s\S]*?(?:<\/plan_json>|$)/gi, '')
+  const fences = scanLineFences(text)
+  const ranges: Array<{ start: number; end: number }> = []
+  for (const f of fences) {
+    if ((f.lang === 'json' || f.lang === '') && /"tasks"\s*:/.test(f.inner)) {
+      ranges.push({ start: f.start, end: f.end })
+    }
+  }
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    text = text.slice(0, ranges[i].start) + text.slice(ranges[i].end)
+  }
+  // Also strip an unclosed trailing ```json fence containing "tasks"
+  const unclosedIdx = text.search(/^\s*`{3,}(?:json|JSON)?(?:\s+[^`]*)?\r?\n[\s\S]*"tasks"\s*:/m)
+  if (unclosedIdx >= 0) {
+    text = text.slice(0, unclosedIdx)
+  }
+  return text.trim()
 }
 
 function tryParseStrictJsonPlan(text: string): RawArchitectPlan | null {
@@ -215,11 +273,20 @@ export function parseArchitectPlanOutput(
     throw new Error('架构师返回内容为空，未包含 plan.json')
   }
 
-  // 1. Explicit <plan_json>...</plan_json> tag
-  const tagMatch = /<plan_json>\s*([\s\S]*?)\s*<\/plan_json>/i.exec(rawOutput)
-  if (tagMatch) {
-    const rawPlan = parseJsonFn<RawArchitectPlan>(tagMatch[1], ['tasks'])
-    const architectureMd = (rawOutput.slice(0, tagMatch.index) + rawOutput.slice(tagMatch.index + tagMatch[0].length)).trim()
+  // 1. Explicit <plan_json>...</plan_json> tag — prefer the LAST block so
+  // illustrative examples in prose never shadow the final authoritative plan.
+  const tagRe = /<plan_json>\s*([\s\S]*?)\s*<\/plan_json>/gi
+  let lastTagMatch: RegExpExecArray | null = null
+  let m: RegExpExecArray | null
+  while ((m = tagRe.exec(rawOutput)) !== null) {
+    lastTagMatch = m
+  }
+  if (lastTagMatch) {
+    const rawPlan = parseJsonFn<RawArchitectPlan>(lastTagMatch[1], ['tasks'])
+    const architectureMd = (
+      rawOutput.slice(0, lastTagMatch.index)
+      + rawOutput.slice(lastTagMatch.index + lastTagMatch[0].length)
+    ).trim()
     return { architectureMd, rawPlan }
   }
 

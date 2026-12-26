@@ -32,8 +32,15 @@ export const PERSISTED_EVENT_TYPES: ReadonlySet<string> = new Set([
   'permission_cancel',
 ])
 
+const globalForEventLog = globalThis as unknown as {
+  __agenthubWarnedCappedSessions?: Set<string>
+  __agenthubSessionSeqStates?: Map<string, SessionSeqState>
+}
+
 /** 已就触顶告警过的 session（对齐 decision-trace 的 warnedCappedSessions 模式） */
-const warnedCappedSessions = new Set<string>()
+const warnedCappedSessions =
+  globalForEventLog.__agenthubWarnedCappedSessions
+  ?? (globalForEventLog.__agenthubWarnedCappedSessions = new Set<string>())
 
 interface SessionSeqState {
   currentSeq: number
@@ -48,7 +55,15 @@ interface SessionSeqState {
 }
 
 /** 进程内 per-session seq 分配器。跨实例一致性不在本项范围内。 */
-const sessionSeqStates = new Map<string, SessionSeqState>()
+const sessionSeqStates =
+  globalForEventLog.__agenthubSessionSeqStates
+  ?? (globalForEventLog.__agenthubSessionSeqStates = new Map<string, SessionSeqState>())
+
+/** 会话删除后释放内存中的 seq 与告警集合条目，避免长跑内存泄漏。 */
+export function clearEventLogSession(sessionId: string): void {
+  warnedCappedSessions.delete(sessionId)
+  sessionSeqStates.delete(sessionId)
+}
 
 async function loadInitialSeq(sessionId: string, state: SessionSeqState): Promise<void> {
   try {
@@ -59,7 +74,8 @@ async function loadInitialSeq(sessionId: string, state: SessionSeqState): Promis
     })
     state.currentSeq = last?.seq ?? 0
   } catch (err) {
-    // 查询失败降级从 0 起；同一 session 的并发 logger 仍共享这个降级结果。
+    // 查询失败降级从 0 起且标记 poisoned，确保不会释放后重复复用已流式发出的 seq。
+    state.poisoned = true
     console.warn(`[event-log] seq 起点查询失败，降级从 0 起 sessionId=${sessionId}:`, err instanceof Error ? err.message : err)
   }
 }

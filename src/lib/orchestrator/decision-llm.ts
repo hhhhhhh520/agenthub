@@ -13,6 +13,7 @@
  * - 已设但调用失败 → 原样上抛（不静默回落慢路径，让上层显性处理）。
  */
 
+import { getSessionCancelSignal, isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
 import { TIMEOUT, TimeoutError } from './timeout'
 
 export interface DecisionLLMConfig {
@@ -78,15 +79,51 @@ export function resolveDecisionLLMConfig(
  * 网关错误响应体可能回显 API key（401/403 常见）——进异常消息前脱敏。
  * 异常消息会经 reasonToString 进持久化 trace 并渲染到 analytics 页（审查 🟡 泄漏链）。
  */
-function sanitizeGatewayBody(text: string): string {
-  return text.replace(/(Bearer\s+)?sk-[A-Za-z0-9_-]{6,}/gi, 'sk-***')
+function escapeRegexLiteral(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function sanitizeGatewayBody(text: string, apiKey?: string): string {
+  let out = text
+  if (apiKey && apiKey.length >= 4) {
+    out = out.replace(new RegExp(escapeRegexLiteral(apiKey), 'g'), '***')
+  }
+  out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi, '$1***')
+  out = out.replace(/(Bearer\s+)?sk-[A-Za-z0-9_-]{6,}/gi, 'sk-***')
+  return out
+}
+
+function classifyFetchAbortError(err: unknown, chatSessionId?: string): Error | null {
+  if (err instanceof SessionCancelledError) return err
+  if (err instanceof TimeoutError) return err
+  if (chatSessionId && isSessionCancelled(chatSessionId)) {
+    return new SessionCancelledError(chatSessionId)
+  }
+  const name = (err as { name?: string } | null)?.name
+  if (name === 'TimeoutError') {
+    return new TimeoutError(TIMEOUT.LLM_CALL, 'callDecisionLLM')
+  }
+  if (name === 'AbortError') {
+    return chatSessionId && isSessionCancelled(chatSessionId)
+      ? new SessionCancelledError(chatSessionId)
+      : new TimeoutError(TIMEOUT.LLM_CALL, 'callDecisionLLM')
+  }
+  return null
 }
 
 export async function callDecisionLLM(
   cfg: DecisionLLMConfig,
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  chatSessionId?: string,
 ): Promise<string> {
+  if (chatSessionId && isSessionCancelled(chatSessionId)) {
+    throw new SessionCancelledError(chatSessionId)
+  }
+  const timeoutSignal = AbortSignal.timeout(TIMEOUT.LLM_CALL)
+  const cancelSignal = getSessionCancelSignal(chatSessionId)
+  const signal = cancelSignal ? AbortSignal.any([timeoutSignal, cancelSignal]) : timeoutSignal
+
   // redirect:'error'——默认 follow 会让 https 入口被 302 降级到任意 http 目标，
   // 绕过下方 scheme 校验对"实际请求终点"的约束（审查 🟡）。
   let res: Response
@@ -111,24 +148,29 @@ export async function callDecisionLLM(
           { role: 'user', content: userPrompt },
         ],
       }),
-      signal: AbortSignal.timeout(TIMEOUT.LLM_CALL),
+      signal,
     })
   } catch (err) {
-    // AbortSignal.timeout 触发的是 DOMException(name='TimeoutError')，不是自定义
-    // TimeoutError——不转译会被 chat-router 错诊为"解析失败"再叠一轮 CLI 直连（审查 🟡）。
-    if (err instanceof TimeoutError || (err as { name?: string } | null)?.name === 'TimeoutError') {
-      throw new TimeoutError(TIMEOUT.LLM_CALL, 'callDecisionLLM')
-    }
+    const classified = classifyFetchAbortError(err, chatSessionId)
+    if (classified) throw classified
     throw err
   }
   if (!res.ok) {
-    const body = await res.text().catch(() => '')
-    throw new Error(`决策快模型 HTTP ${res.status}: ${sanitizeGatewayBody(body).slice(0, 200)}`)
+    let body = ''
+    try {
+      body = await res.text()
+    } catch (err) {
+      const classified = classifyFetchAbortError(err, chatSessionId)
+      if (classified) throw classified
+    }
+    throw new Error(`决策快模型 HTTP ${res.status}: ${sanitizeGatewayBody(body, cfg.apiKey).slice(0, 200)}`)
   }
   let data: { choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }> }
   try {
     data = await res.json()
-  } catch {
+  } catch (err) {
+    const classified = classifyFetchAbortError(err, chatSessionId)
+    if (classified) throw classified
     // HTML 错误页等非 JSON 响应：SyntaxError message 会带响应体片段（可能含 key 回显），收敛为通用消息
     throw new Error(`决策快模型响应非 JSON（HTTP ${res.status}）`)
   }

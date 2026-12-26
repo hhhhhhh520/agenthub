@@ -11,6 +11,7 @@ export type ExplicitIntent = 'create_agent' | 'confirm_execution' | 'resume_exec
 
 const SOFTWARE_CONTEXT_RE = /(?:前后端|前端|后端|数据库|接口|fastapi|flask|django|express|react|vue|vite|sqlite|pytest|vitest)/i
 const APP_ARTIFACT_SUFFIX_RE = /^\s*(?:["”'’）)]*\s*)?(?:web\s*)?(?:应用|网站|项目|系统|小程序|服务|页面|前端|后端|代码|仓库|app)\b/i
+const RBAC_DOMAIN_RE = /(?:权限|权限管理|用户角色|角色管理|角色权限|访问控制|鉴权|菜单|表结构|数据模型|登录|rbac)/i
 
 /**
  * 判断消息是否是"创建 Agent"意图（chat route 的路由启发式）。
@@ -54,6 +55,10 @@ export function isCreateAgentIntent(message: string): boolean {
     if (/代码|文件|目录|项目|应用|网站|系统|接口|组件|页面|脚本|实现|开发|复刻|编写/.test(modifier)) {
       continue
     }
+    // RBAC / 用户角色权限管理类业务需求，不是在 AgentHub 平台添加 Agent 角色
+    if (targetNoun === '角色' && (RBAC_DOMAIN_RE.test(trimmed) || /用户/.test(modifier))) {
+      continue
+    }
     // 目标词后面紧跟“Web 应用 / 项目 / 网站”等软件形态词 -> 是在开发一个“XX助手应用”
     if (APP_ARTIFACT_SUFFIX_RE.test(afterTarget)) {
       continue
@@ -94,26 +99,30 @@ export function classifyExplicitIntent(message: string): ExplicitIntent {
 export interface ExplicitIntentContext {
   state: State
   pendingTasks: number
+  /** Recoverable transiently-failed tasks eligible for incremental resume (e.g. after timeout). */
+  recoverableFailedTasks?: number
   /** Whether the state machine permits `state + execute` (pure table check). */
   executeTransitionAllowed: boolean
 }
 
 /**
  * Deterministic action override table for explicit execution intents.
- * Only overrides when there is real pending work and the state machine allows
- * entering execution; returns null otherwise so the normal decision stands.
+ * Only overrides when there is real pending/recoverable work, we are outside
+ * `idle`/`align_pm` (never bypassing `idleExecuteGate`), and the state machine
+ * allows entering execution; returns null otherwise so the normal decision stands.
  */
 export function resolveExplicitIntentAction(
   intent: ExplicitIntent,
   ctx: ExplicitIntentContext,
 ): { action: Action; reason: string } | null {
   if (intent !== 'resume_execution' && intent !== 'confirm_execution') return null
-  if (ctx.pendingTasks <= 0) return null
-  if (ctx.state === 'align_pm') return null
+  const runnableCount = ctx.pendingTasks + (ctx.recoverableFailedTasks ?? 0)
+  if (runnableCount <= 0) return null
+  if (ctx.state === 'idle' || ctx.state === 'align_pm') return null
   if (!ctx.executeTransitionAllowed) return null
   const label = intent === 'confirm_execution' ? '显式确认执行意图' : '显式继续执行意图'
   return {
     action: 'execute',
-    reason: `${label}：进入执行阶段推进 ${ctx.pendingTasks} 个待执行任务`,
+    reason: `${label}：进入执行阶段推进 ${runnableCount} 个待执行任务`,
   }
 }

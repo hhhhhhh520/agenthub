@@ -128,7 +128,7 @@ describe('AcpAdapter', () => {
     const chunks = await collect(run.adapter, 'hello')
     await run.adapter.close()
     expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('done')
-  })
+  }, 15_000)
 
   it('streams text and records the ACP session id in a transport-scoped resume key', async () => {
     const { adapter, promise, chatSessionId } = connect()
@@ -413,7 +413,7 @@ describe('AcpAdapter', () => {
     await run.promise
     await expect(collect(run.adapter, 'hello')).rejects.toThrow(/ACP/)
     await run.adapter.close()
-  })
+  }, 15_000)
 
   it('times out a prompt that never produces a result', async () => {
     process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS = '200'

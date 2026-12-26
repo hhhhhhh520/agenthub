@@ -11,12 +11,14 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync } fr
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
+import { extractJsonCandidates } from '@/lib/contracts/json-extract'
 import {
   computeContractHash,
   writeJsonAtomic,
   type TaskContract,
   type TaskContractCommand,
 } from '@/lib/contracts/task-contract'
+import { isPathSafe } from '@/lib/path-safety'
 import { validateAgainstSchema } from '@/lib/services/schema-validator'
 import { pickSensitive } from '@/lib/services/sensitive-paths'
 import type { DiffAuditTriState } from '@/lib/services/structured-monitor'
@@ -88,7 +90,8 @@ function normalizePath(p: string): string {
 function isSubPath(target: string, root: string): boolean {
   const t = process.platform === 'win32' ? resolve(target).toLowerCase() : resolve(target)
   const r = process.platform === 'win32' ? resolve(root).toLowerCase() : resolve(root)
-  return t === r || t.startsWith(r + sep)
+  const prefix = r.endsWith(sep) ? r : r + sep
+  return t === r || t.startsWith(prefix)
 }
 
 function resolveSafeWorktreePath(worktree: string, rel: string): string | null {
@@ -97,54 +100,37 @@ function resolveSafeWorktreePath(worktree: string, rel: string): string | null {
     return null
   }
   const parts = rel.replace(/\\/g, '/').split('/').filter(Boolean)
-  if (parts.some(p => p === '..')) return null
+  if (parts.some(p => p === '..' || p === '.')) return null
   const full = resolve(worktree, ...parts)
   if (!isSubPath(full, worktree)) return null
+  if (!isPathSafe(full, worktree)) return null
   return full
 }
 
 /**
  * Extract structured `blocked_reason` / `blockedReason` / `blocked_reasons`
- * from all JSON blocks in `result`. Any non-empty string blocks completion.
+ * from all JSON blocks in `result` (fenced and balanced nested objects in prose).
+ * Any non-empty string blocks completion.
  */
 export function extractBlockedReasons(result: string): string[] {
   if (!result || typeof result !== 'string') return []
-  const candidates: string[] = []
-
-  const fenceRegex = /```(?:json|JSON)?\s*([\s\S]*?)```/g
-  let m: RegExpExecArray | null
-  while ((m = fenceRegex.exec(result)) !== null) {
-    candidates.push(m[1].trim())
-  }
-
-  const lastOpen = result.lastIndexOf('{')
-  const lastClose = result.lastIndexOf('}')
-  if (lastOpen !== -1 && lastClose > lastOpen) {
-    candidates.push(result.slice(lastOpen, lastClose + 1))
-  }
-
   const reasons = new Set<string>()
-  for (const raw of candidates) {
-    try {
-      const parsed: unknown = JSON.parse(raw)
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
-      const obj = parsed as Record<string, unknown>
-      for (const key of ['blocked_reason', 'blockedReason']) {
-        const val = obj[key]
-        if (typeof val === 'string' && val.trim().length > 0) {
-          reasons.add(val.trim())
+  for (const parsed of extractJsonCandidates(result)) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+    const obj = parsed as Record<string, unknown>
+    for (const key of ['blocked_reason', 'blockedReason']) {
+      const val = obj[key]
+      if (typeof val === 'string' && val.trim().length > 0) {
+        reasons.add(val.trim())
+      }
+    }
+    const list = obj.blocked_reasons ?? obj.blockedReasons
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (typeof item === 'string' && item.trim().length > 0) {
+          reasons.add(item.trim())
         }
       }
-      const list = obj.blocked_reasons ?? obj.blockedReasons
-      if (Array.isArray(list)) {
-        for (const item of list) {
-          if (typeof item === 'string' && item.trim().length > 0) {
-            reasons.add(item.trim())
-          }
-        }
-      }
-    } catch {
-      // Ignore non-JSON code blocks
     }
   }
   return [...reasons]
@@ -311,21 +297,37 @@ export async function runContractAcceptanceCommand(
     child.stdout?.on('data', chunk => { stdout = appendCap(stdout, chunk) })
     child.stderr?.on('data', chunk => { stderr = appendCap(stderr, chunk) })
 
+    let settleFallbackTimer: ReturnType<typeof setTimeout> | undefined
+    let treeKillPromise: Promise<void> | null = null
+
+    const killTreeOnce = (): Promise<void> => {
+      if (!treeKillPromise) {
+        treeKillPromise = child.pid
+          ? terminateProcessTree(child.pid).catch(() => {})
+          : Promise.resolve()
+      }
+      return treeKillPromise
+    }
+
     const timer = setTimeout(() => {
       timedOut = true
-      if (child.pid) {
-        void terminateProcessTree(child.pid).finally(() => {
-          try { child.kill('SIGKILL') } catch { /* ignore */ }
-        })
-      } else {
+      // Destroy stdio pipes so grandchildren inheriting stdout/stderr cannot keep
+      // the `close` event open indefinitely after the root process is killed.
+      try { child.stdout?.destroy() } catch { /* ignore */ }
+      try { child.stderr?.destroy() } catch { /* ignore */ }
+      const forceResolve = () => finish(null, `验收命令超时 (${timeoutMs}ms)`)
+      settleFallbackTimer = setTimeout(forceResolve, 5_000)
+      void killTreeOnce().finally(() => {
         try { child.kill('SIGKILL') } catch { /* ignore */ }
-      }
+        forceResolve()
+      })
     }, timeoutMs)
 
     const finish = (exitCode: number | null, errText?: string) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      if (settleFallbackTimer) clearTimeout(settleFallbackTimer)
       try { rmSync(proofTmpDir, { recursive: true, force: true }) } catch { /* best effort */ }
       const durationMs = Date.now() - startedAt
       const combined = [errText, stdout.trim(), stderr.trim()].filter(Boolean).join('\n').slice(0, 1000)
@@ -344,12 +346,8 @@ export async function runContractAcceptanceCommand(
       finish(-1, err.message)
     })
     child.once('close', code => {
-      if (child.pid) {
-        // Ensure no background child spawned by the test runner survives in the worktree.
-        void terminateProcessTree(child.pid).finally(() => finish(code))
-      } else {
-        finish(code)
-      }
+      // Ensure no background child spawned by the test runner survives in the worktree.
+      void killTreeOnce().finally(() => finish(code))
     })
   })
 }

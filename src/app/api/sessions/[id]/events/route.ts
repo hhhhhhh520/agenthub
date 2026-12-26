@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db'
 import { NextResponse } from 'next/server'
 import { sessionEventBus, type SessionBusEvent } from '@/lib/services/session-event-bus'
+import { isSessionRunning } from '@/lib/services/session-runner'
 
 const DEFAULT_POLL_INTERVAL_MS = 500
 
@@ -135,10 +136,22 @@ export async function GET(
       }
 
       replaying = false
+      let deliveredLiveTerminal = false
       for (const ev of bufferedLive) {
+        if (ev.type === 'done' || ev.type === 'error') deliveredLiveTerminal = true
         dispatchBusEvent(ev)
       }
       bufferedLive.length = 0
+
+      // If a background SessionRunner finished moments before this `?live=1`
+      // client subscribed, replay its short-lived terminal frame so the client
+      // doesn't hang forever waiting for a non-persisted `done`/`error` event.
+      if (liveEnabled && !deliveredLiveTerminal && !isSessionRunning(sessionId)) {
+        const recentTerminal = sessionEventBus.getRecentTerminal(sessionId)
+        if (recentTerminal) {
+          dispatchBusEvent({ ...recentTerminal, replay: true })
+        }
+      }
 
       // 2. 增量轮询兜底（跨实例共享 dev.db 时仍可补发，已由总线推送的 seq 会跳过）
       let polling = false

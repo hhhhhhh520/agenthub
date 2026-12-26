@@ -50,7 +50,13 @@ function buildBlock(parts: DependencyBlockParts): string {
 function truncateTo(text: string, maxChars: number): string {
   if (maxChars <= 0) return ''
   if (text.length <= maxChars) return text
-  return text.slice(0, maxChars)
+  // Avoid splitting a UTF-16 surrogate pair (e.g. emoji) across the slice boundary.
+  let end = maxChars
+  const lastCode = text.charCodeAt(end - 1)
+  if (lastCode >= 0xD800 && lastCode <= 0xDBFF) {
+    end -= 1
+  }
+  return end > 0 ? text.slice(0, end) : ''
 }
 
 /**
@@ -91,7 +97,35 @@ export function composeDependencyPrefix(
   const skeletons = new Map<DependencyBlockParts, string>()
   const summaries = new Map<DependencyBlockParts, string>()
 
-  if (skeletonTotal <= contentBudget) {
+  if (contentBudget === 0 && maxChars > 0) {
+    // When many dependencies' XML wrappers exceed maxChars, still preserve as many
+    // compact dependency snippets as fit rather than silently dropping every dependency.
+    const MIN_SNIPPET = 40
+    let remainingBudget = Math.max(0, maxChars - noteReserve - 2)
+    for (const d of active) {
+      const compactOverhead = blockOverhead({
+        name: d.name,
+        schemaAttr: d.schemaAttr,
+        skeleton: d.skeleton ? 'x' : undefined,
+        summary: !d.skeleton && d.summary ? 'x' : undefined,
+      })
+      const avail = remainingBudget - compactOverhead
+      if (avail < MIN_SNIPPET) continue
+      if (d.skeleton) {
+        const sliced = truncateTo(d.skeleton, avail)
+        if (sliced) {
+          skeletons.set(d, sliced)
+          remainingBudget -= compactOverhead + sliced.length + 2
+        }
+      } else if (d.summary) {
+        const sliced = truncateTo(d.summary, avail)
+        if (sliced) {
+          summaries.set(d, sliced)
+          remainingBudget -= compactOverhead + sliced.length + 2
+        }
+      }
+    }
+  } else if (skeletonTotal <= contentBudget) {
     for (const d of withSkeleton) skeletons.set(d, d.skeleton!)
     const remaining = contentBudget - skeletonTotal
     const perSummary = withSummary.length > 0 ? Math.floor(remaining / withSummary.length) : 0

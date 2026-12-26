@@ -40,9 +40,14 @@ export function scopeRoot(scope: string): string {
 }
 
 export function scopeContainsPath(scope: string, filePath: string): boolean {
-  if (!scope.endsWith('/**')) return false
+  if (!scope.endsWith('/**') || typeof filePath !== 'string') return false
+  const raw = filePath.trim().replace(/\\/g, '/')
+  if (!raw || raw.startsWith('/') || /^[A-Za-z]:/.test(raw)) return false
+  const stripped = raw.replace(/^\.\//, '')
+  const segments = stripped.split('/').filter(Boolean)
+  if (segments.length === 0 || segments.some(seg => seg === '.' || seg === '..')) return false
   const root = scopeRoot(scope)
-  const normalized = normalizePathForScope(filePath)
+  const normalized = segments.join('/').toLowerCase()
   return normalized.startsWith(root + '/')
 }
 

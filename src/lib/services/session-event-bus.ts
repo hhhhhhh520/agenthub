@@ -22,8 +22,13 @@ export interface SessionBusEvent {
 
 export type SessionBusListener = (event: SessionBusEvent) => void
 
+const TERMINAL_REPLAY_TTL_MS = 30_000
+const TERMINAL_EVENT_TYPES = new Set(['done', 'error'])
+
 class SessionEventBus {
   private readonly listeners = new Map<string, Set<SessionBusListener>>()
+  /** Short-lived buffer of the last terminal live frame per session so late `/events?live=1` subscribers don't hang. */
+  private readonly recentTerminal = new Map<string, { event: SessionBusEvent; recordedAt: number }>()
 
   subscribe(sessionId: string, listener: SessionBusListener): () => void {
     let set = this.listeners.get(sessionId)
@@ -47,6 +52,9 @@ class SessionEventBus {
   }
 
   publish(sessionId: string, event: SessionBusEvent): void {
+    if (TERMINAL_EVENT_TYPES.has(event.type)) {
+      this.recentTerminal.set(sessionId, { event, recordedAt: Date.now() })
+    }
     const set = this.listeners.get(sessionId)
     if (!set || set.size === 0) return
     // Snapshot so listeners unsubscribing during dispatch do not perturb iteration.
@@ -62,6 +70,20 @@ class SessionEventBus {
     }
   }
 
+  clearRecentTerminal(sessionId: string): void {
+    this.recentTerminal.delete(sessionId)
+  }
+
+  getRecentTerminal(sessionId: string, maxAgeMs: number = TERMINAL_REPLAY_TTL_MS): SessionBusEvent | null {
+    const entry = this.recentTerminal.get(sessionId)
+    if (!entry) return null
+    if (Date.now() - entry.recordedAt > maxAgeMs) {
+      this.recentTerminal.delete(sessionId)
+      return null
+    }
+    return entry.event
+  }
+
   getSubscriberCount(sessionId: string): number {
     return this.listeners.get(sessionId)?.size ?? 0
   }
@@ -72,8 +94,4 @@ const globalForBus = globalThis as unknown as {
 }
 
 export const sessionEventBus =
-  globalForBus.__agenthubSessionEventBus ?? new SessionEventBus()
-
-if (process.env.NODE_ENV !== 'production') {
-  globalForBus.__agenthubSessionEventBus = sessionEventBus
-}
+  globalForBus.__agenthubSessionEventBus ?? (globalForBus.__agenthubSessionEventBus = new SessionEventBus())

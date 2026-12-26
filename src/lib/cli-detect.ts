@@ -2,6 +2,7 @@ import { execFileSync } from 'child_process'
 import { existsSync, readdirSync, statSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
+import { buildSanitizedChildEnv } from './contracts/child-env'
 import type { AgentPlatform } from './adapter/types'
 
 export type CLIPlatform = AgentPlatform
@@ -22,6 +23,7 @@ function runVersion(executable: string, args: string[] = ['--version']): string 
       timeout: 5000,
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
+      env: buildSanitizedChildEnv(),
     }).toString().trim()
     return out.split(/\r?\n/)[0] || ''
   } catch {
@@ -37,6 +39,7 @@ function which(name: string): string | null {
       timeout: 3000,
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
+      env: buildSanitizedChildEnv(),
     }).toString().trim()
     const lines = out.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
     if (lines.length === 0) return null

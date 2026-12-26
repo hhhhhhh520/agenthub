@@ -31,10 +31,14 @@ export function isHostRuntimeEnvKey(key: string): boolean {
 /**
  * Copy `baseEnv` while removing AgentHub host-server variables, then apply
  * explicit `overrides` (entries with `undefined` value are omitted).
+ * On Windows (`caseInsensitive = true`), overrides replace any existing key
+ * differing only in casing (e.g. `Temp` vs `TEMP`) so child processes never
+ * receive duplicate env entries.
  */
 export function buildSanitizedChildEnv(
   overrides?: Record<string, string | undefined>,
   baseEnv: NodeJS.ProcessEnv = process.env,
+  caseInsensitive: boolean = process.platform === 'win32',
 ): NodeJS.ProcessEnv {
   const clean: Record<string, string | undefined> = {}
   for (const [key, value] of Object.entries(baseEnv)) {
@@ -44,6 +48,14 @@ export function buildSanitizedChildEnv(
   }
   if (overrides) {
     for (const [key, value] of Object.entries(overrides)) {
+      if (caseInsensitive) {
+        const lower = key.toLowerCase()
+        for (const existingKey of Object.keys(clean)) {
+          if (existingKey.toLowerCase() === lower) {
+            delete clean[existingKey]
+          }
+        }
+      }
       if (value === undefined) {
         delete clean[key]
       } else {

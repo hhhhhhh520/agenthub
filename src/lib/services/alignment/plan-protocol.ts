@@ -16,11 +16,12 @@ export function sendStopped(sendEvent: SendEvent) {
 
 /** ISSUE-008: 代码文件后缀,用于识别代码任务(自动触发验证) */
 const CODE_EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|py|java|go|rs|rb|c|cc|cpp|h|hpp|cs|php|sh|html|css|scss|less|vue|svelte|sql|kt|swift|lua|pl|dart|scala)$/i
+const CODE_EXT_IN_TEXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|py|java|go|rs|rb|c|cc|cpp|h|hpp|cs|php|sh|html|css|scss|less|vue|svelte|sql|kt|swift|lua|pl|dart|scala)(?=$|[\s，。、；;：:）)》」"'\`\]/])/i
 
 /** 判断任务是否为代码任务:声明文件含代码后缀,或任务描述提到代码文件 */
 export function isCodeTask(task: { description: string; declaredFiles: string[] }): boolean {
   if (task.declaredFiles.some(f => CODE_EXT_RE.test(f))) return true
-  return CODE_EXT_RE.test(task.description)
+  return CODE_EXT_IN_TEXT_RE.test(task.description)
 }
 
 /** 构造验证任务描述:列出待验证代码任务及产出文件(依赖结果经 <dependency> 块注入) */
@@ -55,10 +56,16 @@ export const PLAN_APPROVAL_PREFIX = '[PLAN_APPROVED]plan-'
 const PLAN_APPROVAL_TEXTS = new Set([
   '执行',
   '确认执行',
+  '确认开始执行',
+  '确认开始',
+  '确认方案',
+  '确认方案并执行',
+  '确认无误',
   '确认',
   '同意',
   '同意执行',
   '批准',
+  '批准执行',
   '开始执行',
   '按计划执行',
   '可以执行',
@@ -70,6 +77,8 @@ const PLAN_APPROVAL_TEXTS = new Set([
   'okay',
   'approve',
   'approved',
+  'confirm',
+  'confirmexecution',
 ])
 
 export function formatPlanMessage(planSummary: string, planId: string): string {
@@ -81,7 +90,7 @@ export function isExplicitPlanApproval(message: string): boolean {
   const normalized = message
     .trim()
     .toLowerCase()
-    .replace(/[\s，。！、；;：:,.]/g, '')
+    .replace(/[\s，。！!、；;：:,.]/g, '')
   return PLAN_APPROVAL_TEXTS.has(normalized)
 }
 

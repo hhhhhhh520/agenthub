@@ -13,6 +13,7 @@
  * parser and the completion gate that uses it.
  */
 
+import { extractJsonCandidates } from '@/lib/contracts/json-extract'
 import {
   VERIFY_RESULT_PASS,
   VERIFY_RESULT_FAIL,
@@ -422,25 +423,10 @@ export interface CrossTaskBlockedTargetSelection {
   reasonByTaskId: Record<string, string>
 }
 
-function extractJsonCandidates(text: string): string[] {
-  const candidates: string[] = []
-  const fenceRegex = /```(?:json|JSON)?\s*([\s\S]*?)```/g
-  let m: RegExpExecArray | null
-  while ((m = fenceRegex.exec(text)) !== null) {
-    candidates.push(m[1].trim())
-  }
-  const lastOpen = text.lastIndexOf('{')
-  const lastClose = text.lastIndexOf('}')
-  if (lastOpen !== -1 && lastClose > lastOpen) {
-    candidates.push(text.slice(lastOpen, lastClose + 1))
-  }
-  return candidates
-}
-
 /**
  * Parse structured cross-task blocked targets from either a `VERIFY_TARGETS:` line
- * or a JSON block containing `blocked_targets` / `blockedTargets` /
- * `upstream_targets` / `upstreamTargets` / `failedTasks` / `failed_tasks`.
+ * or any fenced / balanced nested JSON block containing `blocked_targets` /
+ * `blockedTargets` / `upstream_targets` / `upstreamTargets` / `failedTasks` / `failed_tasks`.
  */
 export function parseBlockedTargets(result: string | null | undefined): VerifyFailureTarget[] {
   if (!result || typeof result !== 'string') return []
@@ -448,24 +434,19 @@ export function parseBlockedTargets(result: string | null | undefined): VerifyFa
   const fromVerifyLine = parseVerifyFailureTargets(result)
   if (fromVerifyLine.length > 0) return fromVerifyLine
 
-  for (const raw of extractJsonCandidates(result)) {
-    try {
-      const parsed: unknown = JSON.parse(raw)
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
-      const rec = parsed as Record<string, unknown>
-      const rawTargets =
-        rec.blocked_targets
-        ?? rec.blockedTargets
-        ?? rec.upstream_targets
-        ?? rec.upstreamTargets
-        ?? rec.failedTasks
-        ?? rec.failed_tasks
-      if (!rawTargets) continue
-      const normalized = normalizeParsedTargets(rawTargets)
-      if (normalized.length > 0) return normalized
-    } catch {
-      // Ignore non-JSON blocks
-    }
+  for (const parsed of extractJsonCandidates(result)) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+    const rec = parsed as Record<string, unknown>
+    const rawTargets =
+      rec.blocked_targets
+      ?? rec.blockedTargets
+      ?? rec.upstream_targets
+      ?? rec.upstreamTargets
+      ?? rec.failedTasks
+      ?? rec.failed_tasks
+    if (!rawTargets) continue
+    const normalized = normalizeParsedTargets(rawTargets)
+    if (normalized.length > 0) return normalized
   }
   return []
 }

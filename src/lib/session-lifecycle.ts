@@ -7,7 +7,11 @@
  * 仅进程内状态：多实例/多进程一致性不在 P2-03 范围内。
  */
 
-const deletingSessions = new Set<string>()
+const globalForLifecycle = globalThis as unknown as {
+  __agenthubDeletingSessions?: Set<string>
+}
+const deletingSessions =
+  globalForLifecycle.__agenthubDeletingSessions ?? (globalForLifecycle.__agenthubDeletingSessions = new Set<string>())
 
 export function markSessionDeleting(sessionId: string): void {
   deletingSessions.add(sessionId)

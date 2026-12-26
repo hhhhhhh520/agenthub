@@ -189,13 +189,21 @@ export async function handleExecutionU14(
       const retryCount = task.correctionCount ?? 0
       if (retryCount >= maxCorrections) continue
 
+      const expectedPath = join(getWorkspacePaths(sessionId, workspaceRoot).tasksDir, task.id)
+      const rememberedBase = baseShaByTaskId.get(task.id)
+      const canReuseWorktree = !!task.workspacePath
+        && !!rememberedBase
+        && existsSync(task.workspacePath)
+        && samePath(task.workspacePath, expectedPath)
+        && isReusableTaskWorktree(task.workspacePath, task.id, rememberedBase)
+      const resumeMode: 'incremental' | 'reset' = canReuseWorktree ? 'incremental' : 'reset'
       const note = buildTransientInterruptionNote(reason, transient)
       const correctionTrace = appendTrace(task.trace || '[]', {
         ts: new Date().toISOString(),
         event: 'correction',
         message: note,
         attempt: retryCount + 1,
-        mode: 'incremental',
+        mode: resumeMode,
         transientKind: transient.kind,
       })
       const resumed = await prisma.task.updateMany({
@@ -210,14 +218,14 @@ export async function handleExecutionU14(
       await prisma.message.create({
         data: {
           role: 'orchestrator',
-          rawContent: `Orchestrator 纠偏（增量续跑）：任务 "${task.description}" ${note}`,
+          rawContent: `Orchestrator 纠偏（${resumeMode === 'incremental' ? '增量续跑' : '重建续跑'}）：任务 "${task.description}" ${note}`,
           sessionId,
         },
       })
       sendEvent({
         agentId: 'orchestrator',
         type: 'text',
-        content: `任务 ${task.id} 上次因瞬时运行失败（${transient.label}）中断，已按增量续跑恢复为 pending（第 ${retryCount + 1} 次）`,
+        content: `任务 ${task.id} 上次因瞬时运行失败（${transient.label}）中断，已按${resumeMode === 'incremental' ? '增量续跑' : '重建续跑'}恢复为 pending（第 ${retryCount + 1} 次）`,
       })
       sendEvent({
         agentId: 'orchestrator',
@@ -226,7 +234,7 @@ export async function handleExecutionU14(
           taskId: task.id,
           status: 'pending',
           retryCount: retryCount + 1,
-          mode: 'incremental',
+          mode: resumeMode,
           reason: 'transient_runtime_failure',
           transientKind: transient.kind,
         }),
