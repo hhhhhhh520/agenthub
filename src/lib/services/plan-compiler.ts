@@ -185,6 +185,19 @@ function normalizeCommands(
       if (Array.isArray(item.args)) {
         command = item.command.trim()
         args = item.args.map(a => String(a))
+        const isProcessExec = command === process.execPath
+        const badCmd = !command
+          || /[;&|`$<>\r\n\0]/.test(command)
+          || (!isProcessExec && /\s/.test(command))
+        const badArgs = args.some(a => /[;&|`$<>\r\n\0]/.test(a))
+        if (badCmd || badArgs) {
+          errors.push({
+            code: 'UNSAFE_ACCEPTANCE_COMMAND',
+            taskId: taskLabel,
+            message: `任务 ${taskLabel} 的验收命令或参数包含禁止的 shell 操作符或控制字符：${command}`,
+          })
+          continue
+        }
       } else {
         const parsed = tokenizeCommandString(item.command)
         if (!parsed) {
@@ -411,11 +424,15 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     const explicitAllowNoChange = rawTask.allow_no_change ?? rawTask.allowNoChange
     const allowNoChange = typeof explicitAllowNoChange === 'boolean'
       ? explicitAllowNoChange
-      : deliverables.length === 0 && declaredFiles.length === 0
+      : deliverables.length === 0 && declaredFiles.length === 0 && allowedScopes.length === 0
 
     const explicitTools = (rawTask.required_tools ?? rawTask.requiredTools ?? []).map(normalizeToolName)
     const derivedTools = new Set<string>(['Read', ...explicitTools])
-    if (deliverables.some(d => d.kind !== 'command-result' && (d.required || d.mustChange)) || (!allowNoChange && declaredFiles.length > 0)) {
+    if (
+      deliverables.some(d => d.kind !== 'command-result' && (d.required || d.mustChange))
+      || (!allowNoChange && declaredFiles.length > 0)
+      || allowedScopes.length > 0
+    ) {
       derivedTools.add('Write')
     }
     if (commands.length > 0) {
@@ -471,7 +488,8 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     }
 
     // Validate code tasks have acceptance commands (unless explicitly exempted with reason)
-    const hasCodeFile = declaredFiles.some(f => CODE_EXT_RE.test(f))
+    const hasNonDocScope = allowedScopes.some(s => !/^(?:docs|documentation)\//i.test(s))
+    const hasCodeFile = declaredFiles.some(f => CODE_EXT_RE.test(f)) || (declaredFiles.length === 0 && hasNonDocScope)
     const testsNotRequiredReason = (rawTask.testsReason ?? rawTask.tests_not_required_reason ?? '').trim()
     if (requireCodeAcceptance && hasCodeFile && commands.length === 0) {
       if (rawTask.tests !== 'not-required' || !testsNotRequiredReason) {
@@ -664,14 +682,24 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     const isContractTask = (d: typeof draftTasks[number]) =>
       d.scheduled.declaredFiles.some(f => CONTRACT_FILE_RE.test(f.replace(/\\/g, '/')))
       || (d.scheduled.declaredFiles.length > 0 && CONTRACT_DESC_RE.test(d.scheduled.description))
-    const isBackendCodeTask = (d: typeof draftTasks[number]) =>
-      !isContractTask(d)
-      && d.scheduled.declaredFiles.some(f => BACKEND_FILE_RE.test(f))
-      && !d.scheduled.declaredFiles.some(f => FRONTEND_FILE_RE.test(f))
-    const isFrontendCodeTask = (d: typeof draftTasks[number]) =>
-      !isContractTask(d)
-      && d.scheduled.declaredFiles.some(f => FRONTEND_FILE_RE.test(f))
-      && !d.scheduled.declaredFiles.some(f => BACKEND_FILE_RE.test(f))
+    const isBackendCodeTask = (d: typeof draftTasks[number]) => {
+      if (isContractTask(d)) return false
+      const scopes = d.contract.capabilities.allowedScopes ?? []
+      const hasBe = d.scheduled.declaredFiles.some(f => BACKEND_FILE_RE.test(f))
+        || scopes.some(s => /^(?:backend|server|api|app)\//i.test(s))
+      const hasFe = d.scheduled.declaredFiles.some(f => FRONTEND_FILE_RE.test(f))
+        || scopes.some(s => /^(?:frontend|client|web)\//i.test(s))
+      return hasBe && !hasFe
+    }
+    const isFrontendCodeTask = (d: typeof draftTasks[number]) => {
+      if (isContractTask(d)) return false
+      const scopes = d.contract.capabilities.allowedScopes ?? []
+      const hasFe = d.scheduled.declaredFiles.some(f => FRONTEND_FILE_RE.test(f))
+        || scopes.some(s => /^(?:frontend|client|web)\//i.test(s))
+      const hasBe = d.scheduled.declaredFiles.some(f => BACKEND_FILE_RE.test(f))
+        || scopes.some(s => /^(?:backend|server|api|app)\//i.test(s))
+      return hasFe && !hasBe
+    }
 
     const backendTasks = draftTasks.filter(isBackendCodeTask)
     const frontendTasks = draftTasks.filter(isFrontendCodeTask)

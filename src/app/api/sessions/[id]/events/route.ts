@@ -44,21 +44,28 @@ export async function GET(
     : (Number.isFinite(cursorFromQuery) && cursorFromQuery >= 0 ? cursorFromQuery : 0)
 
   const encoder = new TextEncoder()
-  const stream = new ReadableStream({
+  let closed = false
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
+  const poll: { timer?: ReturnType<typeof setInterval>; unsubscribe?: () => void } = {}
+  const cleanup = () => {
+    if (closed) return
+    closed = true
+    request.signal.removeEventListener('abort', cleanup)
+    if (poll.timer !== undefined) {
+      clearInterval(poll.timer)
+      poll.timer = undefined
+    }
+    poll.unsubscribe?.()
+    poll.unsubscribe = undefined
+    try { streamController?.close() } catch { /* 已关闭 */ }
+  }
+
+  const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let closed = false
+      streamController = controller
       // 清理监听必须在任何 await 之前注册（审查发现：backlog 期间客户端断开时
       // abort 已派发，后补监听器收不到 → setInterval 泄漏）；abort 先于注册
       // 触发的窗口由下方 signal.aborted 主动检查兜底。
-      const poll: { timer?: ReturnType<typeof setInterval>; unsubscribe?: () => void } = {}
-      const cleanup = () => {
-        if (closed) return
-        closed = true
-        if (poll.timer !== undefined) clearInterval(poll.timer)
-        poll.unsubscribe?.()
-        poll.unsubscribe = undefined
-        try { controller.close() } catch { /* 已关闭 */ }
-      }
       request.signal.addEventListener('abort', cleanup)
 
       const enqueueSafe = (frame: string) => {
@@ -157,7 +164,8 @@ export async function GET(
       }, pollMs)
     },
     cancel() {
-      // Stream cancelled by consumer
+      // 消费端取消流但未触发 request.signal abort 时，必须回收轮询定时器与总线订阅
+      cleanup()
     },
   })
 

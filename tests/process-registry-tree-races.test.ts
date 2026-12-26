@@ -19,6 +19,7 @@ function createFakeProcess() {
 }
 
 let taskkillProcs: any[] = []
+let psScanCallbacks: Array<(err: Error | null, stdout: string) => void> = []
 
 const mockSpawn = vi.fn((command: string) => {
   const proc = createFakeProcess()
@@ -28,8 +29,13 @@ const mockSpawn = vi.fn((command: string) => {
   return proc
 })
 
+const mockExecFile = vi.fn((_file: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
+  psScanCallbacks.push(cb)
+})
+
 vi.mock('child_process', () => ({
   spawn: (...args: any[]) => mockSpawn(...args),
+  execFile: (...args: any[]) => mockExecFile(...(args as [string, string[], unknown, (err: Error | null, stdout: string) => void])),
 }))
 
 let processRegistry: any
@@ -37,6 +43,7 @@ let processRegistry: any
 beforeEach(async () => {
   vi.clearAllMocks()
   taskkillProcs = []
+  psScanCallbacks = []
   delete (globalThis as any).__processRegistry
   delete (globalThis as any).__processRegistryCleanupTimer
   delete (globalThis as any).__processRegistryShutdownRegistered
@@ -63,6 +70,13 @@ async function waitForTaskkill(count: number): Promise<void> {
   expect(taskkillProcs.length).toBeGreaterThanOrEqual(count)
 }
 
+async function waitForPsScan(count: number): Promise<void> {
+  for (let i = 0; i < 200 && psScanCallbacks.length < count; i++) {
+    await new Promise(resolve => setTimeout(resolve, 1))
+  }
+  expect(psScanCallbacks.length).toBeGreaterThanOrEqual(count)
+}
+
 function releaseTaskkill(index: number, code: number): void {
   const proc = taskkillProcs[index]
   proc.exitCode = code
@@ -75,19 +89,18 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
     async () => {
       const { proc: parent } = registerFake('round6-overlap', 's1', '/tmp/round6-overlap')
 
-      const firstOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
+      // grace 10ms 后进入 force 阶段启动 taskkill /T /F
+      const firstOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 10, forceMs: 1000 })
       await waitForTaskkill(1)
 
-      // 第一轮 taskkill /T 已启动但尚未回执；父进程此时退出。
+      // 第一轮 taskkill /T /F 已启动但尚未回执；父进程此时退出。
       parent.exitCode = 0
       parent.emit('exit', 0)
 
-      const secondOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
+      const secondOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 10, forceMs: 1000 })
       await new Promise(resolve => setTimeout(resolve, 10))
 
       releaseTaskkill(0, 1)
-      await waitForTaskkill(2)
-      releaseTaskkill(1, 1)
       const [first, second] = await Promise.all([firstOperation, secondOperation])
 
       expect(first.unconfirmed).toHaveLength(1)
@@ -105,10 +118,11 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
       }, 1)
 
       const firstOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
-      await waitForTaskkill(1)
-      releaseTaskkill(0, 1)
-      await waitForTaskkill(2)
-      releaseTaskkill(1, 1)
+      // Parent exited during grace -> triggers orphan descendant scan; fail both grace & follow-up check.
+      await waitForPsScan(1)
+      psScanCallbacks[0](new Error('cim unavailable'), '')
+      await waitForPsScan(2)
+      psScanCallbacks[1](new Error('cim unavailable'), '')
       const first = await firstOperation
       expect(first.unconfirmed).toHaveLength(1)
 
@@ -135,8 +149,8 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
       const secondOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
 
       if (targetStillPresent) {
-        await waitForTaskkill(3)
-        releaseTaskkill(2, 1)
+        await waitForPsScan(3)
+        psScanCallbacks[2](new Error('cim still unavailable'), '')
       }
 
       const second = await secondOperation

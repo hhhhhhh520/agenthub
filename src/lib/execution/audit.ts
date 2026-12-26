@@ -46,10 +46,12 @@ export function auditChangedFiles(
     }
   }
   const batchDeclared = [...declaredByNorm.values()]
+  const sensitiveViolations = batchDeclared.length === 0
+    ? pickSensitive(changedFiles)
+    : pickSensitive(changedFiles.filter(f => !declaredByNorm.has(normalizePath(f))))
   const batchUndeclared = batchDeclared.length === 0
-    ? []
+    ? sensitiveViolations
     : changedFiles.filter(f => !declaredByNorm.has(normalizePath(f)))
-  const sensitiveViolations = pickSensitive(batchUndeclared)
 
   if (sensitiveViolations.length > 0) {
     return { status: 'violation', changedFiles, batchDeclared, batchUndeclared, sensitiveViolations }

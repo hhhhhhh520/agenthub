@@ -235,7 +235,7 @@ export async function POST(
                 sendEvent({ agentId: agentName, type: 'status', content: '重新生成中...' })
 
                 const { result } = await executeSingleAgent(
-                  { id: agent?.id, name: agentName, systemPrompt: agent?.systemPrompt || '', platform: agent?.platform || 'claude-code', model: agent?.model || undefined, baseUrl: agent?.baseUrl, apiKey: agent?.apiKey, workDir, permissionMode },
+                  { id: agent?.id, name: agentName, systemPrompt: agent?.systemPrompt || '', platform: agent?.platform || 'claude-code', model: agent?.model || undefined, baseUrl: agent?.baseUrl, apiKey: agent?.apiKey, tools: agent?.tools, workDir, permissionMode },
                   original.rawContent,
                   '',
                   (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),

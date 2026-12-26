@@ -375,7 +375,7 @@ export async function executeTaskBatch(
 }
 
 export async function executeSingleAgent(
-  agent: { name: string; systemPrompt: string; platform: string; model?: string; baseUrl?: string; apiKey?: string; sessionId?: string; workDir?: string; permissionMode?: string; id?: string; tools?: string; rawSystemPrompt?: boolean },
+  agent: { name: string; systemPrompt: string; platform: string; model?: string; baseUrl?: string; apiKey?: string; sessionId?: string; workDir?: string; permissionMode?: string; id?: string; tools?: string; rawSystemPrompt?: boolean; timeoutMs?: number },
   prompt: string,
   context: string,
   onChunk: (agentId: string, chunk: StreamChunk) => void,
@@ -429,7 +429,7 @@ export async function executeSingleAgent(
           systemPrompt,
           attachments,
         }),
-        TIMEOUT.AGENT_TASK,
+        agent.timeoutMs ?? TIMEOUT.AGENT_TASK,
         {
           onTimeout: async () => {
             const registryKey = adapter.getRegistryKey()

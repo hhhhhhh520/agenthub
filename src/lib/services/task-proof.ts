@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 import {
   computeContractHash,
@@ -69,7 +69,11 @@ export interface VerifyTaskProofInput {
 }
 
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
-const WINDOWS_CMD_WRAPPERS = new Set(['npm', 'npx', 'pnpm', 'yarn', 'vitest', 'jest', 'tsc'])
+const WINDOWS_CMD_WRAPPERS = new Set([
+  'npm', 'npx', 'pnpm', 'yarn', 'vitest', 'jest', 'tsc',
+  'vite', 'eslint', 'next', 'playwright', 'tsx', 'prettier', 'biome', 'prisma',
+  'rollup', 'esbuild', 'webpack', 'mocha', 'cypress',
+])
 
 function assertSafeSegment(label: string, value: string): void {
   if (!value || !SAFE_ID_RE.test(value) || value === '.' || value === '..') {
@@ -148,7 +152,50 @@ export function extractBlockedReasons(result: string): string[] {
 
 function quoteWinCmdArg(arg: string): string {
   if (!/[\s"&|<>^()]/.test(arg)) return arg
-  return `"${arg.replace(/"/g, '""')}"`
+  return `"${arg.replace(/"/g, '\\"')}"`
+}
+
+/**
+ * Resolve Windows `.cmd` Node shims (npm, npx, or `<dir>/node_modules/.bin/<tool>.cmd`)
+ * to their underlying JS entrypoint so we can invoke `process.execPath` directly
+ * with `shell: false`, avoiding cmd.exe quoting corruption and `%VAR%` expansion.
+ */
+function resolveWindowsDirectJsEntry(command: string, baseName: string, cwdPath: string, worktree: string): string | null {
+  const nodeDir = dirname(process.execPath)
+  if (baseName === 'npm') {
+    const npmCli = join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    if (existsSync(npmCli)) return npmCli
+  }
+  if (baseName === 'npx') {
+    const npxCli = join(nodeDir, 'node_modules', 'npm', 'bin', 'npx-cli.js')
+    if (existsSync(npxCli)) return npxCli
+  }
+
+  const shimCandidates: string[] = []
+  if (/\.(cmd|bat)$/i.test(command) && existsSync(command)) {
+    shimCandidates.push(resolve(command))
+  }
+  const seenDirs = new Set<string>()
+  for (const dir of [cwdPath, resolve(worktree), process.cwd()]) {
+    const key = dir.toLowerCase()
+    if (seenDirs.has(key)) continue
+    seenDirs.add(key)
+    const binShim = join(dir, 'node_modules', '.bin', `${baseName}.cmd`)
+    if (existsSync(binShim)) shimCandidates.push(binShim)
+  }
+
+  for (const shimPath of shimCandidates) {
+    try {
+      const content = readFileSync(shimPath, 'utf8')
+      const match = content.match(/["']%dp0%\\([^"'\r\n]+\.(?:m?js|cjs))["']/i)
+      if (!match) continue
+      const jsPath = resolve(dirname(shimPath), match[1])
+      if (existsSync(jsPath)) return jsPath
+    } catch {
+      // Fall through to cmd.exe wrapper
+    }
+  }
+  return null
 }
 
 export async function runContractAcceptanceCommand(
@@ -171,8 +218,8 @@ export async function runContractAcceptanceCommand(
     }
   }
 
-  // Reject unsafe shell metacharacters in command binary / args before spawning.
-  if (/[;&|`$\r\n]/.test(cmd.command) || cmd.args.some(a => /[\r\n]/.test(a))) {
+  // Reject unsafe shell metacharacters in command binary / control chars in args before spawning.
+  if (/[;&|`$<>\r\n\0]/.test(cmd.command) || cmd.args.some(a => /[\r\n\0]/.test(a))) {
     return {
       command: displayCmd,
       cwd: cmd.cwd || '.',
@@ -184,12 +231,43 @@ export async function runContractAcceptanceCommand(
   }
 
   const baseName = cmd.command.replace(/\\/g, '/').split('/').pop()?.replace(/\.(?:exe|cmd|bat)$/i, '').toLowerCase() || ''
-  const useCmdShim = process.platform === 'win32' && cmd.command !== process.execPath && WINDOWS_CMD_WRAPPERS.has(baseName)
+  const isWinBatchFile = /\.(?:cmd|bat)$/i.test(cmd.command)
+  const hasLocalBinShim = process.platform === 'win32'
+    && (existsSync(join(cwdPath, 'node_modules', '.bin', `${baseName}.cmd`))
+      || existsSync(join(resolve(worktree), 'node_modules', '.bin', `${baseName}.cmd`)))
+  const needsWindowsWrapper = process.platform === 'win32'
+    && cmd.command !== process.execPath
+    && (WINDOWS_CMD_WRAPPERS.has(baseName) || isWinBatchFile || hasLocalBinShim)
 
-  const spawnBin = useCmdShim ? (process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe') : cmd.command
-  const spawnArgs = useCmdShim
-    ? ['/d', '/s', '/c', `${quoteWinCmdArg(cmd.command)} ${cmd.args.map(quoteWinCmdArg).join(' ')}`.trim()]
-    : cmd.args
+  const directJsEntry = needsWindowsWrapper
+    ? resolveWindowsDirectJsEntry(cmd.command, baseName, cwdPath, worktree)
+    : null
+  const useCmdShim = needsWindowsWrapper && !directJsEntry
+
+  if (useCmdShim && (/[%&|<>^]/.test(cmd.command) || cmd.args.some(a => /[%&|<>^]/.test(a)))) {
+    return {
+      command: displayCmd,
+      cwd: cmd.cwd || '.',
+      exitCode: -1,
+      durationMs: 0,
+      required: cmd.required,
+      outputSummary: '验收命令在 Windows cmd 包装模式下包含禁止的元字符或环境变量展开符（%），拒绝执行',
+    }
+  }
+
+  const spawnBin = directJsEntry
+    ? process.execPath
+    : useCmdShim
+      ? (process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe')
+      : cmd.command
+  const cmdLine = useCmdShim
+    ? [cmd.command, ...cmd.args].map(quoteWinCmdArg).join(' ').trim()
+    : ''
+  const spawnArgs = directJsEntry
+    ? [directJsEntry, ...cmd.args]
+    : useCmdShim
+      ? ['/d', '/s', '/c', `"${cmdLine}"`]
+      : cmd.args
 
   const timeoutMs = cmd.timeoutMs > 0 ? cmd.timeoutMs : 120_000
   const startedAt = Date.now()
@@ -214,6 +292,7 @@ export async function runContractAcceptanceCommand(
       cwd: cwdPath,
       shell: false,
       windowsHide: true,
+      ...(useCmdShim ? { windowsVerbatimArguments: true } : {}),
       env: buildSanitizedChildEnv({
         CI: 'true',
         PYTHONIOENCODING: 'utf-8',

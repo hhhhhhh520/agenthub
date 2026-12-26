@@ -16,6 +16,8 @@ function createFakeProcess() {
 
 let taskkillProcs: any[] = []
 let taskkillExitCode = 0
+let psScanError: Error | null = null
+let psProcesses: Array<{ ProcessId: number; ParentProcessId: number; CommandLine?: string; CreationMs?: number }> = []
 
 const mockSpawn = vi.fn((command: string) => {
   const proc = createFakeProcess()
@@ -31,8 +33,16 @@ const mockSpawn = vi.fn((command: string) => {
   return proc
 })
 
+const mockExecFile = vi.fn((_file: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
+  setTimeout(() => {
+    if (psScanError) cb(psScanError, '')
+    else cb(null, JSON.stringify(psProcesses))
+  }, 2)
+})
+
 vi.mock('child_process', () => ({
   spawn: (...args: any[]) => mockSpawn(...args),
+  execFile: (...args: any[]) => mockExecFile(...(args as [string, string[], unknown, (err: Error | null, stdout: string) => void])),
 }))
 
 let processRegistry: any
@@ -42,6 +52,8 @@ beforeEach(async () => {
   vi.clearAllMocks()
   taskkillProcs = []
   taskkillExitCode = 0
+  psScanError = null
+  psProcesses = []
 
   delete (globalThis as any).__processRegistry
   delete (globalThis as any).__processRegistryCleanupTimer
@@ -84,7 +96,7 @@ describe('ProcessRegistry — 会话取消与真实退出', () => {
     expect([...(processRegistry as any).registry.values()].some(e => e.process === p2)).toBe(true)
   })
 
-  it('优雅窗口不退出 → 强制 taskkill /F，并等待真实 exit', async () => {
+  it('优雅窗口不退出 → 强制 taskkill /T /F，并等待真实 exit（不再发必败的无 /F taskkill）', async () => {
     const p = registerFake('force-key', 's1', '/tmp/force')
     setTimeout(() => p.emit('exit', 0), 30)
 
@@ -92,12 +104,36 @@ describe('ProcessRegistry — 会话取消与真实退出', () => {
 
     expect(result).toMatchObject({ total: 1, exited: 1, unconfirmed: [] })
     const taskkills = mockSpawn.mock.calls.filter(c => c[0] === 'taskkill')
-    expect(taskkills.length).toBeGreaterThanOrEqual(2)
+    expect(taskkills.length).toBeGreaterThanOrEqual(1)
     expect(taskkills.some(c => Array.isArray(c[1]) && c[1].includes('/F'))).toBe(true)
+    expect(taskkills.every(c => Array.isArray(c[1]) && c[1].includes('/F'))).toBe(true)
   })
 
-  it('P2-08: 父进程退出但 taskkill 树确认失败 → unconfirmed', async () => {
-    taskkillExitCode = 1
+  it('P0-1: Windows 优雅窗口退出后不触发 taskkill exit-128 死锁，且 force 竞态 128 走后代扫查确认', async () => {
+    // 1. Grace exit: parent exits on cancel/stdin EOF; descendant scan returns empty -> confirmed!
+    const pGrace = registerFake('grace-exit-ok', 's1', '/tmp/grace-ok')
+    taskkillExitCode = 128
+    setTimeout(() => {
+      pGrace.exitCode = 0
+      pGrace.emit('exit', 0)
+    }, 5)
+    const graceRes = await processRegistry.cancelByOwnerSession('s1', { graceMs: 50, forceMs: 50 })
+    expect(graceRes).toMatchObject({ total: 1, exited: 1, unconfirmed: [] })
+    // Never ran taskkill /pid <deadPid> during grace
+    expect(mockSpawn.mock.calls.filter(c => c[0] === 'taskkill')).toHaveLength(0)
+
+    // 2. Force race: parent exits right as force taskkill /F starts and returns 128 -> fallback confirms!
+    const pRace = registerFake('force-race-128', 's1', '/tmp/force-race')
+    setTimeout(() => {
+      pRace.exitCode = 0
+      pRace.emit('exit', 0)
+    }, 12)
+    const raceRes = await processRegistry.cancelByOwnerSession('s1', { graceMs: 10, forceMs: 80 })
+    expect(raceRes).toMatchObject({ total: 1, exited: 1, unconfirmed: [] })
+  })
+
+  it('P2-08: 父进程退出但后代树确认失败 → unconfirmed', async () => {
+    psScanError = new Error('cim failed')
     const p = registerFake('tree-unconfirmed', 's1', '/tmp/tree')
     setTimeout(() => p.emit('exit', 0), 5)
 
@@ -108,8 +144,8 @@ describe('ProcessRegistry — 会话取消与真实退出', () => {
     expect(result.unconfirmed).toHaveLength(1)
   })
 
-  it('P2-08: 树确认失败后二次取消仍保留 unconfirmed，不因父进程退出丢失状态', async () => {
-    taskkillExitCode = 1
+  it('P2-08: 树确认失败后二次取消仍保留 unconfirmed，重试经后代扫查恢复（不盲打死 PID）', async () => {
+    psScanError = new Error('cim failed')
     const p = registerFake('tree-retention', 's1', '/tmp/tree-retention')
     setTimeout(() => p.emit('exit', 0), 5)
 
@@ -126,9 +162,12 @@ describe('ProcessRegistry — 会话取消与真实退出', () => {
     expect(second.exited).toBe(0)
     expect(second.unconfirmed).toHaveLength(1)
 
-    taskkillExitCode = 0
+    psScanError = null
+    psProcesses = []
     const recovered = await processRegistry.cancelByOwnerSession('s1', { graceMs: 50, forceMs: 50 })
     expect(recovered).toMatchObject({ total: 1, exited: 1, unconfirmed: [] })
+    // Never blindly taskkill'd the already-exited root PID
+    expect(mockSpawn.mock.calls.filter(c => c[0] === 'taskkill')).toHaveLength(0)
   })
 
   it('强制后仍不退出 → unconfirmed，registry 保留 entry，不假报成功', async () => {

@@ -22,19 +22,27 @@ describe('buildMCPConfig', () => {
     expect(env.AGENTHUB_WORK_DIR).toBe('/projects/my-app')
   })
 
-  it('should use tsx in non-production', () => {
+  it('should use direct node + tsx cli in non-production (Option 2, no npx/cmd.exe)', () => {
     vi.stubEnv('NODE_ENV', 'development')
     const config = JSON.parse(buildMCPConfig('s', 'a', '.'))
-    expect(config.mcpServers.agenthub.command).toBe('npx')
-    expect(config.mcpServers.agenthub.args[0]).toBe('tsx')
+    expect(config.mcpServers.agenthub.command).toBe(process.execPath)
+    expect(config.mcpServers.agenthub.args[0]).toMatch(/tsx[\\/]dist[\\/]cli\.mjs$/)
+    expect(config.mcpServers.agenthub.args[1]).toMatch(/src[\\/]mcp-server[\\/]index\.ts$/)
+    expect(existsSync(config.mcpServers.agenthub.args[0])).toBe(true)
     vi.unstubAllEnvs()
   })
 
-  it('should use node in production when the MCP JS entry exists', () => {
+  it('should use node in production (built JS if present, otherwise bundled tsx cli)', () => {
     vi.stubEnv('NODE_ENV', 'production')
     const config = JSON.parse(buildMCPConfig('s', 'a', '.'))
     const built = resolve(process.cwd(), 'src/mcp-server/index.js')
-    expect([existsSync(built) ? 'node' : 'npx']).toContain(config.mcpServers.agenthub.command)
+    expect(config.mcpServers.agenthub.command).toBe(process.execPath)
+    if (existsSync(built)) {
+      expect(config.mcpServers.agenthub.args).toEqual([built])
+    } else {
+      expect(config.mcpServers.agenthub.args[0]).toMatch(/tsx[\\/]dist[\\/]cli\.mjs$/)
+      expect(config.mcpServers.agenthub.args[1]).toMatch(/src[\\/]mcp-server[\\/]index\.ts$/)
+    }
     vi.unstubAllEnvs()
   })
 

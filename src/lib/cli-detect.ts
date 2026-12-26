@@ -29,6 +29,8 @@ function runVersion(executable: string, args: string[] = ['--version']): string 
   }
 }
 
+const WIN_EXE_EXTS = ['.exe', '.cmd', '.bat', '.com'] as const
+
 function which(name: string): string | null {
   try {
     const out = execFileSync(IS_WIN ? 'where.exe' : 'which', [name], {
@@ -36,7 +38,15 @@ function which(name: string): string | null {
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
     }).toString().trim()
-    return out.split(/\r?\n/).map(s => s.trim()).find(Boolean) || null
+    const lines = out.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+    if (lines.length === 0) return null
+    if (IS_WIN) {
+      for (const ext of WIN_EXE_EXTS) {
+        const match = lines.find(line => line.toLowerCase().endsWith(ext))
+        if (match) return match
+      }
+    }
+    return lines[0]
   } catch {
     return null
   }

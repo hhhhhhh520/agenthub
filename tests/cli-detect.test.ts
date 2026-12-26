@@ -86,4 +86,21 @@ describe('detectCLIPlatforms', () => {
   it('returns null when no CLI is available', () => {
     expect(detectCLIPlatform()).toBeNull()
   })
+
+  it.skipIf(process.platform !== 'win32')('P0-3: prefers .exe/.cmd over extensionless Unix shims returned first by where.exe', () => {
+    mockExec.mockImplementation((file: string, args?: readonly string[]) => {
+      const name = String(file)
+      if (name === 'where.exe' && args?.[0] === 'opencode') {
+        return 'C:\\Users\\test\\bin\\opencode\r\nC:\\Users\\test\\bin\\opencode.cmd\r\n' as never
+      }
+      if (name === 'C:\\Users\\test\\bin\\opencode.cmd' && args?.[0] === '--version') {
+        return '2.4.0' as never
+      }
+      throw new Error('not found')
+    })
+    const platforms = detectCLIPlatforms()
+    const oc = platforms.find(p => p.platform === 'opencode')
+    expect(oc?.executable).toBe('C:\\Users\\test\\bin\\opencode.cmd')
+    expect(oc?.version).toBe('2.4.0')
+  })
 })

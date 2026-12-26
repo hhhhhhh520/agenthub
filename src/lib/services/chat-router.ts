@@ -444,7 +444,7 @@ export async function handleMentionAllDiscussion(
  * 从 chat/route.ts 提取，消除 targetAgent / private 两条路径的重复代码。
  */
 export async function handleDirectAgentChat(
-  agent: { id: string; name: string; systemPrompt: string; platform: string; model: string; baseUrl: string; apiKey: string },
+  agent: { id: string; name: string; systemPrompt: string; platform: string; model: string; baseUrl: string; apiKey: string; tools?: string },
   message: string,
   sessionId: string,
   sendEvent: SendEvent,
@@ -463,7 +463,7 @@ export async function handleDirectAgentChat(
 
   sendEvent({ agentId: agent.name, type: 'status', content: '执行中...' })
   const { result, sessionId: cliSessionId } = await executeSingleAgent(
-    { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model || undefined, baseUrl: agent.baseUrl, apiKey: agent.apiKey, workDir, permissionMode, sessionId: member?.cliSessionId || undefined },
+    { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model || undefined, baseUrl: agent.baseUrl, apiKey: agent.apiKey, tools: agent.tools, workDir, permissionMode, sessionId: member?.cliSessionId || undefined },
     message,
     '',
     (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),

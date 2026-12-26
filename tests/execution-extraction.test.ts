@@ -54,17 +54,26 @@ describe('auditChangedFiles (pure batch attribution)', () => {
     expect(result.batchUndeclared).toEqual([])
   })
 
-  it('skips undeclared checks entirely when ALL declaredFiles are empty', () => {
-    // Contract §1.2 b: batchDeclared.length === 0 -> batchUndeclared forced to []
-    const result = auditChangedFiles(
+  it('skips non-sensitive undeclared checks when ALL declaredFiles are empty, but STILL flags sensitive files (P0-6)', () => {
+    const clean = auditChangedFiles(
+      ['src/anything.ts', 'docs/notes.md'],
+      tasks(['[]', '', 'not-json']),
+    )
+    expect(clean.status).toBe('pass')
+    if (clean.status === 'pass') {
+      expect(clean.batchDeclared).toEqual([])
+      expect(clean.batchUndeclared).toEqual([])
+    }
+
+    const sensitive = auditChangedFiles(
       ['package.json', 'secrets/.env', 'anything.ts'],
       tasks(['[]', '', 'not-json']),
     )
-
-    expect(result.status).toBe('pass') // NOT 'violation' even though sensitive files changed
-    if (result.status !== 'pass') return
-    expect(result.batchDeclared).toEqual([])
-    expect(result.batchUndeclared).toEqual([])
+    expect(sensitive.status).toBe('violation')
+    if (sensitive.status === 'violation') {
+      expect(sensitive.sensitiveViolations).toEqual(['package.json', 'secrets/.env'])
+      expect(sensitive.batchUndeclared).toEqual(['package.json', 'secrets/.env'])
+    }
   })
 
   it('returns a violation carrying sensitiveViolations when an undeclared sensitive path changed', () => {

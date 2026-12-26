@@ -4,44 +4,146 @@ interface WindowsProcess {
   ProcessId: number
   ParentProcessId: number
   CommandLine?: string | null
+  CreationDate?: string | null
+  CreationMs?: number | null
 }
 
-function listWindowsProcesses(): Promise<WindowsProcess[]> {
+function parseCreationMs(proc: WindowsProcess): number | null {
+  if (typeof proc.CreationMs === 'number' && Number.isFinite(proc.CreationMs)) return proc.CreationMs
+  if (typeof proc.CreationDate === 'string') {
+    const match = proc.CreationDate.match(/\/Date\((-?\d+)\)\//)
+    if (match) {
+      const ms = Number(match[1])
+      if (Number.isFinite(ms)) return ms
+    }
+    const parsed = Date.parse(proc.CreationDate)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return null
+}
+
+function listWindowsProcessesDetailed(): Promise<{ ok: boolean; processes: WindowsProcess[] }> {
+  const psCmd = '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,CreationDate | ConvertTo-Json -Compress'
   return new Promise(resolve => {
     execFile(
       'powershell.exe',
-      ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress'],
-      { encoding: 'utf8', timeout: 10_000, windowsHide: true, maxBuffer: 2_000_000 },
+      ['-NoProfile', '-Command', psCmd],
+      { encoding: 'utf8', timeout: 10_000, windowsHide: true, maxBuffer: 8_000_000 },
       (error, stdout) => {
-        if (error || !stdout.trim()) { resolve([]); return }
+        if (error) { resolve({ ok: false, processes: [] }); return }
+        if (!stdout.trim()) { resolve({ ok: true, processes: [] }); return }
         try {
           const parsed = JSON.parse(stdout) as WindowsProcess | WindowsProcess[]
-          resolve(Array.isArray(parsed) ? parsed : [parsed])
+          resolve({ ok: true, processes: Array.isArray(parsed) ? parsed : [parsed] })
         } catch {
-          resolve([])
+          resolve({ ok: false, processes: [] })
         }
       },
     )
   })
 }
 
-function killWindowsProcess(pid: number): Promise<void> {
+async function listWindowsProcesses(): Promise<WindowsProcess[]> {
+  const { processes } = await listWindowsProcessesDetailed()
+  return processes
+}
+
+function killWindowsProcessConfirmed(pid: number): Promise<boolean> {
   return new Promise(resolve => {
     let settled = false
-    const done = () => {
+    const done = (ok: boolean) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      resolve()
+      resolve(ok)
     }
-    const child = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { shell: false, windowsHide: true })
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { shell: false, windowsHide: true })
+    } catch {
+      done(false)
+      return
+    }
     const timer = setTimeout(() => {
       try { child.kill('SIGKILL') } catch { /* already gone */ }
-      done()
+      done(false)
     }, 5_000)
-    child.once('error', done)
-    child.once('exit', done)
+    child.once('error', () => done(false))
+    // 0 = terminated, 128 = process already exited before taskkill reached it
+    child.once('exit', code => done(code === 0 || code === 128))
   })
+}
+
+async function killWindowsProcess(pid: number): Promise<void> {
+  await killWindowsProcessConfirmed(pid)
+}
+
+export interface TerminateTreeOptions {
+  /** Epoch ms when the root process was spawned (guards against Windows PID reuse). */
+  spawnedAt?: number
+  /** Epoch ms when the root process exited (guards against Windows PID reuse). */
+  exitedAt?: number
+}
+
+const PID_REUSE_CLOCK_SKEW_MS = 5_000
+
+/**
+ * Clean up all surviving descendants of a process tree (even after the root has
+ * exited) and return true only when OS enumeration and descendant termination
+ * succeeded. When `spawnedAt`/`exitedAt` are supplied, direct children of
+ * `rootPid` must have been created within that root lifetime window so a
+ * recycled Windows PID can never cause unrelated processes to be killed.
+ */
+export async function terminateProcessTreeConfirmed(
+  rootPid: number,
+  opts?: TerminateTreeOptions,
+): Promise<boolean> {
+  if (!Number.isInteger(rootPid) || rootPid <= 0) return true
+  if (process.platform !== 'win32') {
+    try { process.kill(-rootPid, 'SIGKILL') } catch { /* group already gone */ }
+    return true
+  }
+
+  const { ok, processes } = await listWindowsProcessesDetailed()
+  if (!ok) return false
+
+  const protectedPids = collectProtectedAncestorPids(processes)
+  const byParent = new Map<number, WindowsProcess[]>()
+  for (const proc of processes) {
+    const children = byParent.get(proc.ParentProcessId) || []
+    children.push(proc)
+    byParent.set(proc.ParentProcessId, children)
+  }
+
+  const descendants: number[] = []
+  const seen = new Set<number>([rootPid])
+  const queue: Array<{ pid: number; isRoot: boolean }> = [{ pid: rootPid, isRoot: true }]
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    for (const child of byParent.get(current.pid) || []) {
+      if (seen.has(child.ProcessId)) continue
+      const creationMs = parseCreationMs(child)
+      if (current.isRoot && creationMs !== null) {
+        if (opts?.spawnedAt !== undefined && creationMs < opts.spawnedAt - PID_REUSE_CLOCK_SKEW_MS) {
+          continue
+        }
+        if (opts?.exitedAt !== undefined && creationMs > opts.exitedAt + PID_REUSE_CLOCK_SKEW_MS) {
+          continue
+        }
+      }
+      seen.add(child.ProcessId)
+      descendants.push(child.ProcessId)
+      queue.push({ pid: child.ProcessId, isRoot: false })
+    }
+  }
+
+  let allConfirmed = true
+  for (const pid of descendants) {
+    if (pid === process.pid || protectedPids.has(pid) || pid <= 4) continue
+    const killed = await killWindowsProcessConfirmed(pid)
+    if (!killed) allConfirmed = false
+  }
+  return allConfirmed
 }
 
 /**
@@ -50,39 +152,8 @@ function killWindowsProcess(pid: number): Promise<void> {
  * can still be found and terminated even when `taskkill /T` on the dead root
  * no longer works.
  */
-export async function terminateProcessTree(rootPid: number): Promise<void> {
-  if (!Number.isInteger(rootPid) || rootPid <= 0) return
-  if (process.platform !== 'win32') {
-    try { process.kill(-rootPid, 'SIGKILL') } catch { /* group already gone */ }
-    return
-  }
-
-  const processes = await listWindowsProcesses()
-  const protectedPids = collectProtectedAncestorPids(processes)
-  const byParent = new Map<number, number[]>()
-  for (const proc of processes) {
-    const children = byParent.get(proc.ParentProcessId) || []
-    children.push(proc.ProcessId)
-    byParent.set(proc.ParentProcessId, children)
-  }
-
-  const descendants: number[] = []
-  const seen = new Set<number>([rootPid])
-  const queue = [rootPid]
-  while (queue.length > 0) {
-    const parent = queue.shift()!
-    for (const child of byParent.get(parent) || []) {
-      if (seen.has(child)) continue
-      seen.add(child)
-      descendants.push(child)
-      queue.push(child)
-    }
-  }
-
-  for (const pid of descendants) {
-    if (pid === process.pid || protectedPids.has(pid) || pid <= 4) continue
-    await killWindowsProcess(pid)
-  }
+export async function terminateProcessTree(rootPid: number, opts?: TerminateTreeOptions): Promise<void> {
+  await terminateProcessTreeConfirmed(rootPid, opts)
 }
 
 /** Host process + its ancestor chain; must never be killed by task-scoped cleanup. */

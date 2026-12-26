@@ -63,8 +63,10 @@ export interface OpenCodeAgentGrants {
 
 /**
  * allowedTools（AgentHub 工具名/OpenCode 键混合）→ OpenCode 权限。
- * - 空列表 = 不限制可用工具；default 仍只放行只读工具，auto 全放行；
- * - 非空列表 = 未列出的工具 deny（可用性 + 审批双保险）。
+ * - `permissionMode === undefined`（后台/分析/讨论调用，无交互审批 UI）：仅只读工具 allow，变更/执行/联网工具一律 deny；
+ * - `permissionMode === 'default'`：只读工具 allow，白名单内写/执行工具 ask；
+ * - `permissionMode === 'auto'`：白名单内工具 allow；
+ * - 非空 allowedTools：未列出的工具始终 deny（可用性 + 审批双保险）。
  */
 export function buildOpenCodeGrants(
   allowedTools: string[] | undefined,
@@ -74,10 +76,13 @@ export function buildOpenCodeGrants(
   const available = expandAllowedTools(allowedTools)
 
   const auto = permissionMode === 'auto'
+  const headlessReadOnly = permissionMode === undefined
   const permission: Record<string, OpenCodePermissionEffect> = {}
   for (const tool of OPENCODE_ALL_TOOLS) {
     if (restricted && !available.has(tool)) {
       permission[tool] = 'deny'
+    } else if (headlessReadOnly) {
+      permission[tool] = DEFAULT_READONLY_TOOLS.has(tool) ? 'allow' : 'deny'
     } else if (auto) {
       permission[tool] = 'allow'
     } else if (DEFAULT_READONLY_TOOLS.has(tool)) {
@@ -99,14 +104,15 @@ export function buildOpenCodePermissionConfig(
   permissionMode: string | undefined,
 ): Record<string, unknown> {
   const { permission } = buildOpenCodeGrants(allowedTools, permissionMode)
+  const envReadEffect: OpenCodePermissionEffect = permissionMode === undefined ? 'deny' : 'ask'
   const config: Record<string, unknown> = {}
   for (const tool of OPENCODE_ALL_TOOLS) {
     const effect = permission[tool]
     if (tool === 'read' && effect === 'allow') {
       config.read = {
         '*': 'allow',
-        '*.env': 'ask',
-        '*.env.*': 'ask',
+        '*.env': envReadEffect,
+        '*.env.*': envReadEffect,
         '*.env.example': 'allow',
       }
       continue

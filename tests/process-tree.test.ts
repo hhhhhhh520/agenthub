@@ -11,7 +11,7 @@ vi.mock('child_process', () => ({
   spawn: mocks.spawn,
 }))
 
-import { buildTaskProcessNeedles, isSpecificTaskIdNeedle, terminateProcessesForTask, terminateProcessTree } from '../src/lib/adapter/process-tree'
+import { buildTaskProcessNeedles, isSpecificTaskIdNeedle, terminateProcessesForTask, terminateProcessTree, terminateProcessTreeConfirmed } from '../src/lib/adapter/process-tree'
 
 function taskkillArgLists(): string[][] {
   return mocks.spawn.mock.calls
@@ -128,5 +128,24 @@ describe.skipIf(process.platform !== 'win32')('Windows process-tree cleanup', ()
     await terminateProcessTree(9200)
 
     expect(taskkillArgLists()).toEqual([['/pid', '700', '/T', '/F'], ['/pid', '701', '/T', '/F']])
+  })
+
+  it('P0-1: terminateProcessTreeConfirmed ignores direct children created after root exited (Windows PID reuse guard)', async () => {
+    const spawnedAt = 1_700_000_000_000
+    const exitedAt = spawnedAt + 10_000
+    mocks.execFile.mockImplementation((_file, _args, _opts, callback) => {
+      callback(null, JSON.stringify([
+        // Genuine descendant spawned during root lifetime
+        { ProcessId: 801, ParentProcessId: 500, CreationMs: spawnedAt + 2_000 },
+        // Unrelated child of a recycled PID 500 spawned well after root exited
+        { ProcessId: 802, ParentProcessId: 500, CreationMs: exitedAt + 30_000 },
+        // Unrelated child spawned before our root even started
+        { ProcessId: 803, ParentProcessId: 500, CreationMs: spawnedAt - 30_000 },
+      ]))
+    })
+
+    const confirmed = await terminateProcessTreeConfirmed(500, { spawnedAt, exitedAt })
+    expect(confirmed).toBe(true)
+    expect(taskkillArgLists()).toEqual([['/pid', '801', '/T', '/F']])
   })
 })

@@ -91,9 +91,14 @@ export interface OpenCodeAcpConfig {
 export function buildOpenCodeAcpConfig(opts: AcpLaunchOptions = {}): OpenCodeAcpConfig {
   const provider = buildOpencodeProviderConfig({ baseUrl: opts.baseUrl, apiKey: opts.apiKey, model: opts.model })
   const hasSystemPrompt = !!opts.systemPrompt?.trim()
-  if (!provider && !hasSystemPrompt && !opts.permissionMode) return { config: {} }
 
-  const config: Record<string, unknown> = { $schema: 'https://opencode.ai/config.json' }
+  // Always emit `permission` so headless/discussion/background OpenCode turns
+  // (`permissionMode === undefined`) explicitly deny edit/bash instead of
+  // falling back to OpenCode's default allow-all behavior.
+  const config: Record<string, unknown> = {
+    $schema: 'https://opencode.ai/config.json',
+    permission: buildOpenCodePermissionConfig(opts.allowedTools, opts.permissionMode),
+  }
   let defaultModel: string | undefined
   let agentMode: string | undefined
   if (provider) {
@@ -106,9 +111,6 @@ export function buildOpenCodeAcpConfig(opts: AcpLaunchOptions = {}): OpenCodeAcp
     config.agents = {
       agenthub: { mode: 'primary', system: opts.systemPrompt },
     }
-  }
-  if (opts.permissionMode) {
-    config.permission = buildOpenCodePermissionConfig(opts.allowedTools, opts.permissionMode)
   }
   return { config, defaultModel, agentMode }
 }

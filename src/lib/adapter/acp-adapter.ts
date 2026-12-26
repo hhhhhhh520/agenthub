@@ -82,6 +82,7 @@ export class AcpAdapter implements AgentAdapter {
       } catch (err) {
         if (
           err instanceof AcpChildExitError
+          && !/ENOENT/.test(err.message)
           && retryCount < MAX_ACP_START_RETRIES
           && !isSessionCancelled(config.chatSessionId || '')
         ) {
@@ -131,9 +132,18 @@ export class AcpAdapter implements AgentAdapter {
       this.stderr += chunk.toString()
       if (this.stderr.length > 16_000) this.stderr = this.stderr.slice(-16_000)
     })
+    child.once('error', err => {
+      this.exitError = new AcpChildExitError(`ACP 进程启动失败 (${this.launch?.command || 'unknown'}): ${err.message}`)
+      this.cancelPendingPermissions('ACP 进程启动失败')
+      if (this.activePrompt) this.pushQueue({ kind: 'error', error: this.exitError })
+      try { child.stdin?.destroy() } catch { /* ignore */ }
+      try { child.stdout?.destroy() } catch { /* ignore */ }
+    })
     child.once('exit', (code, signal) => {
-      const message = `ACP 进程退出 code=${code ?? 'null'} signal=${signal ?? 'null'}${this.stderr ? `: ${this.stderr.slice(-1200)}` : ''}`
-      this.exitError = new AcpChildExitError(message)
+      if (!this.exitError) {
+        const message = `ACP 进程退出 code=${code ?? 'null'} signal=${signal ?? 'null'}${this.stderr ? `: ${this.stderr.slice(-1200)}` : ''}`
+        this.exitError = new AcpChildExitError(message)
+      }
       this.cancelPendingPermissions('ACP 进程已退出')
       if (this.activePrompt) this.pushQueue({ kind: 'error', error: this.exitError })
     })
@@ -342,10 +352,8 @@ export class AcpAdapter implements AgentAdapter {
     const unconfirmed = this.effectiveRegistryKey
       ? processRegistry.isTerminationUnconfirmed(this.effectiveRegistryKey)
       : false
+    // Keep registry entry if termination is unconfirmed so later stop/delete can retry.
     if (unconfirmed) {
-      // Keep the registry entry so the next stop/delete can retry the process
-      // tree confirmation. Dropping it here made the second stop report
-      // "no process to stop" after the first stop returned 202.
       console.warn('[acp] termination still unconfirmed; keeping registry entry for retry')
     } else {
       if (this.child && this.child.exitCode === null && this.effectiveRegistryKey) {
@@ -359,11 +367,7 @@ export class AcpAdapter implements AgentAdapter {
     this.child = null
   }
 
-  /**
-   * Terminate a spawned child whose registration failed. Adoption into the
-   * registry means taskkill's exit code is checked, and an unconfirmed kill is
-   * retained for a later Stop retry instead of being fire-and-forget.
-   */
+  /** Adopt unregistered child into registry so taskkill confirmation & retry stay unified. */
   private async terminateUnregisteredChild(
     baseKey: string,
     child: ChildProcess,
@@ -380,11 +384,7 @@ export class AcpAdapter implements AgentAdapter {
     } catch (err) {
       console.warn(`[acp] unregistered child termination failed: ${err instanceof Error ? err.message : String(err)}`)
     }
-    if (!confirmed) {
-      // The registry keeps the adopted entry marked unconfirmed so Stop can
-      // retry the process-tree confirmation.
-      console.warn('[acp] unregistered child termination unconfirmed; Stop will retry')
-    }
+    if (!confirmed) console.warn('[acp] unregistered child termination unconfirmed; Stop will retry')
   }
 
   // ── Session setup ──────────────────────────────────────────────────────
@@ -790,7 +790,7 @@ export class AcpAdapter implements AgentAdapter {
 
   private decorateError(err: unknown): Error {
     if (err instanceof AcpTimeoutError || err instanceof AcpChildExitError || err instanceof SessionCancelledError) return err
-    if (this.exitError && err instanceof Error && /connection closed/i.test(err.message)) {
+    if (this.exitError && err instanceof Error && /connection closed|aborted|closed|eof|broken pipe/i.test(err.message)) {
       return this.exitError
     }
     const message = err instanceof Error ? err.message : String(err)

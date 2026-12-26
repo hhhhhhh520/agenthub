@@ -1,5 +1,14 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
+import { terminateProcessTreeConfirmed } from './process-tree'
+
+function spawnDetachedTaskkill(args: string[]): void {
+  try {
+    const child = spawn('taskkill', args, { shell: false, windowsHide: true })
+    child.once('error', () => { /* ignore missing/failed taskkill */ })
+    child.unref?.()
+  } catch { /* best effort */ }
+}
 
 export interface PendingPermissionResult {
   behavior: 'allow' | 'deny'
@@ -30,7 +39,9 @@ interface ProcessEntry {
   cleanedUp: boolean
   ownerSessionId: string | null
   cancelled: boolean
-  // P2-08: 父进程已退出但 taskkill /T 未确认进程树退出。entry 必须保留到后续
+  spawnedAt: number
+  exitedAt?: number
+  // P2-08: 父进程已退出但进程树终止未确认。entry 必须保留到后续
   // 确认成功；父进程 exit 或重复取消都不能把它当作“已确认退出”。
   terminationUnconfirmed: boolean
   // P2-08 Round 6: 同一 entry 的终止确认共享在途 Promise。第一次 taskkill 尚未
@@ -155,6 +166,7 @@ class ProcessRegistry {
       cleanedUp: false,
       ownerSessionId: config.chatSessionId || null,
       cancelled: false,
+      spawnedAt: Date.now(),
       terminationUnconfirmed: false,
       cancelHandler: handlers.cancel,
       permissionHandler: handlers.permission,
@@ -164,6 +176,7 @@ class ProcessRegistry {
 
     child.once('exit', () => {
       entry.alive = false
+      entry.exitedAt = Date.now()
       this.cleanupEntry(entry)
       if (this.registry.get(key) === entry && !entry.cancelled) {
         this.registry.delete(key)
@@ -285,26 +298,28 @@ class ProcessRegistry {
   }
 
   /**
-   * P2-08: Windows 上确认 taskkill /T 自身成功退出，作为进程树终止的 OS 级证据。
-   * 仅等待直接 ChildProcess exit 不能证明后代退出；taskkill 非 0 时必须报 unconfirmed。
-   * POSIX 进程组信号没有等价的子进程回执，仍以直接进程 exit + 进程组信号语义为准。
+   * P2-08 + P0-1: Windows 上通过 taskkill /T /F 确认存活进程树退出。
+   * 返回三态：
+   * - 'confirmed': taskkill 退出码 0（OS 级确认根进程与全部存活后代已终止）
+   * - 'not_found': force 阶段 taskkill 返回 128 且根进程已退出（需改走带创建时间窗口的孤儿后代扫查，禁止再对死 PID 盲打 taskkill）
+   * - 'failed': 其他非 0 退出码 / 超时 / spawn 失败（必须置 terminationUnconfirmed）
    */
   private signalProcessTreeAndConfirm(
     entry: ProcessEntry,
     force: boolean,
     timeoutMs: number,
-  ): Promise<boolean> {
+  ): Promise<'confirmed' | 'not_found' | 'failed'> {
     const pid = entry.process.pid
     if (!pid || process.platform !== 'win32') {
       this.signalProcessTree(entry, force)
-      return Promise.resolve(true)
+      return Promise.resolve('confirmed')
     }
 
-    return new Promise<boolean>((resolve) => {
+    return new Promise<'confirmed' | 'not_found' | 'failed'>((resolve) => {
       let settled = false
       const timerRef: { current?: ReturnType<typeof setTimeout> } = {}
       let child: ReturnType<typeof spawn> | undefined
-      const done = (confirmed: boolean) => {
+      const done = (outcome: 'confirmed' | 'not_found' | 'failed') => {
         if (settled) return
         settled = true
         if (timerRef.current) clearTimeout(timerRef.current)
@@ -312,24 +327,47 @@ class ProcessRegistry {
           child.removeListener('error', onError)
           child.removeListener('exit', onExit)
         }
-        resolve(confirmed)
+        resolve(outcome)
       }
-      const onError = () => done(false)
-      const onExit = (code: number | null) => done(code === 0)
+      const onError = () => done('failed')
+      const onExit = (code: number | null) => {
+        if (code === 0) {
+          done('confirmed')
+          return
+        }
+        // Windows taskkill returns 128 when the target PID has already exited.
+        if (force && code === 128 && (!entry.alive || entry.process.exitCode !== null)) {
+          done('not_found')
+          return
+        }
+        done('failed')
+      }
 
       try {
-        child = spawn('taskkill', ['/pid', pid.toString(), '/T', ...(force ? ['/F'] : [])], { shell: false })
+        child = spawn('taskkill', ['/pid', pid.toString(), '/T', ...(force ? ['/F'] : [])], {
+          shell: false,
+          windowsHide: true,
+        })
       } catch {
         try { entry.process.kill(force ? 'SIGKILL' : 'SIGTERM') } catch {}
-        done(false)
+        done('failed')
         return
       }
       child.once('error', onError)
       child.once('exit', onExit)
       timerRef.current = setTimeout(() => {
         try { child?.kill('SIGKILL') } catch {}
-        done(false)
+        done('failed')
       }, timeoutMs)
+    })
+  }
+
+  private async confirmOrphanDescendantsExited(entry: ProcessEntry): Promise<boolean> {
+    const pid = entry.process.pid
+    if (!pid || process.platform !== 'win32') return true
+    return terminateProcessTreeConfirmed(pid, {
+      spawnedAt: entry.spawnedAt,
+      exitedAt: entry.exitedAt,
     })
   }
 
@@ -349,12 +387,7 @@ class ProcessRegistry {
     const pid = entry.process.pid
     if (pid) {
       if (process.platform === 'win32') {
-        try {
-          const child = spawn('taskkill', ['/pid', pid.toString(), '/T', ...(force ? ['/F'] : [])], { shell: false })
-          child.unref?.()
-        } catch {
-          try { entry.process.kill(force ? 'SIGKILL' : 'SIGTERM') } catch {}
-        }
+        spawnDetachedTaskkill(['/pid', pid.toString(), '/T', ...(force ? ['/F'] : [])])
       } else {
         try {
           process.kill(-pid, force ? 'SIGKILL' : 'SIGTERM')
@@ -401,7 +434,9 @@ class ProcessRegistry {
 
     if (!entry.alive || entry.process.exitCode !== null) {
       if (entry.terminationUnconfirmed) {
-        const treeConfirmed = await this.signalProcessTreeAndConfirm(entry, true, forceMs)
+        // Root already exited: never re-run `taskkill /pid <deadPid>` (returns 128
+        // forever and risks killing an unrelated process after PID reuse).
+        const treeConfirmed = await this.confirmOrphanDescendantsExited(entry)
         if (!treeConfirmed) {
           console.warn(`[ProcessRegistry ${key}] terminateEntry: tree still unconfirmed after parent exit`)
           return false
@@ -413,19 +448,44 @@ class ProcessRegistry {
       return true
     }
 
-    const [graceExited, graceTreeConfirmed] = await Promise.all([
-      this.waitForProcessExit(entry, graceMs),
-      this.signalProcessTreeAndConfirm(entry, false, graceMs),
-    ])
-    let exited = graceExited
-    let treeConfirmed = graceTreeConfirmed
-    if (!exited || !treeConfirmed) {
-      const [forceExited, forceTreeConfirmed] = await Promise.all([
-        this.waitForProcessExit(entry, forceMs),
-        this.signalProcessTreeAndConfirm(entry, true, forceMs),
+    // Phase 1 (grace): On Windows, `taskkill /T` without `/F` always returns 128 on
+    // `windowsHide: true` console children, so rely on protocol cancel + stdin EOF
+    // during grace and reserve `taskkill /T /F` for the force phase.
+    try { entry.process.stdin?.end() } catch { /* already closed */ }
+    let exited: boolean
+    let treeConfirmed: boolean
+
+    if (process.platform === 'win32') {
+      exited = await this.waitForProcessExit(entry, graceMs)
+      treeConfirmed = exited ? await this.confirmOrphanDescendantsExited(entry) : false
+    } else {
+      const [graceExited, graceStatus] = await Promise.all([
+        this.waitForProcessExit(entry, graceMs),
+        this.signalProcessTreeAndConfirm(entry, false, graceMs),
       ])
-      exited = forceExited
-      treeConfirmed = forceTreeConfirmed
+      exited = graceExited
+      treeConfirmed = graceStatus === 'confirmed'
+    }
+
+    if (!exited || !treeConfirmed) {
+      if (exited) {
+        // Parent exited during grace, only descendant verification still pending.
+        treeConfirmed = await this.confirmOrphanDescendantsExited(entry)
+      } else {
+        const [forceExited, forceStatus] = await Promise.all([
+          this.waitForProcessExit(entry, forceMs),
+          this.signalProcessTreeAndConfirm(entry, true, forceMs),
+        ])
+        exited = forceExited
+        if (forceStatus === 'confirmed') {
+          treeConfirmed = true
+        } else if (forceStatus === 'not_found' && exited) {
+          // Root exited just as force taskkill started; confirm no orphan descendants remain.
+          treeConfirmed = await this.confirmOrphanDescendantsExited(entry)
+        } else {
+          treeConfirmed = false
+        }
+      }
     }
 
     if (exited && treeConfirmed) {
@@ -503,11 +563,7 @@ class ProcessRegistry {
     const pid = expectedEntry.process.pid
     if (pid) {
       if (process.platform === 'win32') {
-        try {
-          spawn('taskkill', ['/pid', pid.toString(), '/T', '/F'], { shell: false })
-        } catch {
-          expectedEntry.process.kill('SIGTERM')
-        }
+        spawnDetachedTaskkill(['/pid', pid.toString(), '/T', '/F'])
       } else {
         try {
           process.kill(-pid, 'SIGTERM')
@@ -535,15 +591,12 @@ class ProcessRegistry {
       return
     }
 
-    // Phase 1: 优雅关闭
-    try {
-      if (process.platform === 'win32') {
-        spawn('taskkill', ['/pid', pid.toString(), '/T'], { shell: false })
-      } else {
-        process.kill(-pid, 'SIGTERM')
-      }
-    } catch {}
-    await new Promise(r => setTimeout(r, graceMs))
+    // Phase 1: 优雅关闭（Windows 隐藏控制台进程无 /F 的 taskkill 必败，改用 stdin EOF 等待退出）
+    try { entry.process.stdin?.end() } catch {}
+    if (process.platform !== 'win32') {
+      try { process.kill(-pid, 'SIGTERM') } catch {}
+    }
+    await this.waitForProcessExit(entry, graceMs)
 
     // Phase 2: 强制杀
     if (entry.alive) {
@@ -594,13 +647,11 @@ class ProcessRegistry {
       if (!entry.alive || entry.process.exitCode !== null) continue
       const pid = entry.process.pid
       if (pid) {
-        try {
-          if (process.platform === 'win32') {
-            spawn('taskkill', ['/pid', pid.toString(), '/T'], { shell: false })
-          } else {
-            process.kill(-pid, 'SIGTERM')
-          }
-        } catch {}
+        if (process.platform === 'win32') {
+          spawnDetachedTaskkill(['/pid', pid.toString(), '/T', '/F'])
+        } else {
+          try { process.kill(-pid, 'SIGTERM') } catch {}
+        }
       }
     }
 
@@ -609,13 +660,11 @@ class ProcessRegistry {
         if (entry.alive && entry.process.exitCode === null) {
           const pid = entry.process.pid
           if (pid) {
-            try {
-              if (process.platform === 'win32') {
-                spawn('taskkill', ['/pid', pid.toString(), '/T', '/F'], { shell: false })
-              } else {
-                process.kill(-pid, 'SIGKILL')
-              }
-            } catch {}
+            if (process.platform === 'win32') {
+              spawnDetachedTaskkill(['/pid', pid.toString(), '/T', '/F'])
+            } else {
+              try { process.kill(-pid, 'SIGKILL') } catch {}
+            }
           }
         }
         this.cleanupEntry(entry)

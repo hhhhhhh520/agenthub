@@ -3,6 +3,19 @@ import { existsSync } from 'fs'
 import { dirname, isAbsolute, join, resolve } from 'path'
 import type { McpServer } from '@agentclientprotocol/sdk'
 
+const WIN_EXECUTABLE_PRIORITY = ['.exe', '.cmd', '.bat', '.com'] as const
+
+/** Pick the highest-priority Windows executable from `where.exe` stdout lines. */
+export function pickWindowsExecutable(candidates: string[]): string | null {
+  const cleaned = candidates.map(s => s.trim()).filter(Boolean)
+  if (cleaned.length === 0) return null
+  for (const ext of WIN_EXECUTABLE_PRIORITY) {
+    const match = cleaned.find(item => item.toLowerCase().endsWith(ext))
+    if (match) return match
+  }
+  return cleaned[0]
+}
+
 /**
  * Convert the legacy Claude-style `{ mcpServers: { name: {...} } }` JSON string
  * into ACP's documented `mcpServers` array. ACP requires absolute stdio
@@ -43,18 +56,25 @@ export function toAcpMcpServers(mcpConfig?: string): McpServer[] {
 }
 
 function absoluteCommand(command: string, args: string[]): { command: string; args: string[] } {
-  if (isAbsolute(command)) return { command, args }
   if (command === 'node' || command === 'node.exe') return { command: process.execPath, args }
   let resolved = command
-  try {
-    const which = process.platform === 'win32' ? 'where.exe' : 'which'
-    const found = execFileSync(which, [command], { timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })
-      .toString().split(/\r?\n/).map(s => s.trim()).find(Boolean)
-    if (found) resolved = found
-  } catch { /* fall through */ }
   if (!isAbsolute(resolved)) {
-    const shim = join(dirname(process.execPath), process.platform === 'win32' ? 'npx.cmd' : 'npx')
-    if (command === 'npx' || command === 'npx.cmd') resolved = shim
+    try {
+      const which = process.platform === 'win32' ? 'where.exe' : 'which'
+      const lines = execFileSync(which, [command], {
+        timeout: 3000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+      }).toString().split(/\r?\n/)
+      const found = process.platform === 'win32'
+        ? pickWindowsExecutable(lines)
+        : lines.map(s => s.trim()).find(Boolean)
+      if (found) resolved = found
+    } catch { /* fall through */ }
+    if (!isAbsolute(resolved)) {
+      const shim = join(dirname(process.execPath), process.platform === 'win32' ? 'npx.cmd' : 'npx')
+      if (command === 'npx' || command === 'npx.cmd') resolved = shim
+    }
   }
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(resolved)) {
     const comspec = process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe'
@@ -62,6 +82,11 @@ function absoluteCommand(command: string, args: string[]): { command: string; ar
     return { command: comspec, args: ['/d', '/s', '/c', line] }
   }
   return { command: resolved, args }
+}
+
+function resolveTsxCliPath(): string {
+  // Resolved purely as a runtime child-process argument; keep opaque to Turbopack NFT/bundling.
+  return resolve(/*turbopackIgnore: true*/ process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs')
 }
 
 function quoteWindowsArg(value: string): string {
@@ -95,14 +120,15 @@ function resolveDatabaseUrl(): string {
  */
 export function buildMCPConfig(sessionId: string, agentName: string, workDir: string): string {
   const isProd = process.env.NODE_ENV === 'production'
-  const builtEntry = join(process.cwd(), 'src/mcp-server/index.js')
-  // `next start` does not compile src/mcp-server. Use the built JS only when it
-  // actually exists; otherwise fall back to tsx, matching `npm run dev`.
+  const builtEntry = resolve(/*turbopackIgnore: true*/ process.cwd(), 'src', 'mcp-server', 'index.js')
+  // Prisma 7 generates TS client imports (`src/generated/prisma/client.ts`), so
+  // `next start` runs the TS MCP entry directly via Node + bundled `tsx/dist/cli.mjs`
+  // unless a pre-built JS bundle exists. This bypasses `npx`/`where.exe`/`cmd.exe` on Windows.
   const useBuilt = isProd && existsSync(builtEntry)
-  const command = useBuilt ? 'node' : 'npx'
+  const command = process.execPath
   const args = useBuilt
     ? [builtEntry]
-    : ['tsx', join(process.cwd(), 'src/mcp-server/index.ts')]
+    : [resolveTsxCliPath(), resolve(/*turbopackIgnore: true*/ process.cwd(), 'src', 'mcp-server', 'index.ts')]
 
   const dbUrl = resolveDatabaseUrl()
 

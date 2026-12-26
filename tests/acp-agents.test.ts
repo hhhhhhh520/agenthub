@@ -122,8 +122,18 @@ describe('buildAcpLaunchSpec', () => {
     expect(buildCodexAcpEnv({})).toEqual({})
   })
 
-  it('injects the shared permission model into OpenCode ACP', () => {
-    expect(buildOpenCodeAcpEnv({})).toEqual({})
+  it('injects the shared permission model into OpenCode ACP (including read-only deny when permissionMode is undefined)', () => {
+    const headless = JSON.parse(buildOpenCodeAcpEnv({}).OPENCODE_CONFIG_CONTENT)
+    expect(headless.permission.edit).toBe('deny')
+    expect(headless.permission.bash).toBe('deny')
+    expect(headless.permission.execute).toBe('deny')
+    expect(headless.permission.read).toEqual({
+      '*': 'allow',
+      '*.env': 'deny',
+      '*.env.*': 'deny',
+      '*.env.example': 'allow',
+    })
+
     const def = JSON.parse(buildOpenCodeAcpEnv({ permissionMode: 'default', allowedTools: ['Read', 'Edit'] }).OPENCODE_CONFIG_CONTENT)
     expect(def.permission.edit).toBe('ask')
     expect(def.permission.bash).toBe('deny')
