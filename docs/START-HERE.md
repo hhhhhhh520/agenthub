@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-12-25）：**188 个测试文件（186 passed / 2 skipped）/ 1,675 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C（跨任务 `blocked_reason` 上游定向回退、Schema-First 跨栈契约前置 + 上游代码签名骨架注入、`AGENTHUB_MAX_PARALLEL_TASKS` 并发闸门 + `SessionRunner`/`SessionEventBus` 后台解耦）已全部落地；Phase 2.10 P0 Batch 1–3 与 2026-12-25 复核加固已落地（A/B 复验与 2B 实跑待做）。
+> 当前基线（2026-12-25）：**190 个测试文件（188 passed / 2 skipped）/ 1,710 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C 已全部落地；Phase 2.10 P0 Batch 1–3 与 B1/B2 实测两轮根治加固（单提交 squash 不变量、宿主子进程环境清洗、OpenCode 隔离、瞬时失败增量续跑、嵌套 `node_modules` 复用）已落地并通过确定性测试，零介入全栈 B3 终验待跑。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 

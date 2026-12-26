@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-25）：**188 个测试文件（186 passed / 2 skipped）/ 1,675 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-25）：**190 个测试文件（188 passed / 2 skipped）/ 1,710 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -46,8 +46,8 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `task-conditional-write.test.ts`
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
 - `u14-blocked-upstream-rollback.test.ts`、`cross-stack-contract-and-skeleton.test.ts`、`runner-bus-semaphore.test.ts`
-- `plan-satisfiability.test.ts`、`shared-truth-and-prompt-budget.test.ts`、`architect-plan-persist.test.ts` — Phase 2.10 P0：验收命令可满足性/allowedScopes/schema 默认 soft/32k 规格、架构落盘与依赖块配额截断、预设角色去技术栈
-- `explicit-intent.test.ts` — 显式创建 Agent / 继续执行 / 确认执行分类与确定性 action 表
+- `plan-satisfiability.test.ts`、`shared-truth-and-prompt-budget.test.ts`、`architect-plan-persist.test.ts` — Phase 2.10 P0：验收命令可满足性/allowedScopes/`TASK_TOO_LARGE`/schema 默认 soft/32k 规格、全语言围栏架构落盘与依赖块配额截断、预设角色去技术栈
+- `explicit-intent.test.ts`、`transient-failure.test.ts` — 显式创建 Agent / 继续执行 / 确认执行确定性 action 表；运行期瞬时失败分类与非瞬时失败隔离
 
 ### adapters（ACP / 进程生命周期 / 权限）
 
@@ -56,7 +56,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 代表文件：
 
 - `adapter.test.ts`
-- `acp-adapter.test.ts`、`acp-agents.test.ts`、`acp-batch-wiring.test.ts`、`acp-platform.test.ts`
+- `acp-adapter.test.ts`、`acp-agents.test.ts`、`acp-batch-wiring.test.ts`、`acp-platform.test.ts`、`child-env-sanitization.test.ts`
 - `acp-process-registry.test.ts`、`acp-close-process-tree.test.ts`、`process-tree.test.ts`
 - `process-registry-cancel.test.ts`、`process-registry-tree-races.test.ts`
 - `permission-mode.test.ts`、`opencode-permissions.test.ts`、`opencode-provider-config.test.ts`

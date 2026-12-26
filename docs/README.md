@@ -4,7 +4,9 @@
 
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
-- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化已落地 v1
+- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 固定输入 3/3 PASS 且已默认开启；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化已落地 v1；Phase 2.10 P0 与 B1/B2 复验加固进行中
+- [Phase 2.10 B2 复验报告（2026-12-25）](reports/2026-12-25-phase210-ab-eval-b2/README.md) — `5bbc272` 基线零修补实跑：7/10 业务任务 Proof PASS（0 真实业务代码失败）、`architecture.md` 14KB 落盘、OpenCode 隔离与嵌套 `node_modules` 复用生效、1800s 瞬时超时增量续跑与 2B 首次自然触发闭环；阻断于多提交 cherry-pick 冲突与 `NODE_ENV=production` 泄漏（已于 `c5303cf` 根治）
+- [Phase 2.10 B1 复验报告（2026-12-25）](reports/2026-12-25-phase210-ab-eval/README.md) — `e2f25af` 基线首次 A/B 复验：3/8 任务 1 次启动即 PASS、计划一次编译通过；暴露 `architecture.md` 围栏解析丢失、OpenCode 宿主 `AGENTS.md` 泄漏触发无头截图超时与瞬时超时死锁（均已修复）
 - [为什么总是做不完——根因调研（2026-12-25）](reports/2026-12-25-why-tasks-fail-root-cause/README.md) — 三次评测 20 次 Proof 失败中约 75% 非业务代码问题：失忆式多角色交接（4k–6.5k 截断/架构不落盘）+ 静态不可满足契约（文件白名单/自证需求/大任务）+ 推倒重写式纠偏；附量化证据与 P0 改进路线
 - [主流多 Agent 项目差距调研（2026-12-25）](reports/2026-12-25-mainstream-multi-agent-gap/README.md) — AgentHub vs Multica / OpenHands / DeerFlow / LangGraph / CrewAI / MetaGPT / 本地 worktree 管理器：可验证交付是单点护城河，平台层/生态层/成熟度落后 1–2 代；附分层差距与 P0–P2 路线
 - [双平台预跑评测（2026-12-24）](reports/2026-12-24-two-platform-prerun/README.md) — OpenCode 免费 `deepseek-v4.1-flash-free` + 本地 Spark X2.6（无 Codex）：5/5 任务 proof 退出码全 0、`VERIFY_RESULT: PASS → phase=done`；**2A/2C 实测通过，2B 未自然触发**；暴露计划契约可满足性缺口（测试验收命令未声明测试文件）需人工介入一次

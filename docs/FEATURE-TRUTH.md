@@ -1,6 +1,6 @@
 # 功能真相对齐（Phase 0.2）
 
-> 日期：2026-12-25 | 基线：ACP 三助手唯一接法 + U14 默认开启 + Phase 2.9 定向跨栈回退 + P0–P2 瘦身与高内聚低耦合分层重构 + 双平台预跑（OpenCode 免费 + 本地 Spark，无 Codex）+ 主流项目差距与任务失败根因调研 + Phase 2.10 P0 Batch 1–3 与复核加固（188 files / 1,675 passed / 4 skipped） | 方法：代码阅读、测试文件、真实 CLI 三助手混合任务、独立复核、真实供应商/工具探针、独立评测 DB 的三模型/双平台复刻评测。
+> 日期：2026-12-25 | 基线：ACP 三助手唯一接法 + U14 默认开启 + Phase 2.9 定向跨栈回退 + P0–P2 瘦身与高内聚低耦合分层重构 + Phase 2.10 P0 Batch 1–3 与 B1/B2 实测两轮根治加固（190 files / 1,710 passed / 4 skipped） | 方法：代码阅读、测试文件、真实 CLI 三助手混合任务、独立复核、真实供应商/工具探针、独立评测 DB 的三模型/双平台复刻评测。
 >
 > 目的：README 不再包含“代码里没有、demo 里也没发生”的功能。以后新增功能声明，先在这里补证据。
 
@@ -22,7 +22,7 @@
 | 可停止、可恢复：同会话串行；stop/delete 等真实退出；失败/阻塞可 redo | `session-lock.ts`、`cancellation.ts`、`stop/route.ts`；`session-stop-delete.test.ts`；真实 stop 测试；私聊 stop 文案已于 `f4cb3a5` 收口 | ✅ 可用 |
 | 流式与回放：SSE；过程事件落库；断线/刷新按 seq 补发 | `event-log.ts`、`events-replay.ts`、`use-chat.ts`；`event-log-*.test.ts`、`events-replay.test.ts` | ✅ 可用（未做真实断网演练） |
 | 内联产物与任务审查：代码块、附件文件卡片、U14 任务级 Diff / Accept / Reject / Rollback | 旧 `code-diff.tsx` / `web-preview.tsx` / `/api/sessions/[id]/files/accept` 已于 2026-12-07（`74ea830`）正式退役；任务级 U14 路径见 §3 | ✅ 可用（代码审查统一走 U14 任务级 Diff） |
-| 复杂任务自主执行（三模型评测） | 2026-11-26 基线未进入编码（[基线报告](reports/2026-11-26-three-model-autonomous-eval/README.md)）；2026-12-06 Phase 2.9 复跑：5/5 实现任务全部落盘并过测（[Phase 2.9 报告](reports/2026-12-06-phase29-three-model-eval/README.md)）；2026-12-07 复验：`VERIFY_TARGETS` 实测定向重置 3/5 失配上游（保留 2 健康后端零重跑），4 核心任务 Accept 写回后 23 pytest / 32 vitest / `vite build` 全绿（[定向回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)）；2026-12-24 双平台预跑（OpenCode `deepseek-v4.1-flash-free` + Claude Code 本地 Spark X2.6，无 Codex）：5/5 任务 `proof.json` 退出码全 0、`VERIFY_RESULT: PASS → phase=done`；2A/2C 实测生效，2B 未自然触发；计划缺口需人工补声明一次（[双平台预跑报告](reports/2026-12-24-two-platform-prerun/README.md)）；2026-12-25 Phase 2.10 P0 Batch 1–3 + 复核加固已落地（可满足性校验、共享架构事实源、增量纠偏+同因止损、默认 soft、`allowedScopes`、显式意图收口、进程清理防误杀），目前仅有单测/集成测试证据，未做 A/B 复验与 2B 真实场景 | ⚠️ **部分达成（2A/2C 有实测，2B 仅单测，需人工介入；不宣称全自动一次交付大型复杂项目）** |
+| 复杂任务自主执行（三模型/双平台评测） | 2026-11-26 基线未进入编码（[基线报告](reports/2026-11-26-three-model-autonomous-eval/README.md)）；2026-12-06 Phase 2.9 复跑：5/5 实现任务落盘过测（[Phase 2.9 报告](reports/2026-12-06-phase29-three-model-eval/README.md)）；2026-12-07 复验：`VERIFY_TARGETS` 实测定向重置 3/5 失配上游，4 核心任务 Accept 写回后 23 pytest / 32 vitest / `vite build` 全绿（[定向回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)）；2026-12-24 双平台预跑：5/5 `proof.json` 退出码全 0、`VERIFY_RESULT: PASS → phase=done`，2A/2C 生效，人工补声明 1 次（[双平台预跑报告](reports/2026-12-24-two-platform-prerun/README.md)）；2026-12-25 Phase 2.10 B1（[报告](reports/2026-12-25-phase210-ab-eval/README.md)，3/8 PASS）→ 加固后 B2（[报告](reports/2026-12-25-phase210-ab-eval-b2/README.md)，零人工修补 7/10 业务任务 PASS、0 业务代码失败、`architecture.md`/OpenCode 隔离/嵌套 `node_modules`/1800s 增量续跑/2B 均获实证，未达 `done` 阻断于多提交 cherry-pick 与 `NODE_ENV` 泄漏，均已于 `c5303cf` 用确定性测试根治） | ⚠️ **部分达成（0 人工修补已到 7/10 且 2B 机制真实闭环；尚缺零介入 10/10 `done` + Accept 写回全栈冒烟，不宣称全自动一次交付大型复杂项目）** |
 | 任务完成语义 | Phase 2.9 已改为 `pending → in_progress → reviewing → completed`：`task-proof.ts` 校验文件存在、三态 diff（`audit_unavailable / no_change / changed`）、`blocked_reason` 为空、schema、真实命令退出码与文件边界，落盘 `proofs/<sessionId>/<taskId>.json`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树与腾退 `cleanup_pending`；2026-12-25 起 Plan Compiler 默认 `schemaMode='soft'`（显式 `hard` 保留），常规 Proof 失败走增量纠偏保留 worktree/CLI 会话，同因两连击止损 `failed`，Gate 2 达上限明确 `failed` | ✅ **单任务完成已证明**；设计见 [任务执行契约](design/task-execution-contract.md) |
 
 ---
@@ -118,6 +118,6 @@
 - Setup Wizard 的完整 UI 流程（只有组件与 onboarding 测试）。
 - 会话批量归档/删除的完整 UI 流程。
 - macOS / Linux 行为（README 已明确未验证）。
-- 跨任务 `blocked_reason` 定向回退（2B）的真实链路：2026-12-24 双平台预跑未自然触发，目前只有单测覆盖。
-- 2026-12-25 根因调研（[报告](reports/2026-12-25-why-tasks-fail-root-cause/README.md)）显示：3 轮评测 20 次 Proof 失败约 75% 非业务代码问题，主因是失忆式交接/静态不可满足契约/推倒重写式纠偏。Phase 2.10 Batch 1–3 + 复核加固已用单测/集成测试验证（全量 188 files / 1,675 passed / 4 skipped，`npm run build` ✓），但尚未做同规格 A/B 复验，2B 仍是单测链路，规格小节需求派生与结构化结果独立通道未做；因此仍不宣称可自主完成复杂项目。
+- 跨任务 `blocked_reason` 定向回退（2B）：2026-12-25 B2 实测首次自然触发并闭环（`strategy=structured_targets` 定向回退上游 `ad3e8014` → 上游修复 → 下游 PASS），但诱因是平台 `NODE_ENV=production` 泄漏而非业务接口/SSE 字段漂移；业务型 2B 仍需独立场景验证。
+- 2026-12-25 Phase 2.10 全套底盘修复（含 `c5303cf` 单提交 squash 不变量、多提交范围兜底、按任务隔离建树异常、全仓子进程宿主环境清洗、OpenCode 隔离与 `agenthub` 异步加载重试）已通过 190 文件 / 1,710 passed 确定性测试与干净构建验证；零人工介入到达 `done` + Accept 写回全栈冒烟仍待 B3 实跑，规格小节需求派生与结构化结果独立通道未做，因此仍不宣称可自主完成复杂项目。
 - 进程清理防误杀（短 taskId 生成规则 + 排除当前进程祖先链）已由 `tests/process-tree.test.ts`（fake 进程表）与 `tests/u14-cleanup.test.ts` 的 Windows CWD 真实子进程测试覆盖；未在真实 ACP 长任务上重跑进程终止冒烟。
