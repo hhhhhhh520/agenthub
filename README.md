@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1759%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1780%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -87,7 +87,7 @@ Next.js App（SSE）
   ├── Contract v1：权威输入 / declaredFiles / outputSchema / CLI session
   ├── Session lock & cancellation：串行执行、停止/删除的退出确认
   ├── Adapters：统一 ACP v1（Claude Code / OpenCode / Codex）
-  └── MCP server：read_artifact / list_files / list_tasks / post_message / read_messages
+  └── MCP server：read_artifact / list_files / list_tasks / post_message / read_messages / submit_task_result
 ```
 
 技术栈：Next.js 16 · TypeScript · TailwindCSS 4 + shadcn/ui · Prisma 7 + SQLite · ACP SDK。

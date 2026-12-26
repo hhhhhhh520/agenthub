@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-26）：**193 个测试文件（191 passed / 2 skipped）/ 1,759 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-26）：**198 个测试文件（196 passed / 2 skipped）/ 1,780 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -48,6 +48,8 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
 - `u14-blocked-upstream-rollback.test.ts`、`cross-stack-contract-and-skeleton.test.ts`、`runner-bus-semaphore.test.ts`
 - `plan-satisfiability.test.ts`、`shared-truth-and-prompt-budget.test.ts`、`architect-plan-persist.test.ts` — Phase 2.10 P0：验收命令可满足性/allowedScopes/`TASK_TOO_LARGE`/schema 默认 soft/32k 规格、全语言围栏架构落盘与依赖块配额截断、预设角色去技术栈
+- `spec-requirements.test.ts`、`structured-result-channel.test.ts`、`browser-smoke.test.ts` — Phase 2.10 交付质量闭环：规格 `###`/编号 `##` 需求自动派生、MCP `submit_task_result` 独立通道与业务型 2B 确定性回退、真实无头浏览器布局/控制台验证（复现 B3-Go `.compare-tray` 出屏与 favicon 404）
+- `run-ledger-and-queue.test.ts`、`project-memory.test.ts` — 阶段 B 运行时与记忆：不可变 Run/Attempt 账本、ACP 用量提取与预算熔断、90 分钟可配执行上限与持久队列租约回收、`GET /api/sessions/[id]/runs`、项目级 `.agenthub/{MEMORY.md,skills/*.md}` 与外置跨会话排坑记忆
 - `explicit-intent.test.ts`、`transient-failure.test.ts` — 显式创建 Agent / 继续执行 / 确认执行确定性 action 表；运行期瞬时失败分类与非瞬时失败隔离
 
 ### adapters（ACP / 进程生命周期 / 权限）

@@ -22,13 +22,13 @@ src/
 ├── components/            # chat-area + chat/* 子视图 / agent-panel / task-card / task-diff-dialog / system-event-* / ui/
 ├── lib/
 │   ├── adapter/           # ACP 唯一接法（acp-adapter / acp-support / acp-agents / process-registry / process-tree / opencode-* / claude-code-env）
-│   ├── contracts/         # L0 纯契约与规则（task-contract / file-scopes / session-artifacts / child-env / state-machine-spec / verification-spec / agent-capabilities / task-trace / plan-schema / json-extract / workspace-config）
+│   ├── contracts/         # L0 纯契约与规则（task-contract / spec-requirements / task-result-channel / browser-smoke-spec / run-ledger / execution-queue / project-memory / file-scopes / session-artifacts / child-env / state-machine-spec / verification-spec / agent-capabilities / task-trace / plan-schema / json-extract / workspace-config）
 │   ├── execution/         # u14-pipeline + u14/* / pipeline（legacy 逃生门）/ code-skeleton / proof-fingerprint / transient-failure / audit / quality-gates / trace / verification*
 │   ├── orchestrator/      # index + llm-gateway / planner / agent-executor / dependency-budget / state-machine / prompts / decision-llm / decision-trace / timeout / scheduler
 │   ├── services/          # chat-router / explicit-intent / alignment + alignment/* / plan-compiler + plan-satisfiability + architect-plan-prompts / project-spec / task-proof / review / reconcile / cli-session / shadow-git / event-log / session-event-bus / session-runner
 │   ├── u14/               # lifecycle / workspace / node-modules / git / actions / review / reconcile / config
 │   └── hooks/             # use-chat / use-sessions / use-chat-fab / use-mounted
-└── mcp-server/            # stdio MCP 工具服务（read_artifact / list_files / list_tasks / post_message / read_messages）
+└── mcp-server/            # stdio MCP 工具服务（read_artifact / list_files / list_tasks / post_message / read_messages / submit_task_result）
 ```
 
 ## CI 与平台门禁
@@ -69,7 +69,8 @@ src/
   - U14 默认开启（`AGENTHUB_U14_ISOLATION=off` 为逃生门）；`pending → in_progress → reviewing → completed` 经 `verifyTaskProof` 落盘 `proof.json` 才标 `completed`（结构化 JSON 提取统一走 `contracts/json-extract.ts`）。
   - 跨栈失败按 `VERIFY_TARGETS` / `blocked_reason` 定向重置失配上游（拒触已 `accepted` 上游、2B 按 trace 计预算防无限弹回）；并行前后端须有共享前置契约（`MISSING_CROSS_STACK_CONTRACT`）并注入上游代码签名骨架。
   - 执行经 `SessionRunner` + `SessionEventBus` 与 SSE 解耦（`/events?live=1` 含 30s 终态重放，`cancel()` 必清轮询），并发受 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 `3`）控制。
-  - **计划与事实源**：Plan Compiler 校验验收命令可满足性（Vite `index.html` 限定前端子目录）、声明路径防 `..`、并行 `allowedScopes`↔`declaredFiles` 互斥与 `>16` 报 `TASK_TOO_LARGE`；默认 `schemaMode=soft`；CommonMark 围栏落盘 `architecture.md` 并剥离坏 JSON；依赖块骨架优先（12k 上限）；非 verify 子任务禁自起 dev server/无头截图。
+  - **计划与事实源**：Plan Compiler 自动派生规格 `###`/编号 `##` 强制需求（`spec-1..spec-N`）、校验验收命令可满足性（Vite `index.html` 限定前端子目录）、声明路径防 `..`、并行 `allowedScopes`↔`declaredFiles` 互斥与 `>16` 报 `TASK_TOO_LARGE`；默认 `schemaMode=soft`；CommonMark 围栏落盘 `architecture.md` 并剥离坏 JSON；依赖块骨架优先（12k 上限）；支持项目内 `.agenthub/{MEMORY.md,skills/*.md}` 与外置 `memory/<hash>/lessons.jsonl` 按预算注入；非 verify 子任务禁自起 dev server/无头截图，前端 `verify-*` 注入 `scripts/browser-smoke.mjs` 真实无头浏览器布局/控制台验收。
+  - **独立通道、账本与运行队列**：MCP `submit_task_result` 落盘 `proofs/<sessionId>/<taskId>.result.json`（权威优先于自然语言噪音，2B 回退优先读其 `blocked_targets`，重试/redo/回退自动清理）；不可变尝试账本 `runs/<sessionId>/attempts.jsonl` 聚合耗时/ACP 用量与预算熔断（`AGENTHUB_SESSION_MAX_*`）；`runs/<sessionId>/queue-state.json` 记录租约/心跳并在启动 `reconcile` 标记 `interrupted`，默认执行上限 90 分钟（`AGENTHUB_EXECUTION_DEADLINE_MS`），经 `GET /api/sessions/[id]/runs` 暴露。
   - **事务、增量纠偏与续跑**：`acceptTask`/`rejectTask`/`acceptedTaskIds` 强检 `status==='completed'`，回退/重做/阻塞重置显式置 review `invalidated`；Accept 从合并 `HEAD` 写盘+失败回滚备份，Rollback 先 `cherryPickCommitOrRange` 重建 `accepted` 再写盘；审查按单任务隔离、Stop `resetBatch` 不毁已完成兄弟、心跳延至审查结束；常规 Proof 失败增量修复，同指纹两连败止损（`redo` 截断）；`commitTaskChanges` 必传 `baseSha` 守单原子 commit；工作树复用校 `taskDepFingerprints`；`redo` 传递解锁且 CAS 后落盘契约。不宣称零介入交付大型复杂项目。
   - worktree 销毁统一经 `src/lib/u14/lifecycle.ts`；启动 `reconcileInterruptedSessions()` 单会话隔离恢复；`GET /api/sessions/[id]` 5min 重置仅在 `!isSessionLocked && !isSessionRunning` 时生效。
 - **Session Lock 与取消**：
@@ -101,6 +102,8 @@ src/
 | `AGENTHUB_ACP_HOME` | 外部 ACP 转接包目录（默认 `D:\agenthub-acp`，启动不联网下载） |
 | `AGENTHUB_DECISION_MODEL` | 启用 `decision-llm.ts` 快通道的模型名（配套 `_BASE_URL` / `_API_KEY`） |
 | `AGENTHUB_AGENT_TASK_TIMEOUT_MS` | 单批任务超时（默认 15min） |
+| `AGENTHUB_EXECUTION_DEADLINE_MS` | 单轮执行总时长上限（默认 90min，范围 1m–12h） |
+| `AGENTHUB_SESSION_MAX_TOKENS` / `_COST_USD` / `_ATTEMPTS` | 可选会话级预算熔断上限（批前检查，超限 fail-closed） |
 | `AGENTHUB_ACP_IDLE_TIMEOUT_MS` | ACP 无数据静默超时（默认 6min） |
 | `AGENTHUB_OPENCODE_INHERIT_USER_CONFIG` | OpenCode 继承宿主全局配置逃生门（默认隔离，`on` 继承） |
 
@@ -113,7 +116,7 @@ src/
 | GET | `/api/sessions/[id]/events` | SSE 断线重放（`Last-Event-ID` / `seq`） |
 | POST | `/api/sessions/[id]/permission` · `/stop` | 权限审批 / 强制停止 |
 | GET/POST | `/api/sessions/[id]/tasks/[taskId]/{diff,accept,reject,rollback,redo}` | U14 任务级审查、回滚与重做 |
-| GET | `/api/sessions/[id]/process` · `/api/analytics/process` | 决策轨迹与流程挖掘 |
+| GET | `/api/sessions/[id]/process` · `/runs` · `/api/analytics/process` | 决策轨迹、不可变运行账本/队列状态与流程挖掘 |
 | GET/POST/PUT/DELETE | `/api/agents` · `/api/providers` · `/api/providers/db` | 智能体与服务商管理 |
 | GET/POST | `/api/config` · `/api/config/orchestrator` · `/api/config/test-connection` | 配置与连接测试 |
 | GET | `/api/opencode/models` · `/api/recent-dirs` | OpenCode 模型 / 最近目录 |
