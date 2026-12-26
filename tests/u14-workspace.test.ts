@@ -213,6 +213,42 @@ describe('U14 workspace core', () => {
     expect(fs.existsSync(path.join(b.path, 'node_modules'))).toBe(false)
   })
 
+  it('reuses nested node_modules (frontend/node_modules) from a dependency worktree only when sibling package.json exists', async () => {
+    fs.writeFileSync(path.join(projectDir, 'index.ts'), 'x\n')
+    const sessionId = sid()
+    await ensureSessionWorkspace({
+      sessionId,
+      projectDir,
+      workspaceRoot,
+      nodeModulesMode: 'copy',
+    })
+    // Upstream frontend skeleton task installs nested deps inside its worktree.
+    const upstream = await createTaskWorktree({ sessionId, taskId: 'frontend-skeleton', dependencies: [], projectDir, workspaceRoot })
+    fs.mkdirSync(path.join(upstream.path, 'frontend', 'node_modules', 'dep'), { recursive: true })
+    fs.writeFileSync(path.join(upstream.path, 'frontend', 'package.json'), '{"name":"frontend"}\n')
+    fs.writeFileSync(path.join(upstream.path, 'frontend', 'node_modules', 'dep', 'i.js'), 'nested-dep\n')
+    // A stray nested node_modules without package.json must not be reused.
+    fs.mkdirSync(path.join(upstream.path, 'stray', 'node_modules', 'dep'), { recursive: true })
+    fs.writeFileSync(path.join(upstream.path, 'stray', 'node_modules', 'dep', 'i.js'), 'stray\n')
+    const upstreamSha = await commitTaskChanges({ sessionId, taskId: 'frontend-skeleton', message: 'frontend skeleton', workspaceRoot })
+
+    const downstream = await createTaskWorktree({
+      sessionId,
+      taskId: 'frontend-chat',
+      dependencies: [{ taskId: 'frontend-skeleton', commitSha: upstreamSha }],
+      projectDir,
+      workspaceRoot,
+    })
+    expect(fs.readFileSync(path.join(downstream.path, 'frontend', 'package.json'), 'utf8')).toContain('frontend')
+    const reused = path.join(downstream.path, 'frontend', 'node_modules', 'dep', 'i.js')
+    expect(fs.existsSync(reused)).toBe(true)
+    expect(fs.readFileSync(reused, 'utf8')).toBe('nested-dep\n')
+    expect(fs.existsSync(path.join(downstream.path, 'stray', 'node_modules'))).toBe(false)
+    // Reused node_modules stays untracked/ignored (never enters git).
+    expect(git(['-C', downstream.path, 'ls-files'], downstream.path)).not.toContain('node_modules')
+    expect(git(['-C', downstream.path, 'status', '--porcelain'], downstream.path).trim()).toBe('')
+  }, 30_000)
+
   it('persists and clears the operation log atomically', async () => {
     fs.writeFileSync(path.join(projectDir, 'x.ts'), 'x\n')
     const sessionId = sid()

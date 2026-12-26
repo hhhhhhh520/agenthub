@@ -11,6 +11,14 @@ import { processRegistry, NO_DATA_TIMEOUT_MS, type ExternalProcessConfig } from 
 import { buildAcpLaunchSpec, buildClaudeSessionMeta, type AcpLaunchSpec } from './acp-agents'
 import { acpSessionIdForResume, encodeAcpResumeId } from './resume-id'
 import { terminateProcessTree } from './process-tree'
+import {
+  AcpChildExitError,
+  AcpTimeoutError,
+  noteToolUpdateSideEffect,
+  summarizeToolInput,
+  textOfContent,
+  withTimeout,
+} from './acp-support'
 
 type QueueItem =
   | { kind: 'update'; update: acp.SessionUpdate }
@@ -24,42 +32,9 @@ interface PendingAcpPermission {
   toolTitle: string
 }
 
-class AcpTimeoutError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'AcpTimeoutError'
-  }
-}
-
-class AcpChildExitError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'AcpChildExitError'
-  }
-}
-
 const MAX_ACP_START_RETRIES = 2
 const MAX_ACP_PROMPT_RETRIES = 2
-
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new AcpTimeoutError(`${label} 超时（${ms}ms）`)), ms)
-    promise.then(
-      value => { clearTimeout(timer); resolve(value) },
-      error => { clearTimeout(timer); reject(error) },
-    )
-  })
-}
-
-function textOfContent(content: acp.ContentBlock): string | null {
-  return content.type === 'text' ? content.text : null
-}
-
-function summarizeToolInput(update: acp.ToolCallUpdate | acp.ToolCall): Record<string, unknown> {
-  const raw = update.rawInput
-  if (raw && typeof raw === 'object') return raw as Record<string, unknown>
-  return {}
-}
+const MAX_ACP_IDLE_RETRIES = 1
 
 /**
  * Unified ACP v1 client for OpenCode / Claude Code / Codex.
@@ -85,6 +60,7 @@ export class AcpAdapter implements AgentAdapter {
   private replayUpdates = 0
   private activePrompt = false
   private hadSideEffect = false
+  private readOnlyToolCallIds = new Set<string>()
   private closing = false
   private stderr = ''
   private exitError: Error | null = null
@@ -92,6 +68,8 @@ export class AcpAdapter implements AgentAdapter {
   private queueWaiters: Array<(item: QueueItem) => void> = []
   private pendingPermissions = new Map<string, PendingAcpPermission>()
   private readonly idleTimeoutMs = Number(process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS) || NO_DATA_TIMEOUT_MS
+  private lastUpdateType = 'none'
+  private lastUpdateAt = 0
 
   async connect(config: AdapterConfig): Promise<void> {
     let retryCount = 0
@@ -220,12 +198,16 @@ export class AcpAdapter implements AgentAdapter {
   async *send(task: AgentTask): AsyncIterable<StreamChunk> {
     if (!this.connection || !this.config) throw new Error('ACP adapter is not connected')
     let retryCount = 0
+    let idleRetryCount = 0
 
     for (;;) {
       this.queue = []
       this.queueWaiters = []
       this.exitError = null
       this.hadSideEffect = false
+      this.readOnlyToolCallIds.clear()
+      this.lastUpdateType = 'none'
+      this.lastUpdateAt = Date.now()
 
       try {
         await this.ensureSession(task.systemPrompt)
@@ -271,15 +253,25 @@ export class AcpAdapter implements AgentAdapter {
           if (chunk) yield chunk
         }
       } catch (err) {
-        if (
-          err instanceof AcpChildExitError
+        const notCancelled = !isSessionCancelled(this.config.chatSessionId || '')
+        const retryCrash = err instanceof AcpChildExitError
           && !this.hadSideEffect
           && retryCount < MAX_ACP_PROMPT_RETRIES
-          && !isSessionCancelled(this.config.chatSessionId || '')
-        ) {
-          retryCount++
-          yield { type: 'status', content: 'process crashed before side effects, retrying...', data: { retry: retryCount } }
-          await new Promise(resolve => setTimeout(resolve, 500 * (2 ** (retryCount - 1))))
+          && notCancelled
+        const retryIdle = err instanceof AcpTimeoutError
+          && !this.hadSideEffect
+          && idleRetryCount < MAX_ACP_IDLE_RETRIES
+          && notCancelled
+        if (retryCrash || retryIdle) {
+          if (retryIdle) idleRetryCount++
+          else retryCount++
+          const retryNo = retryCount + idleRetryCount
+          yield {
+            type: 'status',
+            content: retryIdle ? 'idle timeout before side effects, retrying...' : 'process crashed before side effects, retrying...',
+            data: { retry: retryNo },
+          }
+          await new Promise(resolve => setTimeout(resolve, 500 * (2 ** (retryNo - 1))))
           await this.restartForRetry()
           continue
         }
@@ -313,6 +305,9 @@ export class AcpAdapter implements AgentAdapter {
     this.replayUpdates = 0
     this.activePrompt = false
     this.hadSideEffect = false
+    this.readOnlyToolCallIds.clear()
+    this.lastUpdateType = 'none'
+    this.lastUpdateAt = 0
     this.registryKey = null
     this.effectiveRegistryKey = null
   }
@@ -556,7 +551,7 @@ export class AcpAdapter implements AgentAdapter {
       return
     }
     if (notification.update.sessionUpdate === 'tool_call' || notification.update.sessionUpdate === 'tool_call_update') {
-      this.hadSideEffect = true
+      if (noteToolUpdateSideEffect(notification.update, this.readOnlyToolCallIds)) this.hadSideEffect = true
     }
     this.pushQueue({ kind: 'update', update: notification.update })
     if (this.effectiveRegistryKey) processRegistry.touchExternal(this.effectiveRegistryKey)
@@ -731,7 +726,15 @@ export class AcpAdapter implements AgentAdapter {
 
   // ── Queue / helpers ────────────────────────────────────────────────────
 
+  private recordQueueItem(item: QueueItem): void {
+    this.lastUpdateAt = Date.now()
+    if (item.kind === 'chunk') this.lastUpdateType = `chunk:${item.chunk.type}`
+    else if (item.kind === 'update') this.lastUpdateType = `update:${item.update.sessionUpdate}`
+    else this.lastUpdateType = item.kind
+  }
+
   private pushQueue(item: QueueItem): void {
+    this.recordQueueItem(item)
     const waiter = this.queueWaiters.shift()
     if (waiter) waiter(item)
     else this.queue.push(item)
@@ -739,7 +742,10 @@ export class AcpAdapter implements AgentAdapter {
 
   private nextQueueItem(): Promise<QueueItem> {
     const item = this.queue.shift()
-    if (item) return Promise.resolve(item)
+    if (item) {
+      this.recordQueueItem(item)
+      return Promise.resolve(item)
+    }
     return new Promise<QueueItem>((resolve, reject) => {
       let settled = false
       const handler = (candidate: QueueItem) => {
@@ -753,8 +759,9 @@ export class AcpAdapter implements AgentAdapter {
         settled = true
         const index = this.queueWaiters.indexOf(handler)
         if (index >= 0) this.queueWaiters.splice(index, 1)
+        const silentMs = this.lastUpdateAt > 0 ? Math.max(0, Date.now() - this.lastUpdateAt) : this.idleTimeoutMs
         await this.cancelByProtocol()
-        reject(new AcpTimeoutError(`ACP 无输出超过 ${this.idleTimeoutMs}ms`))
+        reject(new AcpTimeoutError(`ACP 无输出超过 ${this.idleTimeoutMs}ms（lastUpdate=${this.lastUpdateType}, idle=${silentMs}ms）`))
       }, this.idleTimeoutMs)
       this.queueWaiters.push(handler)
     })

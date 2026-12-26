@@ -88,6 +88,9 @@ beforeEach(() => {
   delete process.env.FAKE_ACP_EXIT_ONCE_INIT_FILE
   delete process.env.FAKE_ACP_EXTRA_MODEL
   delete process.env.FAKE_ACP_EXIT_ONCE_NEW_FILE
+  delete process.env.FAKE_ACP_HANG_ONCE_FILE
+  delete process.env.FAKE_ACP_READONLY_HANG_ONCE_FILE
+  delete process.env.FAKE_ACP_WRITE_HANG_ONCE_FILE
 })
 
 afterEach(() => {
@@ -419,6 +422,53 @@ describe('AcpAdapter', () => {
     await run.promise
     await expect(collect(run.adapter, 'hello')).rejects.toThrow()
     await run.adapter.close()
+  })
+
+  it('retries a silent idle timeout once when no tool side effect happened', async () => {
+    process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS = '200'
+    process.env.FAKE_ACP_HANG_ONCE_FILE = join(workDir, 'hang-once.marker')
+    const run = connect()
+    await run.promise
+    const chunks = await collect(run.adapter, 'hello')
+    await run.adapter.close()
+
+    expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('done')
+    expect(chunks.some(c => c.type === 'status' && c.content.includes('idle timeout before side effects'))).toBe(true)
+  })
+
+  it('retries an idle timeout after only read-only tools (read/glob/grep/list/ls) were used', async () => {
+    process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS = '200'
+    process.env.FAKE_ACP_READONLY_HANG_ONCE_FILE = join(workDir, 'readonly-hang-once.marker')
+    const run = connect()
+    await run.promise
+    const chunks = await collect(run.adapter, 'hello')
+    await run.adapter.close()
+
+    expect(chunks.some(c => c.type === 'tool_use' && c.content === 'read')).toBe(true)
+    expect(chunks.filter(c => c.type === 'text').map(c => c.content)).toContain('done')
+    expect(chunks.some(c => c.type === 'status' && c.content.includes('idle timeout before side effects'))).toBe(true)
+  })
+
+  it('does not retry an idle timeout after a write tool call and reports lastUpdate/idle in the error', async () => {
+    process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS = '200'
+    process.env.FAKE_ACP_WRITE_HANG_ONCE_FILE = join(workDir, 'write-hang-once.marker')
+    const run = connect()
+    await run.promise
+    const chunks: StreamChunk[] = []
+    let errMsg = ''
+    try {
+      for await (const chunk of run.adapter.send({ prompt: 'hello' })) chunks.push(chunk)
+    } catch (err) {
+      errMsg = err instanceof Error ? err.message : String(err)
+    }
+    await run.adapter.close()
+
+    expect(errMsg).toMatch(/ACP 无输出超过 200ms/)
+    expect(errMsg).toMatch(/lastUpdate=update:tool_call/)
+    expect(errMsg).toMatch(/idle=\d+ms/)
+    expect(chunks.some(c => c.type === 'tool_use' && c.content === 'write')).toBe(true)
+    expect(chunks.some(c => c.type === 'status' && c.content.includes('retrying'))).toBe(false)
+    expect(chunks.some(c => c.type === 'text' && c.content === 'done')).toBe(false)
   })
 
   it('rejects a cancelled chat session before spawning any agent process', async () => {

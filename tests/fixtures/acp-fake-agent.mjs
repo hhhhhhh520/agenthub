@@ -17,6 +17,9 @@
  *   FAKE_ACP_EXIT_ONCE_INIT_FILE=...     (exit before initialize response once)
  *   FAKE_ACP_EXTRA_MODEL=...             (add a model option to session/new)
  *   FAKE_ACP_EXIT_ONCE_NEW_FILE=...      (exit before session/new response once)
+ *   FAKE_ACP_HANG_ONCE_FILE=...          (first prompt stays silent without result once)
+ *   FAKE_ACP_READONLY_HANG_ONCE_FILE=... (first prompt emits a read-only tool_call then hangs once)
+ *   FAKE_ACP_WRITE_HANG_ONCE_FILE=...    (first prompt emits a write tool_call then hangs once)
  */
 import fs from 'node:fs'
 import readline from 'node:readline'
@@ -75,6 +78,40 @@ async function handlePrompt(id, params) {
     .join('\n')
 
   if (process.env.FAKE_ACP_NO_RESULT === '1') return
+
+  if (process.env.FAKE_ACP_HANG_ONCE_FILE && !fs.existsSync(process.env.FAKE_ACP_HANG_ONCE_FILE)) {
+    fs.writeFileSync(process.env.FAKE_ACP_HANG_ONCE_FILE, '1', 'utf8')
+    return
+  }
+  if (process.env.FAKE_ACP_READONLY_HANG_ONCE_FILE && !fs.existsSync(process.env.FAKE_ACP_READONLY_HANG_ONCE_FILE)) {
+    fs.writeFileSync(process.env.FAKE_ACP_READONLY_HANG_ONCE_FILE, '1', 'utf8')
+    update(params.sessionId, {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call-read-hang',
+      title: 'read',
+      kind: 'read',
+      status: 'pending',
+      rawInput: { filePath: 'docs/api-contract.md' },
+    })
+    update(params.sessionId, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call-read-hang',
+      status: 'in_progress',
+    })
+    return
+  }
+  if (process.env.FAKE_ACP_WRITE_HANG_ONCE_FILE && !fs.existsSync(process.env.FAKE_ACP_WRITE_HANG_ONCE_FILE)) {
+    fs.writeFileSync(process.env.FAKE_ACP_WRITE_HANG_ONCE_FILE, '1', 'utf8')
+    update(params.sessionId, {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call-write-hang',
+      title: 'write',
+      kind: 'edit',
+      status: 'pending',
+      rawInput: { filePath: 'a.txt' },
+    })
+    return
+  }
 
   await sleep(delay)
   if (session.cancelled) return respond(id, { stopReason: 'cancelled' })

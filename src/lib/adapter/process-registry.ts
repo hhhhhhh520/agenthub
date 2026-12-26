@@ -46,7 +46,13 @@ const MAX_PROCESSES = 10
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes
 // 3 minutes — LLM thinking 阶段无 stdout，外层 15min 兜底。
 // 隐含契约：等待用户审批权限弹窗的时间也计入无数据时长，即用户最多有 3min 考虑时间
-export const NO_DATA_TIMEOUT_MS = 3 * 60 * 1000
+/**
+ * Default ACP idle/no-output window. Raised from 3 min to 6 min after the
+ * 2026-12-25 A/B eval showed free reasoning models can legitimately stay
+ * silent longer than 3 min while reading specs/contracts.
+ * `AGENTHUB_ACP_IDLE_TIMEOUT_MS` still overrides this per deployment/tests.
+ */
+export const NO_DATA_TIMEOUT_MS = 6 * 60 * 1000
 
 // Use globalThis to survive Next.js dev mode hot reloads
 declare global {

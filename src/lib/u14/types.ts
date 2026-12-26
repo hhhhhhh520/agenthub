@@ -65,6 +65,8 @@ export interface WorkspaceMeta {
   workspaceState?: WorkspaceLifecycleState
   /** Per-task cleanup status & retry evidence. */
   taskCleanup?: Record<string, TaskCleanupRecord>
+  /** Original worktree baseline sha per unfinished task (survives across execution turns). */
+  taskBaseShas?: Record<string, string>
 }
 
 export interface ManifestEntry {

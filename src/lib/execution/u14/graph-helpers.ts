@@ -100,6 +100,23 @@ export function reviewByTask(tasks: U14TaskRow[]): Map<string, ReviewEvent | nul
   return map
 }
 
+/**
+ * Validate that an existing task worktree can be reused incrementally:
+ * the checked-out branch must be `task/<taskId>` and `baseSha` must resolve
+ * to a real commit inside the worktree. Anything else fails safe (rebuild).
+ */
+export function isReusableTaskWorktree(worktreePath: string, taskId: string, baseSha: string | null | undefined): boolean {
+  if (!baseSha || !/^[0-9a-f]{7,64}$/i.test(baseSha)) return false
+  try {
+    const branch = git(['-C', worktreePath, 'rev-parse', '--abbrev-ref', 'HEAD']).trim()
+    if (branch !== `task/${taskId}`) return false
+    const resolved = git(['-C', worktreePath, 'rev-parse', '--verify', `${baseSha}^{commit}`]).trim().toLowerCase()
+    return resolved === baseSha.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
 export function resolveContractForTask(
   sessionId: string,
   task: U14TaskRow,

@@ -23,6 +23,7 @@ import {
 } from 'fs'
 import { basename, dirname, join, relative, resolve } from 'path'
 import { configureRepo, git } from './git'
+import { copyRootNodeModules, reuseNestedNodeModulesFromDependencies } from './node-modules'
 import {
   assertAcceptPathSafe,
   assertQuarantineRootSafe,
@@ -288,27 +289,6 @@ export async function ensureSessionWorkspace({
   return paths
 }
 
-function directorySize(dir: string): number {
-  let total = 0
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name)
-    if (entry.isSymbolicLink()) continue
-    if (entry.isDirectory()) total += directorySize(full)
-    else if (entry.isFile()) total += statSync(full).size
-  }
-  return total
-}
-
-function copyNodeModules(projectDir: string, worktree: string, maxBytes: number): void {
-  const src = join(projectDir, 'node_modules')
-  if (!existsSync(src) || !statSync(src).isDirectory()) return
-  const size = directorySize(src)
-  if (size > maxBytes) {
-    throw new Error(`node_modules (${size} bytes) exceeds limit ${maxBytes}; use nodeModulesMode 'none'`)
-  }
-  cpSync(src, join(worktree, 'node_modules'), { recursive: true })
-}
-
 /**
  * Open a task worktree from `accepted`, optionally cherry-picking pending
  * dependency commits, then return the HEAD sha the agent should build on.
@@ -352,9 +332,6 @@ export async function createTaskWorktree({
   git(['-C', paths.integration, 'worktree', 'add', '-b', branch, worktree, 'accepted'])
 
   try {
-    if (meta.nodeModulesMode === 'copy') {
-      copyNodeModules(resolve(projectDir), worktree, nodeModulesMaxBytes)
-    }
     for (const dep of dependencies) {
       // A completed no-file task has commitSha === baseSha (or an empty
       // commit). Replaying an ancestor/empty commit stops cherry-pick and
@@ -363,6 +340,17 @@ export async function createTaskWorktree({
       if (!commitHasChanges(worktree, dep.commitSha)) continue
       git(['-C', worktree, 'cherry-pick', dep.commitSha], worktree, {
         env: { GIT_EDITOR: 'true' },
+      })
+    }
+    if (meta.nodeModulesMode === 'copy') {
+      copyRootNodeModules(resolve(projectDir), worktree, nodeModulesMaxBytes)
+      // Dependency cherry-picks ran first so nested package.json files are
+      // present when matching dependency worktrees' node_modules directories.
+      reuseNestedNodeModulesFromDependencies({
+        worktree,
+        dependencyTaskIds: dependencies.map(d => d.taskId),
+        tasksDir: paths.tasksDir,
+        maxBytes: nodeModulesMaxBytes,
       })
     }
   } catch (err) {

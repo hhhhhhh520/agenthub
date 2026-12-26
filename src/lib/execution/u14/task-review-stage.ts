@@ -2,6 +2,7 @@
  * U14 single-batch boundary quarantine, `in_progress -> reviewing -> completed`
  * Proof of Done verification, secondary quality gates, and single-task correction retry.
  */
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { prisma } from '@/lib/db'
 import type { executeTaskBatch } from '@/lib/orchestrator'
@@ -28,7 +29,11 @@ import {
   computeProofFailureFingerprint,
   countConsecutiveSameProofFailures,
 } from '@/lib/execution/proof-fingerprint'
-import { changedPaths, parseList, type U14TaskRow } from './graph-helpers'
+import {
+  buildTransientInterruptionNote,
+  classifyTransientRuntimeFailure,
+} from '@/lib/execution/transient-failure'
+import { changedPaths, isReusableTaskWorktree, parseList, type U14TaskRow } from './graph-helpers'
 import { resetUpstreamForBlockedTask } from './verification-rollback'
 
 export interface WorktreeBatchInfo {
@@ -119,10 +124,67 @@ export async function processBatchReviewAndCompletion(
     const outcome = batchResults.results.get(taskId)
     if (!outcome || batchResults.failedTaskIds.includes(taskId)) {
       const failReason = batchResults.failedTaskReasons?.[taskId] || '任务未产生有效结果'
+      const transient = classifyTransientRuntimeFailure(failReason)
+      const retryCount = task.correctionCount ?? 0
+      const maxCorrections = Math.min(contract.budget.maxCorrections, MAX_CORRECTION_RETRIES)
+
+      if (
+        transient
+        && retryCount < maxCorrections
+        && existsSync(info.path)
+        && isReusableTaskWorktree(info.path, taskId, info.baseSha)
+      ) {
+        // Runtime timeout/disconnect with budget left: keep the worktree (and any
+        // partial code) intact, reset in_progress -> pending via conditional write,
+        // and continue incrementally on the next loop iteration.
+        const note = buildTransientInterruptionNote(failReason, transient)
+        const correctionMsg = `Orchestrator 纠偏（增量续跑）：任务 "${task.description}" ${note}`
+        await prisma.message.create({ data: { role: 'orchestrator', rawContent: correctionMsg, sessionId } })
+        sendEvent({ agentId: 'orchestrator', type: 'text', content: correctionMsg })
+        const correctionTrace = appendTrace(task.trace || '[]', {
+          ts: new Date().toISOString(),
+          event: 'correction',
+          message: note,
+          attempt: retryCount + 1,
+          mode: 'incremental',
+          transientKind: transient.kind,
+        })
+        const resumed = await prisma.task.updateMany({
+          where: { id: taskId, status: 'in_progress' },
+          data: { status: 'pending', correctionCount: retryCount + 1, trace: correctionTrace },
+        })
+        if (resumed.count === 1) {
+          allResults.delete(taskId)
+          task.status = 'pending'
+          task.correctionCount = retryCount + 1
+          task.trace = correctionTrace
+          reviews.set(taskId, null)
+          sendEvent({
+            agentId: 'orchestrator',
+            type: 'task_status',
+            content: JSON.stringify({
+              taskId,
+              status: 'pending',
+              retryCount: retryCount + 1,
+              mode: 'incremental',
+              reason: 'transient_runtime_failure',
+              transientKind: transient.kind,
+            }),
+          })
+          continue
+        }
+      }
+
+      const exhaustedNote = transient
+        ? (retryCount >= maxCorrections
+          ? `（瞬时运行失败，但纠偏次数已达上限 ${maxCorrections}，不再自动续跑）`
+          : '（工作区不可用，未自动增量续跑）')
+        : ''
       const failTrace = appendTrace(task.trace || '[]', {
         ts: new Date().toISOString(),
         event: 'error',
-        message: failReason,
+        message: `${failReason}${exhaustedNote}`,
+        ...(transient ? { transientKind: transient.kind } : {}),
       })
       await prisma.task.updateMany({
         where: { id: taskId, status: 'in_progress' },

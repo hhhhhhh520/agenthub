@@ -23,6 +23,8 @@ export interface TraceEntry {
   duration_ms?: number
   /** Correction strategy recorded on `event: 'correction'` (2.10 P0). */
   mode?: 'incremental' | 'reset'
+  /** Runtime transient-failure kind recorded on incremental resume traces. */
+  transientKind?: string
   /** Normalized Proof failure fingerprint recorded on `event: 'proof'` failures. */
   fingerprint?: string
   /** Stop-loss classification when the same fingerprint repeats consecutively. */

@@ -36,9 +36,15 @@ import { enforceSystemVerification } from '@/lib/execution/verification-gate'
 import { buildTaskAttemptDescription } from '@/lib/execution/retry-input'
 import { extractUpstreamCodeSkeleton } from '@/lib/execution/code-skeleton'
 import {
+  buildTransientInterruptionNote,
+  classifyTransientRuntimeFailure,
+  lastTraceErrorMessage,
+} from '@/lib/execution/transient-failure'
+import {
   changedPaths,
   dependencyClosure,
   dependencyCommits,
+  isReusableTaskWorktree,
   parseList,
   resolveContractForTask,
   reviewByTask,
@@ -127,10 +133,82 @@ export async function handleExecutionU14(
   const cleanupDeferredTaskIds = new Set<string>()
   /** Original per-task baseline sha (dependency closure commit) for reused incremental worktrees. */
   const baseShaByTaskId = new Map<string, string>()
+  for (const [id, sha] of Object.entries(initialMeta.taskBaseShas || {})) {
+    if (typeof sha === 'string' && /^[0-9a-f]{7,64}$/i.test(sha)) baseShaByTaskId.set(id, sha)
+  }
 
   const refreshTasks = async () => {
     tasks = await prisma.task.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' } }) as U14TaskRow[]
     for (const t of tasks) reviews.set(t.id, parseReviewState(t.trace, { hasWorkspace: !!t.trace?.includes('review') }))
+  }
+
+  /**
+   * Resume tasks that previously failed due to a transient runtime interruption
+   * (ACP idle timeout / per-task timeout / ACP process exit). Never revives
+   * sensitive-boundary, contract, capability, stop-loss, or exhausted tasks.
+   */
+  const recoverTransientlyFailedTasks = async (): Promise<number> => {
+    if (Date.now() > deadline) return 0
+    let recovered = 0
+    for (const task of tasks) {
+      if (task.status !== 'failed') continue
+      if (cleanupDeferredTaskIds.has(task.id)) continue
+      const depsReady = parseList(task.dependencies).every(dep => tasks.find(x => x.id === dep)?.status === 'completed')
+      if (!depsReady) continue
+      const reason = lastTraceErrorMessage(task.trace)
+      const transient = classifyTransientRuntimeFailure(reason)
+      if (!transient) continue
+      const resolved = resolveContractForTask(sessionId, task, workspaceRoot)
+      if (!resolved.ok) continue
+      const maxCorrections = Math.min(resolved.contract.budget.maxCorrections, MAX_CORRECTION_RETRIES)
+      const retryCount = task.correctionCount ?? 0
+      if (retryCount >= maxCorrections) continue
+
+      const note = buildTransientInterruptionNote(reason, transient)
+      const correctionTrace = appendTrace(task.trace || '[]', {
+        ts: new Date().toISOString(),
+        event: 'correction',
+        message: note,
+        attempt: retryCount + 1,
+        mode: 'incremental',
+        transientKind: transient.kind,
+      })
+      const resumed = await prisma.task.updateMany({
+        where: { id: task.id, status: 'failed' },
+        data: { status: 'pending', correctionCount: retryCount + 1, trace: correctionTrace },
+      })
+      if (resumed.count !== 1) continue
+      task.status = 'pending'
+      task.correctionCount = retryCount + 1
+      task.trace = correctionTrace
+      reviews.set(task.id, null)
+      await prisma.message.create({
+        data: {
+          role: 'orchestrator',
+          rawContent: `Orchestrator 纠偏（增量续跑）：任务 "${task.description}" ${note}`,
+          sessionId,
+        },
+      })
+      sendEvent({
+        agentId: 'orchestrator',
+        type: 'text',
+        content: `任务 ${task.id} 上次因瞬时运行失败（${transient.label}）中断，已按增量续跑恢复为 pending（第 ${retryCount + 1} 次）`,
+      })
+      sendEvent({
+        agentId: 'orchestrator',
+        type: 'task_status',
+        content: JSON.stringify({
+          taskId: task.id,
+          status: 'pending',
+          retryCount: retryCount + 1,
+          mode: 'incremental',
+          reason: 'transient_runtime_failure',
+          transientKind: transient.kind,
+        }),
+      })
+      recovered++
+    }
+    return recovered
   }
 
   const resetBatch = async (ids: string[]) => {
@@ -144,6 +222,9 @@ export async function handleExecutionU14(
     }
     const meta = readMeta(sessionId, workspaceRoot)
     meta.activeBatch = null
+    if (meta.taskBaseShas) {
+      for (const id of ids) delete meta.taskBaseShas[id]
+    }
     writeMeta(sessionId, meta, workspaceRoot)
   }
 
@@ -169,7 +250,14 @@ export async function handleExecutionU14(
         if (cleanupDeferredTaskIds.has(t.id)) return false
         return parseList(t.dependencies).every(dep => tasks.find(x => x.id === dep)?.status === 'completed')
       })
-      if (candidateReady.length === 0) break
+      if (candidateReady.length === 0) {
+        const recovered = await recoverTransientlyFailedTasks()
+        if (recovered > 0) {
+          await refreshTasks()
+          continue
+        }
+        break
+      }
       if (Date.now() > deadline) {
         sendEvent({ agentId: 'orchestrator', type: 'error', content: '执行阶段超时，部分任务未完成' })
         break
@@ -242,30 +330,34 @@ export async function handleExecutionU14(
         const tasksDir = getWorkspacePaths(sessionId, workspaceRoot).tasksDir
         for (const task of ready) {
           const expectedPath = join(tasksDir, task.id)
+          const expectedBranch = `task/${task.id}`
           const rememberedBase = baseShaByTaskId.get(task.id)
           const reusable = !!task.workspacePath
             && !!rememberedBase
             && existsSync(task.workspacePath)
             && samePath(task.workspacePath, expectedPath)
+            && isReusableTaskWorktree(task.workspacePath, task.id, rememberedBase)
           if (reusable) {
-            // Incremental correction: keep the existing worktree (with previous code)
+            // Incremental correction / resumed turn: keep the existing worktree (with previous code)
             // and continue repairing on the same branch; baseSha stays the original baseline.
             workDirByTaskId.set(task.id, task.workspacePath!)
             worktreeInfo.set(task.id, {
               path: task.workspacePath!,
               baseSha: rememberedBase!,
-              branch: `task/${task.id}`,
+              branch: expectedBranch,
             })
             continue
           }
-          if (existsSync(expectedPath) && !rememberedBase) {
-            // Stale/unknown worktree (e.g. after restart without reconcile): fail safe by removing it first.
+          if (existsSync(expectedPath)) {
+            // Stale/unknown or invalid worktree (wrong branch/baseSha, restart without meta):
+            // fail safe by removing it before rebuilding from scratch.
             try {
               await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot, retryDelaysMs: [] })
             } catch {
               // createTaskWorktree below fails closed if the residual cannot be removed.
             }
           }
+          baseShaByTaskId.delete(task.id)
           const info = await createTaskWorktree({
             sessionId,
             taskId: task.id,
@@ -274,6 +366,9 @@ export async function handleExecutionU14(
             workspaceRoot,
           })
           baseShaByTaskId.set(task.id, info.baseSha)
+          const metaWithBase = readMeta(sessionId, workspaceRoot)
+          metaWithBase.taskBaseShas = { ...(metaWithBase.taskBaseShas || {}), [task.id]: info.baseSha }
+          writeMeta(sessionId, metaWithBase, workspaceRoot)
           workDirByTaskId.set(task.id, info.path)
           worktreeInfo.set(task.id, info)
           await prisma.task.update({ where: { id: task.id }, data: { workspacePath: info.path } })
