@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'path'
-import { buildAcpLaunchSpec, buildClaudeSessionMeta, buildCodexAcpEnv, buildOpenCodeAcpConfig, buildOpenCodeAcpEnv } from '../src/lib/adapter/acp-agents'
+import { buildAcpLaunchSpec, buildClaudeSessionMeta, buildCodexAcpEnv, buildOpenCodeAcpConfig, buildOpenCodeAcpEnv, buildOpenCodeIsolationEnv } from '../src/lib/adapter/acp-agents'
 
+const tempRoots: string[] = []
 afterEach(() => {
   delete process.env.AGENTHUB_ACP_TEST_AGENT
   delete process.env.AGENTHUB_ACP_HOME
+  delete process.env.AGENTHUB_OPENCODE_PATH
+  delete process.env.AGENTHUB_OPENCODE_INHERIT_USER_CONFIG
+  delete process.env.AGENTHUB_WORKSPACE_ROOT
+  for (const dir of tempRoots.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
 describe('buildAcpLaunchSpec', () => {
@@ -130,5 +137,32 @@ describe('buildAcpLaunchSpec', () => {
     const auto = JSON.parse(buildOpenCodeAcpEnv({ permissionMode: 'auto', allowedTools: ['Read', 'Edit'] }).OPENCODE_CONFIG_CONTENT)
     expect(auto.permission.edit).toBe('allow')
     expect(auto.permission.bash).toBe('deny')
+  })
+
+  it('isolates OpenCode from host config/MCP via a managed XDG_CONFIG_HOME and honors the inherit escape hatch', () => {
+    const root = mkdtempSync(join(tmpdir(), 'agenthub-opencode-iso-'))
+    tempRoots.push(root)
+    process.env.AGENTHUB_WORKSPACE_ROOT = root
+    process.env.AGENTHUB_OPENCODE_PATH = process.execPath
+
+    const spec = buildAcpLaunchSpec('opencode', { permissionMode: 'auto', allowedTools: ['Read', 'Edit'] })
+    const configHome = join(root, '.opencode-isolated-config')
+    expect(spec.env.XDG_CONFIG_HOME).toBe(configHome)
+    expect(existsSync(configHome)).toBe(true)
+    expect(spec.env.OPENCODE_DISABLE_CLAUDE_CODE).toBe('1')
+    expect(spec.env.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT).toBe('1')
+    expect(spec.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS).toBe('1')
+    expect(spec.env.OPENCODE_DISABLE_AUTOUPDATE).toBe('1')
+    expect(spec.env.OPENCODE_DISABLE_FILEWATCHER).toBe('1')
+    // Inline AgentHub config/permissions still ride along with isolation.
+    expect(JSON.parse(spec.env.OPENCODE_CONFIG_CONTENT).permission.edit).toBe('allow')
+
+    process.env.AGENTHUB_OPENCODE_INHERIT_USER_CONFIG = 'on'
+    expect(buildOpenCodeIsolationEnv()).toEqual({})
+    const inherited = buildAcpLaunchSpec('opencode', { permissionMode: 'auto' })
+    expect(inherited.env.XDG_CONFIG_HOME).toBeUndefined()
+    expect(inherited.env.OPENCODE_DISABLE_CLAUDE_CODE).toBeUndefined()
+    expect(inherited.env.OPENCODE_DISABLE_FILEWATCHER).toBeUndefined()
+    expect(inherited.env.OPENCODE_CONFIG_CONTENT).toBeTruthy()
   })
 })

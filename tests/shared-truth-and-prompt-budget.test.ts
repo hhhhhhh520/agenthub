@@ -180,8 +180,37 @@ describe('Phase 2.10 P0: executeTaskBatch prompt wiring (architecture pointer + 
     expect(prompt).toContain('docs/api-contract.md')
     expect(prompt).toContain('soft 非硬门')
     expect(prompt).toContain('属于下游任务的未实现项必须留空字符串')
+    expect(prompt).toContain('[收工约束]')
+    expect(prompt).toContain('严禁在代码子任务内自行启动常驻 dev server、mock/stub 后端或无头浏览器截图做额外视觉验收')
     expect(systemPrompt).toContain('blocked_reason 仅填写阻断当前任务自身验收的真实缺陷')
     expect(systemPrompt).toContain('属于后续下游任务尚未实现的功能一律不要写入 blocked_reason')
+  })
+
+  it('adds the anti-oververification guard only to non-verify code tasks', async () => {
+    const verifyCaptured = await runBatch({
+      chatSessionId: 'sess-verify',
+      tasks: [{
+        id: 'verify-1',
+        description: '系统验证',
+        assignedAgent: '开发',
+        dependencies: [],
+        declaredFiles: ['frontend/src/App.tsx'],
+        batch: 0,
+      }],
+    })
+    expect(verifyCaptured[0].prompt).not.toContain('[收工约束]')
+    const docsCaptured = await runBatch({
+      chatSessionId: 'sess-docs',
+      tasks: [{
+        id: 't-doc',
+        description: '写契约文档',
+        assignedAgent: '开发',
+        dependencies: [],
+        declaredFiles: ['docs/api-contract.md'],
+        batch: 0,
+      }],
+    })
+    expect(docsCaptured[0].prompt).not.toContain('[收工约束]')
   })
 
   it('raises skeleton prompt budget to 12,000 chars and keeps both skeletons + both summaries fair-shared', async () => {

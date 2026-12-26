@@ -1,4 +1,5 @@
-import { existsSync } from 'fs'
+import { existsSync, mkdirSync } from 'fs'
+import { join } from 'path'
 import type { AgentPlatform } from './types'
 import {
   acpAgentEntryPath,
@@ -6,6 +7,7 @@ import {
   resolveCodexExecutable,
   resolveOpenCodeExecutable,
 } from '@/lib/cli-detect'
+import { getWorkspaceRoot } from '@/lib/contracts/workspace-config'
 import { buildOpenCodePermissionConfig } from './opencode-permissions'
 import { buildOpencodeProviderConfig } from './opencode-config'
 import { claudeSettingsEnv } from './claude-code-env'
@@ -118,6 +120,32 @@ export function buildOpenCodeAcpEnv(opts: AcpLaunchOptions = {}): Record<string,
     : {}
 }
 
+/**
+ * Keep OpenCode subtasks isolated from host-level rules/MCP/plugins. Pointing
+ * XDG_CONFIG_HOME at a managed directory under the AgentHub workspace root
+ * preserves the user's data/state/cache (and free-model auth) while hiding
+ * ~/.config/opencode/{AGENTS.md,opencode.json}. Set
+ * AGENTHUB_OPENCODE_INHERIT_USER_CONFIG=on as an explicit escape hatch.
+ */
+export function buildOpenCodeIsolationEnv(): Record<string, string> {
+  const inherit = (process.env.AGENTHUB_OPENCODE_INHERIT_USER_CONFIG || '').trim().toLowerCase()
+  if (inherit === 'on' || inherit === '1' || inherit === 'true') return {}
+  const configHome = join(getWorkspaceRoot(), '.opencode-isolated-config')
+  try {
+    mkdirSync(configHome, { recursive: true })
+  } catch (err) {
+    console.warn('[acp] 无法创建 OpenCode 隔离配置目录:', err instanceof Error ? err.message : String(err))
+  }
+  return {
+    XDG_CONFIG_HOME: configHome,
+    OPENCODE_DISABLE_CLAUDE_CODE: '1',
+    OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: '1',
+    OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: '1',
+    OPENCODE_DISABLE_AUTOUPDATE: '1',
+    OPENCODE_DISABLE_FILEWATCHER: '1',
+  }
+}
+
 const CODEX_SHELL_TOOLS = new Set(['bash', 'execute', 'shell'])
 const CODEX_READ_TOOLS = new Set(['read', 'glob', 'grep', 'list', 'ls'])
 const CODEX_WEB_TOOLS = new Set(['webfetch', 'websearch', 'web_search'])
@@ -189,9 +217,12 @@ export function buildAcpLaunchSpec(
       platform,
       command: executable,
       args: ['acp'],
-      env: Object.keys(built.config).length > 0
-        ? { OPENCODE_CONFIG_CONTENT: JSON.stringify(built.config) }
-        : {},
+      env: {
+        ...(Object.keys(built.config).length > 0
+          ? { OPENCODE_CONFIG_CONTENT: JSON.stringify(built.config) }
+          : {}),
+        ...buildOpenCodeIsolationEnv(),
+      },
       preferredSystemPromptDelivery: 'user',
       defaultModel: built.defaultModel,
       agentMode: built.agentMode,

@@ -399,4 +399,36 @@ describe('Phase 2.10 P0: spec prompt limit lifted to 32k with explicit file poin
     expect(spec?.text).toContain('TAIL_MARKER_BEYOND_12K')
     expect(readProjectSpecIfPresent(join(tempDir, 'missing'))).toBeUndefined()
   })
+
+  it('allows up to 16 declared files per task and rejects >16 with TASK_TOO_LARGE', () => {
+    const files16 = [...Array.from({ length: 15 }, (_, i) => `app/mod_${i}.py`), 'tests/test_api.py']
+    const ok = compilePlan({
+      requestText: '实现 FastAPI 后端接口',
+      agents: AGENTS,
+      rawPlan: {
+        techStack: 'Python FastAPI',
+        requirements: [{ id: 'req-be', summary: 'FastAPI 接口', kind: 'backend' }],
+        tasks: [backendTask({ declared_files: files16 })],
+      },
+    })
+    expect(ok.ok, JSON.stringify(!ok.ok ? ok.errors : [])).toBe(true)
+
+    const files17 = [...Array.from({ length: 16 }, (_, i) => `app/mod_${i}.py`), 'tests/test_api.py']
+    const tooBig = compilePlan({
+      requestText: '实现 FastAPI 后端接口',
+      agents: AGENTS,
+      rawPlan: {
+        techStack: 'Python FastAPI',
+        requirements: [{ id: 'req-be', summary: 'FastAPI 接口', kind: 'backend' }],
+        tasks: [backendTask({ declared_files: files17 })],
+      },
+    })
+    expect(tooBig.ok).toBe(false)
+    if (!tooBig.ok) {
+      expect(tooBig.errors.some(e => e.code === 'TASK_TOO_LARGE' && e.message.includes('17'))).toBe(true)
+    }
+    const prompt = buildArchitectPlanPrompt({ requestText: '实现前后端应用', agents: AGENTS })
+    expect(prompt).toContain('TASK_TOO_LARGE')
+    expect(prompt).toContain('业务功能任务建议 ≤6 个源文件')
+  })
 })

@@ -32,10 +32,143 @@ function buildSpecSection(
   return `\n\n${heading}\n<spec>\n${shown}${truncationNote}\n</spec>`
 }
 
+interface FenceBlock {
+  /** Offset of the opening fence line (inclusive). */
+  start: number
+  /** Offset just past the closing fence line (exclusive, includes trailing newline when present). */
+  end: number
+  inner: string
+}
+
+const FENCE_OPEN_LINE_RE = /^\s*```(?:json|JSON)?\s*$/
+const FENCE_CLOSE_LINE_RE = /^\s*```\s*$/
+
+/**
+ * Scan standalone Markdown fence lines (not inline triple-backticks inside prose).
+ * Line-anchored pairing keeps an odd number of inline ``` mentions from shifting
+ * the fence pairing and hiding the trailing plan.json block.
+ */
+function scanLineFences(rawOutput: string): FenceBlock[] {
+  const blocks: FenceBlock[] = []
+  let openStart = -1
+  let innerStart = -1
+  let offset = 0
+  for (const rawLine of rawOutput.split('\n')) {
+    const content = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    const lineEnd = offset + rawLine.length
+    if (openStart < 0) {
+      if (FENCE_OPEN_LINE_RE.test(content)) {
+        openStart = offset
+        innerStart = Math.min(rawOutput.length, lineEnd + 1)
+      }
+    } else if (FENCE_CLOSE_LINE_RE.test(content)) {
+      const end = Math.min(rawOutput.length, lineEnd + 1)
+      blocks.push({ start: openStart, end, inner: rawOutput.slice(innerStart, offset).trim() })
+      openStart = -1
+      innerStart = -1
+    }
+    offset = lineEnd + 1
+  }
+  return blocks
+}
+
+function isPlanObject(value: unknown): value is RawArchitectPlan {
+  return !!value && typeof value === 'object' && Array.isArray((value as RawArchitectPlan).tasks)
+}
+
+function tryParsePlanText(text: string, parseJsonFn: <T>(text: string, requiredKeys?: string[]) => T): RawArchitectPlan | null {
+  if (!text.includes('"tasks"')) return null
+  try {
+    const parsed = JSON.parse(text) as unknown
+    if (isPlanObject(parsed)) return parsed
+  } catch {
+    // Try the lenient shared extractor below.
+  }
+  try {
+    const parsed = parseJsonFn<RawArchitectPlan>(text, ['tasks'])
+    if (isPlanObject(parsed)) return parsed
+  } catch {
+    // Not a valid plan block.
+  }
+  return null
+}
+
+function findJsonObjectEnd(text: string, start: number): number {
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+    } else if (ch === '{') {
+      depth++
+    } else if (ch === '}') {
+      depth--
+      if (depth === 0) return i + 1
+    }
+  }
+  return -1
+}
+
+/**
+ * Locate the embedded JSON object chosen by the generic parser so the fallback
+ * path can remove exactly that object (plus an immediately adjacent fence) and
+ * keep the architecture prose intact.
+ */
+function findEmbeddedPlan(
+  rawOutput: string,
+  parseJsonFn: <T>(text: string, requiredKeys?: string[]) => T,
+): { start: number; end: number; value: RawArchitectPlan } | null {
+  const candidates: number[] = []
+  for (let i = rawOutput.indexOf('{'); i !== -1; i = rawOutput.indexOf('{', i + 1)) candidates.push(i)
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const start = candidates[i]
+    const end = findJsonObjectEnd(rawOutput, start)
+    if (end < 0) continue
+    const parsed = tryParsePlanText(rawOutput.slice(start, end), parseJsonFn)
+    if (parsed) return { start, end, value: parsed }
+  }
+  return null
+}
+
+function removeSpanWithAdjacentFence(rawOutput: string, start: number, end: number, blocks: FenceBlock[]): string {
+  const containing = blocks.find(b => b.start <= start && b.end >= end)
+  if (containing) {
+    return (rawOutput.slice(0, containing.start) + rawOutput.slice(containing.end)).trim()
+  }
+  let cutStart = start
+  let cutEnd = end
+  const lineStart = rawOutput.lastIndexOf('\n', start - 1) + 1
+  const beforeOnLine = rawOutput.slice(lineStart, start).trim()
+  if (beforeOnLine === '' && lineStart > 0) {
+    const prevLineStart = rawOutput.lastIndexOf('\n', lineStart - 2) + 1
+    const prevLine = rawOutput.slice(prevLineStart, lineStart - 1).trim()
+    if (FENCE_OPEN_LINE_RE.test(prevLine)) cutStart = prevLineStart
+  }
+  const lineEndIdx = rawOutput.indexOf('\n', end)
+  const lineEnd = lineEndIdx === -1 ? rawOutput.length : lineEndIdx
+  const afterOnLine = rawOutput.slice(end, lineEnd).trim()
+  const nextLineStart = lineEndIdx === -1 ? rawOutput.length : lineEndIdx + 1
+  if (afterOnLine === '' && nextLineStart < rawOutput.length) {
+    const nextLineEndIdx = rawOutput.indexOf('\n', nextLineStart)
+    const nextLineEnd = nextLineEndIdx === -1 ? rawOutput.length : nextLineEndIdx
+    const nextLine = rawOutput.slice(nextLineStart, nextLineEnd).trim()
+    if (FENCE_CLOSE_LINE_RE.test(nextLine)) cutEnd = nextLineEndIdx === -1 ? rawOutput.length : nextLineEndIdx + 1
+  }
+  return (rawOutput.slice(0, cutStart) + rawOutput.slice(cutEnd)).trim()
+}
+
 /**
  * Extract `architecture.md` prose + structured `plan.json` from an architect's reply.
- * Supports `<plan_json>...</plan_json>`, ```json fenced blocks containing `"tasks"`,
- * or raw JSON objects containing `"tasks"`.
+ * Supports `<plan_json>...</plan_json>`, standalone ```json fenced blocks containing
+ * `"tasks"`, or raw JSON objects containing `"tasks"`.
  */
 export function parseArchitectPlanOutput(
   rawOutput: string,
@@ -56,28 +189,27 @@ export function parseArchitectPlanOutput(
     return { architectureMd, rawPlan }
   }
 
-  // 2. Scan fenced code blocks from last to first so trailing plan.json wins over API examples in architecture.md
-  const fenceRegex = /```(?:json|JSON)?\s*([\s\S]*?)```/g
-  const fences: Array<{ full: string; inner: string; index: number }> = []
-  let m: RegExpExecArray | null
-  while ((m = fenceRegex.exec(rawOutput)) !== null) {
-    fences.push({ full: m[0], inner: m[1].trim(), index: m.index })
-  }
+  // 2. Scan standalone fence blocks from last to first so trailing plan.json wins
+  // over API examples in the architecture prose, while inline backticks cannot
+  // shift fence pairing.
+  const fences = scanLineFences(rawOutput)
   for (let i = fences.length - 1; i >= 0; i--) {
     const f = fences[i]
-    if (!f.inner.includes('"tasks"')) continue
-    try {
-      const parsed = JSON.parse(f.inner) as RawArchitectPlan
-      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.tasks)) {
-        const architectureMd = (rawOutput.slice(0, f.index) + rawOutput.slice(f.index + f.full.length)).trim()
-        return { architectureMd, rawPlan: parsed }
-      }
-    } catch {
-      // Try earlier fence or fallback
-    }
+    const parsed = tryParsePlanText(f.inner, parseJsonFn)
+    if (!parsed) continue
+    const architectureMd = (rawOutput.slice(0, f.start) + rawOutput.slice(f.end)).trim()
+    return { architectureMd, rawPlan: parsed }
   }
 
-  // 3. Fallback to general parseJSON (handles pure JSON replies)
+  // 3. Fallback to general parseJSON (handles raw JSON replies): remove only the
+  // extracted plan object (and adjacent fence) so architecture prose survives.
+  const embedded = findEmbeddedPlan(rawOutput, parseJsonFn)
+  if (embedded) {
+    return {
+      architectureMd: removeSpanWithAdjacentFence(rawOutput, embedded.start, embedded.end, fences),
+      rawPlan: embedded.value,
+    }
+  }
   const rawPlan = parseJsonFn<RawArchitectPlan>(rawOutput, ['tasks'])
   return { architectureMd: '', rawPlan }
 }
@@ -135,7 +267,7 @@ ${roleTable}
    - 验收命令的 **cwd 若不为 "."**，该任务或其依赖闭包必须声明该 cwd 目录下的文件（如 cwd="frontend" 需声明 frontend/package.json 等）。
 5. **技术栈一致性约束**：技术方案（techStack）必须与各任务 declared_files 的文件后缀一致及验收命令匹配（例如单栈声明 Node.js+TypeScript 则用 .ts/.tsx，不得写成其他技术栈（如 Python）；全栈项目则如实写清后端与前端各自技术栈，各任务的 declared_files 后缀分别与对应子栈一致）。
 6. **Schema-First 跨栈契约前置**：全栈项目若让前端任务与后端任务并行执行，必须先设立一个前置共享接口契约任务（落盘 \`docs/api-contract.md\`、\`openapi.json\` 或共享类型文件，明确所有接口路径、请求/响应字段名、SSE 事件格式，可设 \`tests: "not-required"\` + \`testsReason\`）并让前后端共同依赖它；或者让前端直接依赖后端接口任务（系统会自动把后端真实代码签名骨架注入前端上下文）。无共享前置契约的裸并行前后端将被直接报 \`MISSING_CROSS_STACK_CONTRACT\` 拦截。
-7. **任务粒度（垂直切片）**：按可独立验证的垂直切片拆解，每个代码任务建议 ≤6 个源文件（另加对应测试文件），避免 3–7 个巨型任务把整个前端/后端塞进一个任务，也避免拆得过碎无法独立跑通验收；前端/后端各自一对互斥 allowed_scopes 时优先按目录边界并行。
+7. **任务粒度（业务垂直切片）**：按可独立验证的业务功能垂直切片拆解，业务功能任务建议 ≤6 个源文件（另加对应测试文件），不要把「聊天流 + 多组件 + 完整样式 + 多份测试」全塞进同一个任务；工程骨架/配置绑定任务可包含较多小配置文件，但任何非 verify 任务的 declared_files 都不得报超过 16 个文件（硬上限 >16 报 \`TASK_TOO_LARGE\`）。同时避免拆得过碎无法独立跑通验收；前端/后端各自一对互斥 allowed_scopes 时优先按目录边界并行。
 8. **结构化产出与 blocked_reason**：output_schema 用于结构化汇报（默认 soft，不再把末尾 JSON 块当作硬校验门槛）；blocked_reason 仅在「阻断当前任务自身验收的真实缺陷/外部阻塞」时填写，属于后续下游任务的未实现功能一律留空字符串 ""，不要因下游功能尚未实现而填 blocked_reason。
 
 请在回复最后严格按以下 JSON 结构输出代码块（不要省略 \`\`\`json 围栏）：

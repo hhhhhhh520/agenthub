@@ -50,6 +50,8 @@ async function runWithConcurrencyLimit<T, R>(
 }
 
 const EMPTY_RESPONSE = '[Agent 未返回有效内容]'
+const CODE_FILE_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|java|go|rs|rb|c|cc|cpp|h|hpp|cs|php|vue|svelte|html|css|scss|less|sql|kt|swift)$/i
+const NON_VERIFY_COMPLETION_GUARD = '\n\n[收工约束] 完成声明交付物并通过契约 acceptance.commands（单次退出型测试/构建）后立即汇报收工；严禁在代码子任务内自行启动常驻 dev server、mock/stub 后端或无头浏览器截图做额外视觉验收——跨栈联调与整站验收留给 verify-* 任务。'
 
 const AGENT_BEHAVIOR_RULES = `<role>你是 AgentHub 平台上的独立 Agent，与其他 Agent 协作完成用户任务。</role>
 
@@ -249,6 +251,9 @@ export async function executeTaskBatch(
         const schemaHint = task.outputSchema
           ? `\n\n[产出格式]（建议，soft 非硬门）如方便，请在最终回复末尾附上一个 \`\`\`json 代码块，字段包含：${escapeContractTags(task.outputSchema)}。blocked_reason 仅在阻断当前任务自身验收时填写，属于下游任务的未实现项必须留空字符串 ""。`
           : '\n\n[阻塞约定] 若当前任务被真实缺陷或外部条件阻塞无法验收，请在回复末尾附 ```json 代码块并填写非空 blocked_reason；属于后续下游任务尚未实现的功能不要填 blocked_reason。'
+        const completionGuard = !task.id.startsWith('verify-') && (task.declaredFiles ?? []).some(f => CODE_FILE_RE.test(f))
+          ? NON_VERIFY_COMPLETION_GUARD
+          : ''
 
         const fileConstraint = safeDeclaredFiles.length > 0
           ? `[任务边界] 只能修改: ${safeDeclaredFiles.join(', ')}。禁止修改其他文件${safeAllowedScopes.length > 0 ? `；允许在目录范围 [${safeAllowedScopes.join(', ')}] 内新增普通文件（敏感路径除外）` : ''}。\n\n`
@@ -293,7 +298,7 @@ export async function executeTaskBatch(
         const AUTHORITATIVE_FOOTER = '\n</authoritative_input>'
         const MAX_PROMPT_LEN = hasCodeSkeleton ? 12_000 : 4_000
         const wrapperLen = AUTHORITATIVE_HEADER.length + AUTHORITATIVE_FOOTER.length
-        const tailLen = (fileConstraint + sharedTruthConstraint + safeDescription + schemaHint).length
+        const tailLen = (fileConstraint + sharedTruthConstraint + safeDescription + schemaHint + completionGuard).length
         const depBudget = Math.max(0, MAX_PROMPT_LEN - wrapperLen - tailLen)
         const composedDeps = composeDependencyPrefix(depParts, depBudget)
         if (composedDeps.truncated) {
@@ -307,6 +312,7 @@ export async function executeTaskBatch(
           + sharedTruthConstraint
           + safeDescription
           + schemaHint
+          + completionGuard
           + AUTHORITATIVE_FOOTER
 
         try {

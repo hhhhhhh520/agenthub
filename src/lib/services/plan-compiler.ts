@@ -68,6 +68,10 @@ export type PlanValidationErrorCode =
   | 'INVALID_ALLOWED_SCOPE'
   | 'OVERLAPPING_ALLOWED_SCOPES'
   | 'MISSING_CROSS_STACK_CONTRACT'
+  | 'TASK_TOO_LARGE'
+
+/** Loose anti-giant-task ceiling; skeletons with many small config files stay valid. */
+export const MAX_TASK_DECLARED_FILES = 16
 
 export interface PlanValidationError {
   code: PlanValidationErrorCode
@@ -356,6 +360,14 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     const declaredFiles = (rawTask.declared_files ?? rawTask.declaredFiles ?? [])
       .filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
       .map(f => f.trim())
+
+    if (!taskId.startsWith('verify-') && declaredFiles.length > MAX_TASK_DECLARED_FILES) {
+      errors.push({
+        code: 'TASK_TOO_LARGE',
+        taskId: rawKey,
+        message: `任务 #${rawKey} 声明了 ${declaredFiles.length} 个文件，超过单任务宽松上限 ${MAX_TASK_DECLARED_FILES}；请拆分为可独立验收的业务垂直切片（工程骨架/配置绑定阶段可适当放宽，但不应把整个应用塞进单任务）`,
+      })
+    }
 
     const rawScopes = rawTask.allowed_scopes ?? rawTask.allowedScopes ?? []
     const allowedScopes: string[] = []
