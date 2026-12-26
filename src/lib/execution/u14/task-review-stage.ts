@@ -2,6 +2,7 @@
  * U14 single-batch boundary quarantine, `in_progress -> reviewing -> completed`
  * Proof of Done verification, secondary quality gates, and single-task correction retry.
  */
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { prisma } from '@/lib/db'
@@ -25,6 +26,11 @@ import {
   clearStructuredTaskResult,
   loadStructuredTaskResult,
 } from '@/lib/contracts/task-result-channel'
+import {
+  appendTaskAttempt,
+  type TaskAttemptOutcome,
+} from '@/lib/contracts/run-ledger'
+import { appendProjectLesson } from '@/lib/contracts/project-memory'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import { isVerificationTaskId } from '@/lib/contracts/verification-spec'
 import { auditChangedFiles, normalizePath } from '@/lib/execution/audit'
@@ -49,6 +55,7 @@ export interface WorktreeBatchInfo {
 
 export interface BatchReviewStageParams {
   sessionId: string
+  runId?: string
   projectDir: string
   workspaceRoot: string
   batchIds: string[]
@@ -68,6 +75,7 @@ export async function processBatchReviewAndCompletion(
 ): Promise<void> {
   const {
     sessionId,
+    runId = 'run-default',
     projectDir,
     workspaceRoot,
     batchIds,
@@ -81,6 +89,48 @@ export async function processBatchReviewAndCompletion(
     clearTaskBaseSha,
     sendEvent,
   } = params
+
+  const recordLedgerAttempt = (
+    task: U14TaskRow,
+    outcome: TaskAttemptOutcome,
+    extra?: {
+      resultChannel?: 'mcp' | 'text'
+      proofOk?: boolean
+      failureFingerprint?: string
+      error?: string
+    },
+  ) => {
+    try {
+      const m = batchResults.taskMetrics?.[task.id]
+      const nowIso = new Date().toISOString()
+      appendTaskAttempt(
+        {
+          version: 1,
+          attemptId: randomUUID(),
+          runId,
+          sessionId,
+          taskId: task.id,
+          taskDescription: task.description,
+          agentName: m?.agentName || task.assignedAgentId || 'unknown',
+          platform: m?.platform,
+          model: m?.model,
+          attemptNumber: (task.correctionCount ?? 0) + 1,
+          startedAt: m?.startedAt || nowIso,
+          finishedAt: m?.finishedAt || nowIso,
+          durationMs: m?.durationMs ?? 0,
+          outcome,
+          ...(extra?.resultChannel ? { resultChannel: extra.resultChannel } : {}),
+          ...(extra?.proofOk !== undefined ? { proofOk: extra.proofOk } : {}),
+          ...(extra?.failureFingerprint ? { failureFingerprint: extra.failureFingerprint } : {}),
+          ...(m?.usage ? { usage: m.usage } : {}),
+          ...(extra?.error ? { error: extra.error } : {}),
+        },
+        workspaceRoot,
+      )
+    } catch {
+      // Telemetry append is best-effort and must never interrupt task completion.
+    }
+  }
 
   // 1. Per-task quarantine & sensitive boundary check before committing
   const sensitiveFailedIds = new Set<string>()
@@ -120,6 +170,7 @@ export async function processBatchReviewAndCompletion(
         })
         task.status = 'failed'
         sensitiveFailedIds.add(taskId)
+        recordLedgerAttempt(task, 'sensitive_violation', { error: `[敏感路径越界] ${sensitive.join(', ')}` })
         sendEvent({ agentId: 'orchestrator', type: 'text', content: `[敏感路径越界] ${taskId}: ${sensitive.join(', ')}` })
         continue
       }
@@ -159,6 +210,7 @@ export async function processBatchReviewAndCompletion(
     const outcome = batchResults.results.get(taskId)
     if (!outcome || batchResults.failedTaskIds.includes(taskId)) {
       const failReason = batchResults.failedTaskReasons?.[taskId] || '任务未产生有效结果'
+      recordLedgerAttempt(task, 'runtime_failed', { error: failReason })
       const transient = classifyTransientRuntimeFailure(failReason)
       const retryCount = task.correctionCount ?? 0
       const maxCorrections = Math.min(contract.budget.maxCorrections, MAX_CORRECTION_RETRIES)
@@ -491,11 +543,23 @@ export async function processBatchReviewAndCompletion(
           sendEvent,
         })
         if (routedUpstream) {
+          recordLedgerAttempt(task, 'blocked_upstream', {
+            resultChannel: proof.resultChannel,
+            proofOk: false,
+            failureFingerprint: failureFingerprint?.fingerprint,
+            error: proof.blockedReasons.join('；'),
+          })
           continue
         }
       }
 
       const fpInfo = failureFingerprint!
+      recordLedgerAttempt(task, 'proof_failed', {
+        resultChannel: proof.resultChannel,
+        proofOk: false,
+        failureFingerprint: fpInfo.fingerprint,
+        error: proof.failureReasons.join('；'),
+      })
       const previousSameFingerprint = countConsecutiveSameProofFailures(traceBeforeProof, fpInfo.fingerprint)
       const repeatedSameCause = previousSameFingerprint >= 1
 
@@ -590,6 +654,33 @@ export async function processBatchReviewAndCompletion(
     task.result = outcome.result
     task.trace = reviewTrace
     reviews.set(taskId, review)
+    recordLedgerAttempt(task, 'completed', {
+      resultChannel: proof.resultChannel,
+      proofOk: true,
+    })
+    // Stage B3: if this task previously failed Proof and just recovered, capture a
+    // concise resolved lesson in workspace-scoped project memory for future sessions.
+    try {
+      const priorEntries = JSON.parse(traceBeforeProof || '[]')
+      if (Array.isArray(priorEntries)) {
+        const lastFailedProof = [...priorEntries]
+          .reverse()
+          .find(e => e && typeof e === 'object' && e.event === 'proof' && e.proof?.ok === false && typeof e.fingerprint === 'string')
+        if (lastFailedProof) {
+          appendProjectLesson({
+            projectDir,
+            sessionId,
+            taskId,
+            failureFingerprint: String(lastFailedProof.fingerprint),
+            summary: `任务「${task.description.slice(0, 60)}」曾触发 ${String(lastFailedProof.message || lastFailedProof.fingerprint).slice(0, 180)}，经纠偏后已通过 Proof`,
+            files: ownDeclared,
+            workspaceRoot,
+          })
+        }
+      }
+    } catch {
+      // Best-effort lesson recording
+    }
     clearTaskBaseSha?.(taskId)
     sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'completed' }) })
     } catch (err) {

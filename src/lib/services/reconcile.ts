@@ -20,6 +20,7 @@
  */
 
 import { prisma } from '@/lib/db'
+import { reconcileStaleQueueRuns } from '@/lib/contracts/execution-queue'
 
 /** Phase 2.9 引入 `reviewing` 中间态：与 `in_progress` 同属进程崩溃后必未完结的残留态。 */
 const INTERRUPTED_TASK_STATUSES = ['in_progress', 'reviewing'] as const
@@ -33,6 +34,15 @@ export async function reconcileInterruptedSessions(): Promise<number> {
     where: { status: 'working' },
     data: { status: 'idle' },
   })
+
+  try {
+    const queueRes = reconcileStaleQueueRuns()
+    for (const sid of queueRes.interruptedSessionIds) {
+      console.warn(`[startup] 执行队列租约回收：会话 ${sid} 标记为 interrupted，可断点续跑`)
+    }
+  } catch {
+    // Queue checkpoint scan is best-effort and must never block DB reconciliation.
+  }
 
   const stuck = await prisma.task.findMany({
     where: { status: { in: [...INTERRUPTED_TASK_STATUSES] } },

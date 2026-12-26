@@ -32,6 +32,14 @@ export interface AgentTask {
   attachments?: TaskAttachment[]
 }
 
+export interface StreamUsageData {
+  inputTokens?: number
+  outputTokens?: number
+  cachedReadTokens?: number
+  totalTokens?: number
+  costUsd?: number
+}
+
 export interface StreamChunk {
   type: 'text' | 'thinking' | 'tool_use' | 'tool_result' | 'code' | 'file' | 'status' | 'error' | 'session' | 'permission_request' | 'permission_cancel'
   content: string
@@ -42,6 +50,7 @@ export interface StreamChunk {
     toolResult?: string
     retry?: number
     quality?: string
+    usage?: StreamUsageData
   }
 }
 

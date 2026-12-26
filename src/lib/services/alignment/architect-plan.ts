@@ -15,6 +15,7 @@ import {
   type TaskContract,
 } from '@/lib/contracts/task-contract'
 import { saveSessionArchitecture } from '@/lib/contracts/session-artifacts'
+import { buildProjectMemoryPromptBlock } from '@/lib/contracts/project-memory'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
 import { readProjectSpecIfPresent } from '../project-spec'
 import type { AgentConfig } from '@/lib/adapter/types'
@@ -79,10 +80,15 @@ export async function handleArchitectPlan(
     const specInfo = readProjectSpecIfPresent(session?.projectDir)
     const specText = specInfo?.text
     const specPath = specInfo?.relativePath
+    const projectMemory = buildProjectMemoryPromptBlock({
+      projectDir: session?.projectDir,
+      taskDescription: originalRequest,
+    })
     const archPrompt = buildArchitectPlanPrompt({
       requestText: originalRequest,
       specText,
       specPath,
+      projectMemory,
       agents,
     })
 

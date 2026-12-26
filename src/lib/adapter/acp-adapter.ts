@@ -17,6 +17,7 @@ import {
   AcpTimeoutError,
   applySessionModeWithRetry,
   buildAcpPromptBlocks,
+  extractAcpUsage,
   mapAcpSessionUpdate,
   noteToolUpdateSideEffect,
   summarizeToolInput,
@@ -268,6 +269,8 @@ export class AcpAdapter implements AgentAdapter {
               // completed task result.
               throw new Error(`ACP stopped before a complete answer: ${item.response.stopReason}`)
             }
+            const stopUsage = extractAcpUsage(item.response)
+            if (stopUsage) yield { type: 'status', content: 'usage', data: { usage: stopUsage } }
             yield { type: 'status', content: `completed:${item.response.stopReason}` }
             return
           }

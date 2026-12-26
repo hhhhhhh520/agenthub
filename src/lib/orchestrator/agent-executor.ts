@@ -19,6 +19,8 @@ import { reasonToString } from './reason'
 import { isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
 import { deriveTaskContractFromTask } from '@/lib/contracts/task-contract'
 import { clearStructuredTaskResult } from '@/lib/contracts/task-result-channel'
+import { mergeUsage, type TaskAttemptUsage } from '@/lib/contracts/run-ledger'
+import { buildProjectMemoryPromptBlock } from '@/lib/contracts/project-memory'
 import { getSessionArchitecturePath } from '@/lib/contracts/session-artifacts'
 import { composeDependencyPrefix } from './dependency-budget'
 import { validateTaskAssignment, isReadOnlyAgent, findBestAgent } from '@/lib/contracts/agent-capabilities'
@@ -179,6 +181,16 @@ export interface PriorTaskMeta {
   codeSkeleton?: string
 }
 
+export interface TaskRunMetrics {
+  startedAt: string
+  finishedAt: string
+  durationMs: number
+  agentName: string
+  platform: string
+  model?: string
+  usage?: TaskAttemptUsage
+}
+
 export async function executeTaskBatch(
   tasks: ScheduledTask[],
   agents: Array<{ id?: string; name: string; systemPrompt: string; platform: string; model?: string; baseUrl?: string; apiKey?: string; permissionMode?: string; tools?: string; sessionId?: string }>,
@@ -193,6 +205,7 @@ export async function executeTaskBatch(
   preloadedIds: string[]
   failedTaskIds: string[]
   failedTaskReasons: Record<string, string>
+  taskMetrics?: Record<string, TaskRunMetrics>
 }> {
   if (chatSessionId && isSessionCancelled(chatSessionId)) {
     throw new SessionCancelledError(chatSessionId)
@@ -201,6 +214,7 @@ export async function executeTaskBatch(
   const agentMap = new Map(agents.map(a => [a.name, a]))
   const failedTaskIds: string[] = []
   const failedTaskReasons: Record<string, string> = {}
+  const taskMetrics: Record<string, TaskRunMetrics> = {}
   const preloadedIds: string[] = []
   const batchTaskIds = new Set(tasks.map(t => t.id))
 
@@ -255,6 +269,9 @@ export async function executeTaskBatch(
 
       let result = ''
       let capturedSessionId: string | undefined
+      let taskUsage: TaskAttemptUsage | undefined
+      const attemptStartedAtMs = Date.now()
+      const attemptStartedAt = new Date(attemptStartedAtMs).toISOString()
 
       const agentId = agent.id
       await updateAgentSessionStatus(chatSessionId, agentId, agent.name, 'working')
@@ -313,6 +330,23 @@ export async function executeTaskBatch(
             }
           }
 
+          let projectMemoryConstraint = ''
+          if (projectDir) {
+            try {
+              const memBlock = buildProjectMemoryPromptBlock({
+                projectDir,
+                taskFiles: task.declaredFiles,
+                taskDescription: task.description,
+                maxChars: 1600,
+              })
+              if (memBlock) {
+                projectMemoryConstraint = `<project_memory>\n${escapeContractTags(memBlock)}\n</project_memory>\n\n`
+              }
+            } catch {
+              // Best effort: unreadable project memory never blocks task dispatch.
+            }
+          }
+
           let hasCodeSkeleton = false
           const depParts = task.dependencies
             .map(depId => {
@@ -340,7 +374,7 @@ export async function executeTaskBatch(
           const AUTHORITATIVE_FOOTER = '\n</authoritative_input>'
           const MAX_PROMPT_LEN = hasCodeSkeleton ? 12_000 : 4_000
           const wrapperLen = AUTHORITATIVE_HEADER.length + AUTHORITATIVE_FOOTER.length
-          const tailLen = (fileConstraint + sharedTruthConstraint + safeDescription + schemaHint + completionGuard).length
+          const tailLen = (fileConstraint + sharedTruthConstraint + projectMemoryConstraint + safeDescription + schemaHint + completionGuard).length
           const depBudget = Math.max(0, MAX_PROMPT_LEN - wrapperLen - tailLen)
           const composedDeps = composeDependencyPrefix(depParts, depBudget)
           if (composedDeps.truncated) {
@@ -352,6 +386,7 @@ export async function executeTaskBatch(
             + composedDeps.prefix
             + fileConstraint
             + sharedTruthConstraint
+            + projectMemoryConstraint
             + safeDescription
             + schemaHint
             + completionGuard
@@ -377,6 +412,9 @@ export async function executeTaskBatch(
           )) {
             if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
               result = ''
+              taskUsage = undefined
+            } else if (chunk.type === 'status' && chunk.data?.usage) {
+              taskUsage = mergeUsage(taskUsage, chunk.data.usage)
             } else if (chunk.type === 'session') {
               capturedSessionId = chunk.content
             } else if (chunk.type === 'text') {
@@ -388,6 +426,16 @@ export async function executeTaskBatch(
           await adapter.close()
         }
       } finally {
+        const finishedMs = Date.now()
+        taskMetrics[task.id] = {
+          startedAt: attemptStartedAt,
+          finishedAt: new Date(finishedMs).toISOString(),
+          durationMs: Math.max(0, finishedMs - attemptStartedAtMs),
+          agentName: agent.name,
+          platform: agent.platform || 'claude-code',
+          ...(agent.model ? { model: agent.model } : {}),
+          ...(taskUsage ? { usage: taskUsage } : {}),
+        }
         await updateAgentSessionStatus(chatSessionId, agentId, agent.name, 'idle')
       }
 
@@ -414,7 +462,7 @@ export async function executeTaskBatch(
     }
   }
 
-  return { results, preloadedIds, failedTaskIds, failedTaskReasons }
+  return { results, preloadedIds, failedTaskIds, failedTaskReasons, taskMetrics }
 }
 
 export async function executeSingleAgent(

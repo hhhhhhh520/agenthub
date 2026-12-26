@@ -6,6 +6,7 @@
  * - `task-review-stage.ts`: quarantine, Proof of Done, secondary quality gates, correction retry
  * - `verification-rollback.ts`: targeted cross-stack verification failure rollback
  */
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { prisma } from '@/lib/db'
@@ -27,7 +28,21 @@ import {
   retryPendingWorkspaceCleanups,
 } from '@/lib/u14/lifecycle'
 import { parseReviewState } from '@/lib/u14/review'
-import { getMaxParallelTasks, getWorkspaceRoot } from '@/lib/contracts/workspace-config'
+import {
+  getExecutionDeadlineMs,
+  getMaxParallelTasks,
+  getWorkspaceRoot,
+} from '@/lib/contracts/workspace-config'
+import {
+  checkSessionBudget,
+  readSessionLedger,
+} from '@/lib/contracts/run-ledger'
+import {
+  markQueueRunFinished,
+  markQueueRunStarted,
+  renewQueueLease,
+  type QueueRunStatus,
+} from '@/lib/contracts/execution-queue'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import type { TaskContract } from '@/lib/contracts/task-contract'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
@@ -126,11 +141,38 @@ export async function handleExecutionU14(
     if (t.status === 'completed' && t.result) allResults.set(t.id, t.result)
   }
 
-  const deadline = globalDeadline ?? Date.now() + 50 * 60 * 1000
+  const runId = randomUUID()
+  const deadline = globalDeadline ?? Date.now() + getExecutionDeadlineMs()
   const maxIterations = tasks.length * MAX_ITERATIONS_FACTOR
   let iteration = 0
   let cancelled = false
+  let pausedByDeadline = false
+  let budgetExceededMsg: string | null = null
   const reviews = reviewByTask(tasks)
+
+  const countCompleted = () => tasks.filter(t => t.status === 'completed').length
+  try {
+    markQueueRunStarted({
+      sessionId,
+      runId,
+      totalCount: tasks.length,
+      completedCount: countCompleted(),
+      workspaceRoot,
+    })
+  } catch { /* best effort durable checkpoint */ }
+  const finalizeQueue = (status: Exclude<QueueRunStatus, 'running'>, lastError?: string) => {
+    try {
+      markQueueRunFinished({
+        sessionId,
+        runId,
+        status,
+        completedCount: countCompleted(),
+        totalCount: tasks.length,
+        lastError,
+        workspaceRoot,
+      })
+    } catch { /* best effort */ }
+  }
   const cleanupDeferredTaskIds = new Set<string>()
   /** Original per-task baseline sha & dependency commit fingerprint for reused incremental worktrees. */
   const baseShaByTaskId = new Map<string, string>()
@@ -307,7 +349,16 @@ export async function handleExecutionU14(
         break
       }
       if (Date.now() > deadline) {
-        sendEvent({ agentId: 'orchestrator', type: 'error', content: '执行阶段超时，部分任务未完成' })
+        pausedByDeadline = true
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: '执行阶段超时，部分任务未完成（已保留检查点，可发送「继续执行」续跑）' })
+        break
+      }
+
+      const budgetCheck = checkSessionBudget(readSessionLedger(sessionId, workspaceRoot))
+      if (!budgetCheck.ok) {
+        budgetExceededMsg = `会话预算熔断：${budgetCheck.exceededReasons.join('；')}。已停止派发新批次以防超额消耗。`
+        await prisma.message.create({ data: { role: 'orchestrator', rawContent: budgetExceededMsg, sessionId } })
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: budgetExceededMsg })
         break
       }
 
@@ -484,6 +535,28 @@ export async function handleExecutionU14(
       }
 
       let batchResults: Awaited<ReturnType<typeof executeTaskBatch>> | undefined
+      try {
+        renewQueueLease({
+          sessionId,
+          runId,
+          activeBatchTaskIds: batchIds,
+          completedCount: countCompleted(),
+          totalCount: tasks.length,
+          workspaceRoot,
+        })
+      } catch { /* best effort */ }
+      const leaseTimer = setInterval(() => {
+        try {
+          renewQueueLease({
+            sessionId,
+            runId,
+            activeBatchTaskIds: batchIds,
+            completedCount: countCompleted(),
+            totalCount: tasks.length,
+            workspaceRoot,
+          })
+        } catch { /* best effort */ }
+      }, 30_000)
       const heartbeats = new Map<string, NodeJS.Timeout>()
       for (const id of batchIds) {
         const heartbeat = setInterval(async () => {
@@ -585,6 +658,7 @@ export async function handleExecutionU14(
           try {
             await processBatchReviewAndCompletion({
               sessionId,
+              runId,
               projectDir,
               workspaceRoot,
               batchIds,
@@ -607,6 +681,7 @@ export async function handleExecutionU14(
           }
         }
       } finally {
+        clearInterval(leaseTimer)
         for (const heartbeat of heartbeats.values()) clearInterval(heartbeat)
       }
 
@@ -622,13 +697,20 @@ export async function handleExecutionU14(
     }
 
     if (cancelled) {
+      finalizeQueue('cancelled')
       sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止。未完成任务可继续或 redo。' })
       sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行已停止' })
+      return
+    }
+    if (budgetExceededMsg) {
+      finalizeQueue('budget_exceeded', budgetExceededMsg)
+      sendEvent({ agentId: 'orchestrator', type: 'done', content: budgetExceededMsg })
       return
     }
 
     const evaluation = evaluateSystemVerification(tasks)
     if (evaluation.status === 'waiting') {
+      finalizeQueue(pausedByDeadline ? 'paused_deadline' : 'failed', pausedByDeadline ? '达到本轮执行时长上限，等待续跑' : undefined)
       sendEvent({
         agentId: 'orchestrator',
         type: 'text',
@@ -658,6 +740,7 @@ export async function handleExecutionU14(
     const verification = await enforceSystemVerification({ sessionId, tasks, sendEvent })
     if (!verification.ok) {
       await refreshTasks()
+      finalizeQueue('failed', '系统验证未通过')
       return
     }
 
@@ -665,13 +748,16 @@ export async function handleExecutionU14(
     if (allDone) {
       const phase = await transitionPhase(sessionId, 'done')
       if (!phase.ok) {
+        finalizeQueue('failed', phase.reason || '进入完成状态失败')
         sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务已结束，但进入完成状态失败：${phase.reason || '未知错误'}` })
         return
       }
     }
     if (allDone) {
+      finalizeQueue('completed')
       sendEvent({ agentId: 'orchestrator', type: 'done', content: '所有任务已完成，请在任务卡中审查并接受改动' })
     } else {
+      finalizeQueue(pausedByDeadline ? 'paused_deadline' : 'failed', pausedByDeadline ? '达到本轮执行时长上限，等待续跑' : undefined)
       sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束，部分任务未完成' })
     }
     return

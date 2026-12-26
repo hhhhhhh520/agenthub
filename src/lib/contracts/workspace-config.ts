@@ -4,6 +4,9 @@ import { join } from 'node:path'
 
 export const DEFAULT_MAX_PARALLEL_TASKS = 3
 const MAX_PARALLEL_TASKS_CAP = 32
+export const DEFAULT_EXECUTION_DEADLINE_MS = 90 * 60 * 1000
+const MIN_EXECUTION_DEADLINE_MS = 60 * 1000
+const MAX_EXECUTION_DEADLINE_MS = 12 * 60 * 60 * 1000
 
 /** U14 defaults on; only an explicit `off` disables it (escape hatch). */
 export function isU14Enabled(): boolean {
@@ -24,4 +27,16 @@ export function getMaxParallelTasks(): number {
   const parsed = Number.parseInt(raw.trim(), 10)
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_MAX_PARALLEL_TASKS
   return Math.min(parsed, MAX_PARALLEL_TASKS_CAP)
+}
+
+/**
+ * Per-turn execution wall-clock deadline (Stage B2).
+ * Reads `AGENTHUB_EXECUTION_DEADLINE_MS`, defaulting to 90 minutes (clamped to [1m, 12h]).
+ */
+export function getExecutionDeadlineMs(): number {
+  const raw = process.env.AGENTHUB_EXECUTION_DEADLINE_MS
+  if (!raw) return DEFAULT_EXECUTION_DEADLINE_MS
+  const parsed = Number.parseInt(raw.trim(), 10)
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_EXECUTION_DEADLINE_MS
+  return Math.max(MIN_EXECUTION_DEADLINE_MS, Math.min(parsed, MAX_EXECUTION_DEADLINE_MS))
 }

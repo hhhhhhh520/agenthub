@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'fs'
 import type * as acp from '@agentclientprotocol/sdk'
-import type { AgentTask, StreamChunk } from './types'
+import type { AgentTask, StreamChunk, StreamUsageData } from './types'
 
 export class AcpTimeoutError extends Error {
   constructor(message: string) {
@@ -70,6 +70,50 @@ export function buildAcpPromptBlocks(
   return blocks
 }
 
+export function extractAcpUsage(raw: unknown): StreamUsageData | null {
+  if (!raw || typeof raw !== 'object') return null
+  const rec = raw as Record<string, unknown>
+  const candidate = (rec.usage && typeof rec.usage === 'object' ? rec.usage : null)
+    ?? (rec._meta && typeof rec._meta === 'object' && (rec._meta as Record<string, unknown>).usage
+      ? (rec._meta as Record<string, unknown>).usage
+      : null)
+    ?? rec
+  if (!candidate || typeof candidate !== 'object') return null
+  const u = candidate as Record<string, unknown>
+  const pickNum = (...keys: string[]): number | undefined => {
+    for (const k of keys) {
+      const v = u[k]
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v
+    }
+    return undefined
+  }
+  const inputTokens = pickNum('inputTokens', 'input_tokens', 'promptTokens', 'prompt_tokens')
+  const outputTokens = pickNum('outputTokens', 'output_tokens', 'completionTokens', 'completion_tokens')
+  const cachedReadTokens = pickNum('cachedReadTokens', 'cached_read_tokens', 'cacheReadInputTokens')
+  const totalTokens = pickNum('totalTokens', 'total_tokens')
+  const costObj = rec.cost && typeof rec.cost === 'object' ? rec.cost as Record<string, unknown> : null
+  const costUsd = pickNum('costUsd', 'cost_usd', 'totalCostUsd')
+    ?? (costObj && typeof costObj.amount === 'number' && Number.isFinite(costObj.amount) && costObj.amount >= 0
+      ? costObj.amount
+      : undefined)
+  if (
+    inputTokens === undefined
+    && outputTokens === undefined
+    && cachedReadTokens === undefined
+    && totalTokens === undefined
+    && costUsd === undefined
+  ) {
+    return null
+  }
+  return {
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(cachedReadTokens !== undefined ? { cachedReadTokens } : {}),
+    ...(totalTokens !== undefined ? { totalTokens } : {}),
+    ...(costUsd !== undefined ? { costUsd } : {}),
+  }
+}
+
 export function mapAcpSessionUpdate(update: acp.SessionUpdate): StreamChunk | null {
   switch (update.sessionUpdate) {
     case 'agent_message_chunk': {
@@ -114,8 +158,11 @@ export function mapAcpSessionUpdate(update: acp.SessionUpdate): StreamChunk | nu
       return { type: 'status', content: `mode:${update.currentModeId}` }
     case 'session_info_update':
       return update.title ? { type: 'status', content: `title:${update.title}` } : null
-    default:
+    default: {
+      const usage = extractAcpUsage(update)
+      if (usage) return { type: 'status', content: 'usage', data: { usage } }
       return null
+    }
   }
 }
 

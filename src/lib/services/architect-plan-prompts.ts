@@ -340,6 +340,8 @@ export function buildArchitectPlanPrompt(opts: {
   specText?: string
   /** Workspace-relative path of the spec file, referenced when specText is truncated. */
   specPath?: string
+  /** Optional project-local skills / cross-session lesson memory snippet. */
+  projectMemory?: string
   agents: AgentCapabilityInput[]
 }): string {
   const roleTable = formatAgentCapabilityTable(opts.agents)
@@ -350,13 +352,16 @@ export function buildArchitectPlanPrompt(opts: {
     '工作区规格文件内容（权威需求基准，所有要求必须完整覆盖，不得遗漏后端或前端；规格过长时请按提示读取原文件）：',
   )
   const derivedSpecSection = formatDerivedSpecRequirementsPrompt(deriveSpecRequirements(opts.specText))
+  const memorySection = opts.projectMemory?.trim()
+    ? `\n\n项目技能与历史经验（规划与拆解须遵循）：\n<project_memory>\n${opts.projectMemory.trim()}\n</project_memory>`
+    : ''
 
   return `你是本项目的软件架构师。请根据用户需求与工作区规格，输出两部分内容：
 第一部分：简洁清晰的架构设计说明（architecture.md，包含技术栈、目录与模块边界、核心接口/数据契约、SSE 事件与字段名；不要在工作区写代码文件）。
 第二部分：在回复末尾附上严格的 \`\`\`json 代码块（plan.json），供计划编译器做硬校验后派发执行。
 
 用户需求：
-${opts.requestText}${specSection}${derivedSpecSection}
+${opts.requestText}${specSection}${derivedSpecSection}${memorySection}
 
 当前会话可用角色及工具权限（硬约束）：
 ${roleTable}
