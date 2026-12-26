@@ -10,11 +10,13 @@ import { isU14Enabled, getWorkspaceRoot } from '@/lib/u14/config'
 import { readMeta } from '@/lib/u14/workspace'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { samePath } from '@/lib/u14/paths'
-import { parseReviewState } from '@/lib/u14/review'
+import { parseReviewState, withReviewStatus } from '@/lib/u14/review'
 import { appendTrace } from '@/lib/execution/trace'
 import {
+  computeContractHash,
   deriveTaskContractFromTask,
   extractContractTrace,
+  getContractFilePath,
   loadTaskContract,
   saveTaskContract,
   type TaskContract,
@@ -231,6 +233,11 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   // 2. ❌-2 修复:重置 task 状态(同时复用 description 修改);cliSessionId 失效走
   //    统一入口(roadmap §2.4)——重做 = 推翻重来,让 agent 起新 session,
   //    不带本次失败的角色感污染
+  const baseRedoTrace = appendTrace(withReviewStatus(task.trace || '[]', 'invalidated'), {
+    ts: new Date().toISOString(),
+    event: 'redo',
+    message: 'manual redo reset',
+  })
   const updateData: {
     description?: string
     declaredFiles?: string
@@ -243,18 +250,20 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     status: 'pending',
     correctionCount: 0,  // 重新计算纠偏次数
     workspacePath: null,
+    trace: baseRedoTrace,
   }
   if (newDescription && newDescription.trim()) {
     updateData.description = newDescription.trim()
   }
+  let pendingContractSave: TaskContract | null = null
   if (effectiveDeclaredFiles) {
     updateData.declaredFiles = JSON.stringify(effectiveDeclaredFiles)
     if (isNoDeclaredFilesRedo) {
       updateData.result = null
     }
     // Keep stored TaskContract hash aligned when declaredFiles are updated on redo.
-    // If a contract was already persisted, patch ONLY allowedPaths + deliverables so
-    // acceptance.commands / requirementIds / schemaMode are never dropped by a redo.
+    // Compute the contract & hash BEFORE CAS and write it to disk ONLY AFTER CAS succeeds
+    // so a lost CAS race never leaves disk contract hash out of sync with DB (P1-8).
     const traceRef = extractContractTrace(task.trace)
     let storedContract: TaskContract | null = null
     try {
@@ -301,16 +310,18 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
           allowNoChange: patchedAllowNoChange,
         },
       }
-      const saved = saveTaskContract(sessionId, updatedContract)
-      updateData.trace = appendTrace(task.trace || '[]', {
+      const hash = computeContractHash(updatedContract)
+      const contractPath = getContractFilePath(sessionId, task.id)
+      pendingContractSave = updatedContract
+      updateData.trace = appendTrace(baseRedoTrace, {
         ts: new Date().toISOString(),
         event: 'contract',
-        message: `v1 sha256:${saved.hash.slice(0, 12)} (redeclared)`,
+        message: `v1 sha256:${hash.slice(0, 12)} (redeclared)`,
         contract: {
           contractId: task.id,
-          hash: saved.hash,
+          hash,
           version: 1,
-          path: saved.path,
+          path: contractPath,
         },
       })
     }
@@ -335,8 +346,13 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     )
   }
 
+  // Persist patched contract only after DB CAS succeeded (P1-8).
+  if (pendingContractSave) {
+    saveTaskContract(sessionId, pendingContractSave)
+  }
+
   // 4. Unblock / invalidate downstream tasks:
-  //    - For failed/blocked redo: unblock directly blocked children whose other deps are completed.
+  //    - For failed/blocked redo: unblock transitive blocked descendants whose external deps are completed.
   //    - For completed no_declared_files redo: invalidate transitive dependents & clean stale worktrees.
   const allTasks = await prisma.task.findMany({ where: { sessionId } })
   if (isNoDeclaredFilesRedo) {
@@ -354,22 +370,44 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
           })
         } catch { /* best effort for downstream */ }
       }
-      await prisma.task.updateMany({
-        where: { id: depTaskId, status: { in: ['completed', 'failed', 'blocked'] } },
-        data: { status: 'pending', workspacePath: null, result: null },
+      await invalidateCliSession({
+        taskId: depTaskId,
+        sessionId,
+        agentId: depTask.assignedAgentId,
+        expectedFrom: ['completed', 'failed', 'blocked'],
+        taskData: {
+          status: 'pending',
+          workspacePath: null,
+          result: null,
+          trace: withReviewStatus(depTask.trace || '[]', 'invalidated'),
+        },
       })
     }
   } else {
-    for (const t of allTasks) {
-      if (t.status !== 'blocked') continue
-      const deps: string[] = JSON.parse(t.dependencies || '[]')
-      if (!deps.includes(taskId)) continue
-      const otherDepsOk = deps.filter(d => d !== taskId).every(depId => {
-        const dep = allTasks.find(t2 => t2.id === depId)
-        return dep?.status === 'completed'
-      })
-      if (otherDepsOk) {
-        await prisma.task.updateMany({ where: { id: t.id, status: 'blocked' }, data: { status: 'pending' } })
+    const transitiveIds = new Set(collectTransitiveDependents(taskId, allTasks))
+    const unblockedSet = new Set<string>([taskId])
+    let progressed = true
+    while (progressed) {
+      progressed = false
+      for (const t of allTasks) {
+        if (!transitiveIds.has(t.id) || unblockedSet.has(t.id) || t.status !== 'blocked') continue
+        let deps: string[] = []
+        try {
+          const parsed = JSON.parse(t.dependencies || '[]')
+          if (Array.isArray(parsed)) deps = parsed.filter((d): d is string => typeof d === 'string')
+        } catch { continue }
+        const depsReady = deps.every(depId => {
+          if (unblockedSet.has(depId)) return true
+          const dep = allTasks.find(t2 => t2.id === depId)
+          return dep?.status === 'completed'
+        })
+        if (depsReady) {
+          const res = await prisma.task.updateMany({ where: { id: t.id, status: 'blocked' }, data: { status: 'pending' } })
+          if (res.count === 1) {
+            unblockedSet.add(t.id)
+            progressed = true
+          }
+        }
       }
     }
   }

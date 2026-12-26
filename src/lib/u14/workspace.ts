@@ -11,18 +11,15 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  openSync,
-  closeSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
-  fsyncSync,
 } from 'fs'
-import { basename, dirname, join, relative, resolve } from 'path'
-import { cherryPickCommitOrRange, configureRepo, git, isAncestorCommit, parentCommitSha } from './git'
+import { dirname, join, relative, resolve } from 'path'
+import { writeJsonAtomic } from '@/lib/contracts/task-contract'
+import { cherryPickCommitOrRange, configureRepo, git, isAncestorCommit } from './git'
 import { copyRootNodeModules, reuseNestedNodeModulesFromDependencies } from './node-modules'
 import {
   assertAcceptPathSafe,
@@ -30,7 +27,6 @@ import {
   assertTaskIdSafe,
   assertWorkspaceRootSafe,
   getWorkspacePaths,
-  isAcceptPathSafe,
   normalizeRelative,
   samePath,
 } from './paths'
@@ -174,22 +170,9 @@ export function buildManifest(root: string): Manifest {
   return result
 }
 
-/** Atomic JSON write: temp file in the same dir, fsync when possible, then rename. */
+/** Atomic JSON write with random suffix, temp cleanup, and Windows NTFS fallback. */
 export function atomicWriteJson(file: string, data: unknown): void {
-  mkdirSync(dirname(file), { recursive: true })
-  const tmp = join(dirname(file), `.${basename(file)}.${process.pid}.${Date.now()}.tmp`)
-  const fd = openSync(tmp, 'wx', 0o600)
-  try {
-    writeFileSync(fd, JSON.stringify(data, null, 2) + '\n', 'utf8')
-    try {
-      fsyncSync(fd)
-    } catch {
-      // Some filesystems do not support fsync; rename still gives atomicity.
-    }
-  } finally {
-    closeSync(fd)
-  }
-  renameSync(tmp, file)
+  writeJsonAtomic(file, data)
 }
 
 export function readMeta(sessionId: string, workspaceRoot?: string): WorkspaceMeta {
@@ -366,6 +349,24 @@ export async function createTaskWorktree({
  * onto `baseSha` preserves the U14 invariant so downstream cherry-picks and
  * Accept never miss parent commits.
  */
+function hasStagedChanges(worktree: string): boolean {
+  try {
+    git(['-C', worktree, 'diff', '--cached', '--quiet'])
+    return false
+  } catch {
+    return true
+  }
+}
+
+function parentCommitShas(worktree: string, commitSha: string): string[] {
+  try {
+    const parts = git(['-C', worktree, 'rev-list', '--parents', '-n', '1', commitSha]).trim().split(/\s+/)
+    return parts.slice(1).filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
 export async function commitTaskChanges({
   sessionId,
   taskId,
@@ -378,6 +379,12 @@ export async function commitTaskChanges({
   const worktree = join(paths.tasksDir, taskId)
   if (!existsSync(worktree)) throw new Error(`Task worktree not found: ${taskId}`)
 
+  // Re-attach branch if an agent left the worktree in detached HEAD state.
+  const currentBranch = git(['-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']).trim()
+  if (currentBranch === 'HEAD') {
+    git(['-C', worktree, 'checkout', '-B', `task/${taskId}`], worktree)
+  }
+
   const head = git(['-C', worktree, 'rev-parse', 'HEAD']).trim()
   const status = git(['-C', worktree, 'status', '--porcelain']).trim()
 
@@ -385,17 +392,18 @@ export async function commitTaskChanges({
     if (!isAncestorCommit(worktree, baseSha, 'HEAD')) {
       throw new Error(`Task worktree HEAD (${head}) is not a descendant of baseSha (${baseSha})`)
     }
-    if (!status && parentCommitSha(worktree, head)?.toLowerCase() === baseSha.toLowerCase()) {
+    const parents = parentCommitShas(worktree, head)
+    if (!status && parents.length === 1 && parents[0].toLowerCase() === baseSha.toLowerCase()) {
       return head
     }
     git(['-C', worktree, 'reset', '--soft', baseSha], worktree)
     git(['-C', worktree, 'add', '-A'])
-    const squashedStatus = git(['-C', worktree, 'status', '--porcelain']).trim()
-    if (!squashedStatus) return baseSha
+    if (!hasStagedChanges(worktree)) return baseSha
   } else if (!status) {
     return head
   } else {
     git(['-C', worktree, 'add', '-A'])
+    if (!hasStagedChanges(worktree)) return baseSha || head
   }
 
   git(['-C', worktree, 'commit', '-m', message || `task ${taskId}`], worktree, {
@@ -452,9 +460,9 @@ export async function getTaskDiff({
  * - The passed `undeclaredFiles` array is cleared in place (invariant 7).
  * - Shared projectDir / its subdir / its ancestor / symlink roots are refused.
  */
-function isTrackedInHead(worktree: string, rel: string): boolean {
+function isTrackedInRef(worktree: string, ref: string, rel: string): boolean {
   try {
-    git(['-C', worktree, 'cat-file', '-e', `HEAD:${rel}`])
+    git(['-C', worktree, 'cat-file', '-e', `${ref}:${rel}`])
     return true
   } catch {
     return false
@@ -469,6 +477,7 @@ export function quarantineUndeclared(
   quarantineDir: string,
   undeclaredFiles: string[],
   holder?: { undeclared: string[] },
+  baseRef = 'HEAD',
 ): QuarantineResult {
   assertQuarantineRootSafe(worktree, sharedProjectDir)
   assertQuarantineRootSafe(quarantineDir, sharedProjectDir)
@@ -499,29 +508,34 @@ export function quarantineUndeclared(
       throw new Error(`Undeclared path escapes worktree: ${raw}`)
     }
 
-    const tracked = isTrackedInHead(worktree, rel)
+    const trackedAtBase = isTrackedInRef(worktree, baseRef, rel)
     if (!existsSync(src)) {
-      if (tracked) {
-        // The agent deleted a tracked file: restore it from the baseline commit.
-        try { git(['-C', worktree, 'checkout', 'HEAD', '--', rel]) } catch { /* best effort */ }
+      if (trackedAtBase) {
+        try { git(['-C', worktree, 'checkout', baseRef, '--', rel]) } catch { /* best effort */ }
       } else {
         result.missing.push(rel)
       }
       continue
     }
     mkdirSync(dirname(dest), { recursive: true })
-    if (tracked) {
-      // Copy the edit as evidence, then reset BOTH index and worktree to the
-      // baseline commit (git checkout -- would keep a staged edit).
+    if (existsSync(dest)) {
+      try { rmSync(dest, { recursive: true, force: true }) } catch { /* best effort */ }
+    }
+    if (trackedAtBase) {
       copyFileSync(src, dest)
       try {
-        git(['-C', worktree, 'checkout', 'HEAD', '--', rel])
+        git(['-C', worktree, 'checkout', baseRef, '--', rel])
       } catch {
-        // Best effort; if restore fails, fall back to keeping the file in place.
         copyFileSync(dest, src)
       }
     } else {
-      renameSync(src, dest)
+      // If an agent self-committed an undeclared file onto the task branch,
+      // remove it from index as well so the commit diff stays clean.
+      copyFileSync(src, dest)
+      try { git(['-C', worktree, 'rm', '-f', '--ignore-unmatch', '--', rel]) } catch { /* untracked */ }
+      if (existsSync(src)) {
+        try { rmSync(src, { recursive: true, force: true }) } catch { /* ignore */ }
+      }
     }
     result.moved.push(rel)
     if (other.has(key(rel))) result.otherDeclaredMoved.push(rel)

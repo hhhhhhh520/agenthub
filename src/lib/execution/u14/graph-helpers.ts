@@ -94,6 +94,13 @@ export function dependencyCommits(deps: string[], tasks: U14TaskRow[]): Array<{ 
   return result
 }
 
+/** Stable fingerprint of an upstream dependency commit list for worktree reuse checks. */
+export function dependencyCommitsFingerprint(
+  deps: ReadonlyArray<{ taskId: string; commitSha: string; baseSha?: string }>,
+): string {
+  return deps.map(d => `${d.taskId}:${d.commitSha}`).join(',')
+}
+
 export function reviewByTask(tasks: U14TaskRow[]): Map<string, ReviewEvent | null> {
   const map = new Map<string, ReviewEvent | null>()
   for (const t of tasks) map.set(t.id, parseReviewState(t.trace, { hasWorkspace: !!t.trace?.includes('review') }))

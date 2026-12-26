@@ -12,7 +12,7 @@ import { prisma } from '@/lib/db'
 import { executeTaskBatch, type PriorTaskMeta } from '@/lib/orchestrator'
 import { enforceFileOverlap } from '@/lib/orchestrator/scheduler'
 import { transitionPhase, MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
-import { isSessionCancelled } from '@/lib/cancellation'
+import { isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
 import type { AgentConfig } from '@/lib/adapter/types'
 import type { SendEvent } from '@/lib/services/review'
 import {
@@ -44,6 +44,7 @@ import {
   changedPaths,
   dependencyClosure,
   dependencyCommits,
+  dependencyCommitsFingerprint,
   isReusableTaskWorktree,
   parseList,
   resolveContractForTask,
@@ -131,20 +132,31 @@ export async function handleExecutionU14(
   let cancelled = false
   const reviews = reviewByTask(tasks)
   const cleanupDeferredTaskIds = new Set<string>()
-  /** Original per-task baseline sha (dependency closure commit) for reused incremental worktrees. */
+  /** Original per-task baseline sha & dependency commit fingerprint for reused incremental worktrees. */
   const baseShaByTaskId = new Map<string, string>()
+  const depFingerprintByTaskId = new Map<string, string>()
   for (const [id, sha] of Object.entries(initialMeta.taskBaseShas || {})) {
     if (typeof sha === 'string' && /^[0-9a-f]{7,64}$/i.test(sha)) baseShaByTaskId.set(id, sha)
+  }
+  for (const [id, fp] of Object.entries(initialMeta.taskDepFingerprints || {})) {
+    if (typeof fp === 'string') depFingerprintByTaskId.set(id, fp)
   }
 
   const clearTaskBaseSha = (taskId: string) => {
     baseShaByTaskId.delete(taskId)
+    depFingerprintByTaskId.delete(taskId)
     try {
       const m = readMeta(sessionId, workspaceRoot)
+      let changed = false
       if (m.taskBaseShas && Object.prototype.hasOwnProperty.call(m.taskBaseShas, taskId)) {
         delete m.taskBaseShas[taskId]
-        writeMeta(sessionId, m, workspaceRoot)
+        changed = true
       }
+      if (m.taskDepFingerprints && Object.prototype.hasOwnProperty.call(m.taskDepFingerprints, taskId)) {
+        delete m.taskDepFingerprints[taskId]
+        changed = true
+      }
+      if (changed) writeMeta(sessionId, m, workspaceRoot)
     } catch {
       // Best-effort cleanup; isReusableTaskWorktree still validates branch + commit.
     }
@@ -225,21 +237,35 @@ export async function handleExecutionU14(
   }
 
   const resetBatch = async (ids: string[]) => {
+    const actuallyReset: string[] = []
     for (const id of ids) {
-      await prisma.task.updateMany({
-        where: { id, status: { in: ['in_progress', 'reviewing', 'failed'] } },
-        data: { status: 'pending' },
+      // Only reset tasks that were still in_progress or reviewing; NEVER destroy
+      // worktrees/branches of sibling tasks that already reached `completed` or `failed`.
+      const res = await prisma.task.updateMany({
+        where: { id, status: { in: ['in_progress', 'reviewing'] } },
+        data: { status: 'pending', workspacePath: null },
       })
+      if (res.count !== 1) continue
+      actuallyReset.push(id)
+      const row = tasks.find(t => t.id === id)
+      if (row) {
+        row.status = 'pending'
+        row.workspacePath = null
+      }
       sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId: id, status: 'pending' }) })
       try { await destroyTaskWorkspace({ sessionId, taskId: id, workspaceRoot }) } catch { /* best effort */ }
     }
-    const meta = readMeta(sessionId, workspaceRoot)
-    meta.activeBatch = null
-    for (const id of ids) {
-      baseShaByTaskId.delete(id)
-      if (meta.taskBaseShas) delete meta.taskBaseShas[id]
-    }
-    writeMeta(sessionId, meta, workspaceRoot)
+    try {
+      const meta = readMeta(sessionId, workspaceRoot)
+      meta.activeBatch = null
+      for (const id of actuallyReset) {
+        baseShaByTaskId.delete(id)
+        depFingerprintByTaskId.delete(id)
+        if (meta.taskBaseShas) delete meta.taskBaseShas[id]
+        if (meta.taskDepFingerprints) delete meta.taskDepFingerprints[id]
+      }
+      writeMeta(sessionId, meta, workspaceRoot)
+    } catch { /* best effort */ }
   }
 
   const MAX_VERIFICATION_ROUNDS = Math.max(1, MAX_CORRECTION_RETRIES)
@@ -342,9 +368,14 @@ export async function handleExecutionU14(
         try {
           const expectedPath = join(tasksDir, task.id)
           const expectedBranch = `task/${task.id}`
+          const currentDeps = dependencyCommits(parseList(task.dependencies), tasks)
+          const currentDepFp = dependencyCommitsFingerprint(currentDeps)
           const rememberedBase = baseShaByTaskId.get(task.id)
+          const rememberedDepFp = depFingerprintByTaskId.get(task.id)
+          const depsUnchanged = rememberedDepFp === undefined || rememberedDepFp === currentDepFp
           const reusable = !!task.workspacePath
             && !!rememberedBase
+            && depsUnchanged
             && existsSync(task.workspacePath)
             && samePath(task.workspacePath, expectedPath)
             && isReusableTaskWorktree(task.workspacePath, task.id, rememberedBase)
@@ -361,8 +392,8 @@ export async function handleExecutionU14(
             continue
           }
           if (existsSync(expectedPath)) {
-            // Stale/unknown or invalid worktree (wrong branch/baseSha, restart without meta):
-            // fail safe by removing it before rebuilding from scratch.
+            // Stale/unknown or invalid worktree (wrong branch/baseSha, upstream dependency changed,
+            // or restart without meta): fail safe by removing it before rebuilding from scratch.
             try {
               await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot, retryDelaysMs: [] })
             } catch {
@@ -370,16 +401,19 @@ export async function handleExecutionU14(
             }
           }
           baseShaByTaskId.delete(task.id)
+          depFingerprintByTaskId.delete(task.id)
           const info = await createTaskWorktree({
             sessionId,
             taskId: task.id,
-            dependencies: dependencyCommits(parseList(task.dependencies), tasks),
+            dependencies: currentDeps,
             projectDir,
             workspaceRoot,
           })
           baseShaByTaskId.set(task.id, info.baseSha)
+          depFingerprintByTaskId.set(task.id, currentDepFp)
           const metaWithBase = readMeta(sessionId, workspaceRoot)
           metaWithBase.taskBaseShas = { ...(metaWithBase.taskBaseShas || {}), [task.id]: info.baseSha }
+          metaWithBase.taskDepFingerprints = { ...(metaWithBase.taskDepFingerprints || {}), [task.id]: currentDepFp }
           writeMeta(sessionId, metaWithBase, workspaceRoot)
           workDirByTaskId.set(task.id, info.path)
           worktreeInfo.set(task.id, info)
@@ -441,7 +475,7 @@ export async function handleExecutionU14(
         }
       }
 
-      let batchResults: Awaited<ReturnType<typeof executeTaskBatch>>
+      let batchResults: Awaited<ReturnType<typeof executeTaskBatch>> | undefined
       const heartbeats = new Map<string, NodeJS.Timeout>()
       for (const id of batchIds) {
         const heartbeat = setInterval(async () => {
@@ -453,100 +487,123 @@ export async function handleExecutionU14(
         }, 60_000)
         heartbeats.set(id, heartbeat)
       }
+      let batchExecFailed = false
       try {
-        const batchTaskMeta = new Map<string, PriorTaskMeta>(allTaskMeta)
-        for (const id of batchIds) {
-          const t = tasks.find(x => x.id === id)
-          const wtDir = workDirByTaskId.get(id)
-          if (!t || !wtDir) continue
-          for (const depId of parseList(t.dependencies)) {
-            const depTask = tasks.find(x => x.id === depId)
-            if (!depTask) continue
-            const depFiles = parseList(depTask.declaredFiles)
-            if (depFiles.length === 0) continue
-            const skeleton = extractUpstreamCodeSkeleton(wtDir, depFiles)
-            if (!skeleton) continue
-            const prev = batchTaskMeta.get(depId) ?? {
-              description: depTask.description,
-              outputSchema: depTask.outputSchema ?? undefined,
+        try {
+          const batchTaskMeta = new Map<string, PriorTaskMeta>(allTaskMeta)
+          for (const id of batchIds) {
+            const t = tasks.find(x => x.id === id)
+            const wtDir = workDirByTaskId.get(id)
+            if (!t || !wtDir) continue
+            for (const depId of parseList(t.dependencies)) {
+              const depTask = tasks.find(x => x.id === depId)
+              if (!depTask) continue
+              const depFiles = parseList(depTask.declaredFiles)
+              if (depFiles.length === 0) continue
+              const skeleton = extractUpstreamCodeSkeleton(wtDir, depFiles)
+              if (!skeleton) continue
+              const prev = batchTaskMeta.get(depId) ?? {
+                description: depTask.description,
+                outputSchema: depTask.outputSchema ?? undefined,
+              }
+              batchTaskMeta.set(depId, { ...prev, codeSkeleton: skeleton })
             }
-            batchTaskMeta.set(depId, { ...prev, codeSkeleton: skeleton })
+          }
+
+          const batchScheduled = batchIds.map(id => {
+            const t = tasks.find(x => x.id === id)!
+            return {
+              id: t.id,
+              description: buildTaskAttemptDescription(t),
+              assignedAgent: executionAgents.find(a => a.id === t.assignedAgentId)?.name || '',
+              dependencies: parseList(t.dependencies),
+              declaredFiles: parseList(t.declaredFiles),
+              allowedScopes: contractByTaskId.get(t.id)?.capabilities.allowedScopes,
+              outputSchema: t.outputSchema ?? undefined,
+              batch: 0,
+              sessionId: t.cliSessionId || undefined,
+            }
+          })
+          batchResults = await executeTaskBatch(
+            batchScheduled,
+            executionAgents,
+            (taskId, chunk) => sendEvent({ agentId: taskId, type: chunk.type, content: chunk.content, data: chunk.data }),
+            sessionId,
+            projectDir,
+            allResults,
+            batchTaskMeta,
+            workDirByTaskId,
+          )
+        } catch (err) {
+          if (err instanceof SessionCancelledError || isSessionCancelled(sessionId)) {
+            await resetBatch(batchIds)
+            cancelled = true
+            batchExecFailed = true
+          } else {
+            const message = `任务批次执行失败：${err instanceof Error ? err.message : String(err)}`
+            sendEvent({ agentId: 'orchestrator', type: 'error', content: message })
+            for (const id of batchIds) {
+              const t = tasks.find(x => x.id === id)
+              const failedTrace = appendTrace(t?.trace || '[]', {
+                ts: new Date().toISOString(),
+                event: 'error',
+                message,
+              })
+              await prisma.task.updateMany({
+                where: { id, status: 'in_progress' },
+                data: { status: 'failed', trace: failedTrace },
+              })
+              if (t) {
+                t.status = 'failed'
+                t.trace = failedTrace
+              }
+            }
+            try {
+              const currentMeta = readMeta(sessionId, workspaceRoot)
+              currentMeta.activeBatch = null
+              writeMeta(sessionId, currentMeta, workspaceRoot)
+            } catch { /* best effort */ }
+            batchExecFailed = true
           }
         }
 
-        const batchScheduled = batchIds.map(id => {
-          const t = tasks.find(x => x.id === id)!
-          return {
-            id: t.id,
-            description: buildTaskAttemptDescription(t),
-            assignedAgent: executionAgents.find(a => a.id === t.assignedAgentId)?.name || '',
-            dependencies: parseList(t.dependencies),
-            declaredFiles: parseList(t.declaredFiles),
-            allowedScopes: contractByTaskId.get(t.id)?.capabilities.allowedScopes,
-            outputSchema: t.outputSchema ?? undefined,
-            batch: 0,
-            sessionId: t.cliSessionId || undefined,
-          }
-        })
-        batchResults = await executeTaskBatch(
-          batchScheduled,
-          executionAgents,
-          (taskId, chunk) => sendEvent({ agentId: taskId, type: chunk.type, content: chunk.content, data: chunk.data }),
-          sessionId,
-          projectDir,
-          allResults,
-          batchTaskMeta,
-          workDirByTaskId,
-        )
-      } catch (err) {
-        const message = `任务批次执行失败：${err instanceof Error ? err.message : String(err)}`
-        sendEvent({ agentId: 'orchestrator', type: 'error', content: message })
-        for (const id of batchIds) {
-          const t = tasks.find(x => x.id === id)
-          const failedTrace = appendTrace(t?.trace || '[]', {
-            ts: new Date().toISOString(),
-            event: 'error',
-            message,
-          })
-          await prisma.task.updateMany({
-            where: { id, status: 'in_progress' },
-            data: { status: 'failed', trace: failedTrace },
-          })
-          if (t) {
-            t.status = 'failed'
-            t.trace = failedTrace
+        if (!batchExecFailed && isSessionCancelled(sessionId)) {
+          await resetBatch(batchIds)
+          cancelled = true
+          batchExecFailed = true
+        }
+
+        if (!batchExecFailed && batchResults) {
+          try {
+            await processBatchReviewAndCompletion({
+              sessionId,
+              projectDir,
+              workspaceRoot,
+              batchIds,
+              tasks,
+              worktreeInfo,
+              contractByTaskId,
+              batchResults,
+              allResults,
+              reviews,
+              cleanupDeferredTaskIds,
+              clearTaskBaseSha,
+              sendEvent,
+            })
+          } finally {
+            try {
+              const currentMeta = readMeta(sessionId, workspaceRoot)
+              currentMeta.activeBatch = null
+              writeMeta(sessionId, currentMeta, workspaceRoot)
+            } catch { /* best effort */ }
           }
         }
-        break
       } finally {
         for (const heartbeat of heartbeats.values()) clearInterval(heartbeat)
       }
 
-      if (isSessionCancelled(sessionId)) {
-        await resetBatch(batchIds)
-        cancelled = true
-        break
-      }
+      if (batchExecFailed) break
 
-      await processBatchReviewAndCompletion({
-        sessionId,
-        projectDir,
-        workspaceRoot,
-        batchIds,
-        tasks,
-        worktreeInfo,
-        contractByTaskId,
-        batchResults,
-        allResults,
-        reviews,
-        cleanupDeferredTaskIds,
-        clearTaskBaseSha,
-        sendEvent,
-      })
-
-      const currentMeta = readMeta(sessionId, workspaceRoot)
-      currentMeta.activeBatch = null
-      writeMeta(sessionId, currentMeta, workspaceRoot)
       await refreshTasks()
 
       if (cancelled || isSessionCancelled(sessionId)) {
@@ -596,7 +653,7 @@ export async function handleExecutionU14(
       return
     }
 
-    const allDone = tasks.every(t => t.status === 'completed' || t.status === 'blocked')
+    const allDone = tasks.every(t => t.status === 'completed')
     if (allDone) {
       const phase = await transitionPhase(sessionId, 'done')
       if (!phase.ok) {

@@ -6,6 +6,7 @@ export interface TraceEntry {
     | 'start'
     | 'error'
     | 'retry'
+    | 'redo'
     | 'success'
     | 'blocked'
     | 'correction'

@@ -2,8 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { PrismaClient } from '../generated/prisma/client'
 import { PrismaLibSql } from '@prisma/adapter-libsql'
-import { readFileSync, realpathSync } from 'fs'
-import { resolve, sep } from 'path'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import { z } from 'zod'
 
 // 独立 Prisma 初始化（不依赖 Next.js）
@@ -12,12 +12,12 @@ const dbAdapter = new PrismaLibSql({
 })
 const prisma = new PrismaClient({ adapter: dbAdapter })
 prisma.$executeRawUnsafe('PRAGMA journal_mode=WAL').catch(() => {})
+prisma.$executeRawUnsafe('PRAGMA busy_timeout=5000').catch(() => {})
 prisma.$executeRawUnsafe('PRAGMA foreign_keys=ON').catch(() => {})
 
 const SESSION_ID = process.env.AGENTHUB_SESSION_ID || ''
 const AGENT_NAME = process.env.AGENTHUB_AGENT_NAME || ''
 const WORK_DIR = resolve(process.env.AGENTHUB_WORK_DIR || '.')
-const REAL_WORK_DIR = realpathSync(WORK_DIR)
 
 import { isPathSafe as _isPathSafe } from '../lib/path-safety'
 import { listProjectFiles } from '../lib/list-dir'

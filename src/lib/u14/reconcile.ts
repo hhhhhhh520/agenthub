@@ -6,7 +6,7 @@ import { getWorkspaceRoot } from '@/lib/u14/config'
 import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths } from '@/lib/u14/workspace'
 import { destroySessionWorkspace, destroyTaskWorkspace, retryPendingWorkspaceCleanups } from '@/lib/u14/lifecycle'
 import { withReviewStatus } from '@/lib/u14/review'
-import { samePath } from '@/lib/u14/paths'
+import { assertAcceptPathSafe, samePath } from '@/lib/u14/paths'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
 
 interface OperationLog {
@@ -60,10 +60,12 @@ async function finalizeReview(sessionId: string, paths: ReturnType<typeof getWor
     for (const id of op.descendantIds || []) {
       if ((op.affectedIds || []).includes(id)) continue
       const task = await prisma.task.findUnique({ where: { id }, select: { trace: true } })
-      await prisma.task.update({
-        where: { id },
-        data: { status: 'blocked', trace: task ? withReviewStatus(task.trace, 'pending') : undefined },
-      })
+      if (task) {
+        await prisma.task.updateMany({
+          where: { id },
+          data: { status: 'blocked', trace: withReviewStatus(task.trace, 'invalidated'), workspacePath: null },
+        })
+      }
       if (!(await cleanupWorktree(paths, id))) ok = false
     }
   }
@@ -106,6 +108,7 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
     }
     const paths = getWorkspacePaths(sessionId)
 
+    try {
     if (meta.operation) {
       const op = meta.operation as OperationLog
       const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
@@ -121,7 +124,7 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
         if (op.taskId) {
           const rootTask = await prisma.task.findUnique({ where: { id: op.taskId }, select: { trace: true } })
           if (rootTask) {
-            await prisma.task.update({
+            await prisma.task.updateMany({
               where: { id: op.taskId },
               data: { status: 'failed', trace: withReviewStatus(rootTask.trace, 'rejected'), workspacePath: null },
             })
@@ -129,7 +132,13 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
           if (!(await cleanupWorktree(paths, op.taskId))) ok = false
         }
         for (const id of op.descendantIds || []) {
-          await prisma.task.updateMany({ where: { id, status: { not: 'failed' } }, data: { status: 'blocked' } })
+          const depTask = await prisma.task.findUnique({ where: { id }, select: { trace: true } })
+          if (depTask) {
+            await prisma.task.updateMany({
+              where: { id, status: { not: 'failed' } },
+              data: { status: 'blocked', trace: withReviewStatus(depTask.trace, 'invalidated'), workspacePath: null },
+            })
+          }
           if (!(await cleanupWorktree(paths, id))) ok = false
         }
         if (!(await ensureExecutionPhase(sessionId))) ok = false
@@ -143,8 +152,9 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
         let ok = true
         const absent = new Set(op.absentBefore || [])
         for (const rel of op.files || []) {
-          const target = join(projectDir, rel)
           try {
+            assertAcceptPathSafe(rel, projectDir)
+            const target = join(projectDir, rel)
             if (absent.has(rel)) {
               if (existsSync(target)) rmSync(target, { force: true })
             } else {
@@ -174,8 +184,9 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
         let ok = true
         const newFiles = new Set(op.newFiles || [])
         for (const rel of op.files || []) {
-          const target = join(projectDir, rel)
           try {
+            assertAcceptPathSafe(rel, projectDir)
+            const target = join(projectDir, rel)
             if (newFiles.has(rel)) {
               if (existsSync(target)) rmSync(target, { force: true })
             } else {
@@ -190,6 +201,7 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
           } catch { ok = false }
         }
         try {
+          try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* not in cherry-pick */ }
           git(['-C', paths.integration, 'reset', '--hard', op.prevAcceptedSha])
           meta.acceptedSha = op.prevAcceptedSha
           meta.acceptedOrder = op.prevAcceptedOrder || []
@@ -206,20 +218,29 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
     if (meta.activeBatch) {
       try {
         const batch = JSON.parse(meta.activeBatch) as { taskIds?: string[] }
+        const clearedIds: string[] = []
         for (const taskId of batch.taskIds || []) {
           const task = await prisma.task.findUnique({ where: { id: taskId }, select: { status: true } })
           if (task?.status === 'in_progress' || task?.status === 'reviewing' || task?.status === 'pending') {
-            if (task.status === 'reviewing') {
-              await prisma.task.updateMany({ where: { id: taskId, status: 'reviewing' }, data: { status: 'pending' } })
+            if (task.status === 'reviewing' || task.status === 'in_progress') {
+              await prisma.task.updateMany({
+                where: { id: taskId, status: { in: ['in_progress', 'reviewing'] } },
+                data: { status: 'pending' },
+              })
             }
             const cleaned = await destroyTaskWorkspace({ sessionId, taskId, retryDelaysMs: [] })
-            if (cleaned.ok) {
+            if (cleaned.ok || cleaned.slotFreed) {
               await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
+              clearedIds.push(taskId)
             }
           }
         }
         const fresh = readMeta(sessionId)
         fresh.activeBatch = null
+        for (const taskId of clearedIds) {
+          if (fresh.taskBaseShas) delete fresh.taskBaseShas[taskId]
+          if (fresh.taskDepFingerprints) delete fresh.taskDepFingerprints[taskId]
+        }
         writeMeta(sessionId, fresh)
       } catch { /* best effort */ }
     }
@@ -228,5 +249,8 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
     try {
       await retryPendingWorkspaceCleanups({ sessionId, retryDelaysMs: [] })
     } catch { /* best effort */ }
+    } catch (err) {
+      console.warn(`[u14-reconcile] session ${sessionId} recovery failed (isolated):`, err instanceof Error ? err.message : String(err))
+    }
   }
 }

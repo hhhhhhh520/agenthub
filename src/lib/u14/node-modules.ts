@@ -6,8 +6,9 @@
  * reused read-only from dependency task worktrees when the new worktree has
  * the sibling package.json; failures only warn and never block the task.
  */
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, type Dirent } from 'fs'
-import { dirname, join } from 'path'
+import { createHash } from 'crypto'
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, type Dirent } from 'fs'
+import { dirname, join, resolve, sep } from 'path'
 
 const SKIP_NESTED_DIRS = new Set([
   '.git', 'node_modules', '.next', 'dist', 'build', 'coverage', 'test-results', '.agenthub', 'workspaces',
@@ -36,17 +37,51 @@ function directorySize(dir: string): number {
   return total
 }
 
-function copyTreeSkippingSymlinks(src: string, dest: string): void {
+function isWithinRoot(candidate: string, root: string): boolean {
+  const c = process.platform === 'win32' ? resolve(candidate).toLowerCase() : resolve(candidate)
+  const r = process.platform === 'win32' ? resolve(root).toLowerCase() : resolve(root)
+  const prefix = r.endsWith(sep) ? r : r + sep
+  return c === r || c.startsWith(prefix)
+}
+
+function copyTreeSafely(src: string, dest: string): void {
+  let realSrcRoot: string
+  try {
+    realSrcRoot = realpathSync(src)
+  } catch {
+    realSrcRoot = resolve(src)
+  }
   cpSync(src, dest, {
     recursive: true,
+    verbatimSymlinks: true,
     filter: (sourcePath) => {
       try {
-        return !lstatSync(sourcePath).isSymbolicLink()
+        const st = lstatSync(sourcePath)
+        if (!st.isSymbolicLink()) return true
+        // Preserve internal relative symlinks (e.g. pnpm / POSIX .bin) whose
+        // resolved target stays strictly inside node_modules; skip escaping links.
+        const targetReal = realpathSync(sourcePath)
+        return isWithinRoot(targetReal, realSrcRoot)
       } catch {
         return false
       }
     },
   })
+}
+
+function manifestFingerprint(pkgDir: string): string | null {
+  const pkgPath = join(pkgDir, 'package.json')
+  if (!existsSync(pkgPath)) return null
+  const h = createHash('sha256')
+  h.update(readFileSync(pkgPath))
+  for (const lock of ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']) {
+    const lockPath = join(pkgDir, lock)
+    if (existsSync(lockPath)) {
+      h.update('\0' + lock + '\0')
+      h.update(readFileSync(lockPath))
+    }
+  }
+  return h.digest('hex')
 }
 
 export function copyRootNodeModules(projectDir: string, worktree: string, maxBytes: number): void {
@@ -56,7 +91,15 @@ export function copyRootNodeModules(projectDir: string, worktree: string, maxByt
   if (size > maxBytes) {
     throw new Error(`node_modules (${size} bytes) exceeds limit ${maxBytes}; use nodeModulesMode 'none'`)
   }
-  copyTreeSkippingSymlinks(src, join(worktree, 'node_modules'))
+  const dest = join(worktree, 'node_modules')
+  const tmpDest = `${dest}.tmp-${process.pid}-${Date.now()}`
+  try {
+    copyTreeSafely(src, tmpDest)
+    renameSync(tmpDest, dest)
+  } catch (err) {
+    try { rmSync(tmpDest, { recursive: true, force: true }) } catch { /* ignore */ }
+    throw err
+  }
 }
 
 export interface NestedNodeModulesReuseOptions {
@@ -68,14 +111,21 @@ export interface NestedNodeModulesReuseOptions {
 
 export function reuseNestedNodeModulesFromDependencies(opts: NestedNodeModulesReuseOptions): void {
   const { worktree, dependencyTaskIds, tasksDir, maxBytes } = opts
-  for (const depTaskId of dependencyTaskIds) {
+  // Iterate newest/closest dependency first (reverse topological order) so an
+  // older ancestor's stale node_modules never shadows a newer dependency's install.
+  for (const depTaskId of [...dependencyTaskIds].reverse()) {
     const depRoot = join(tasksDir, depTaskId)
     if (!isRealDirectory(depRoot)) continue
-    const candidates: Array<{ src: string; dest: string }> = []
+    const candidates: Array<{ src: string; dest: string; srcPkgDir: string; destPkgDir: string }> = []
 
     const rootSrc = join(depRoot, 'node_modules')
     if (isRealDirectory(rootSrc) && existsSync(join(worktree, 'package.json'))) {
-      candidates.push({ src: rootSrc, dest: join(worktree, 'node_modules') })
+      candidates.push({
+        src: rootSrc,
+        dest: join(worktree, 'node_modules'),
+        srcPkgDir: depRoot,
+        destPkgDir: worktree,
+      })
     }
 
     let entries: Dirent[] = []
@@ -90,20 +140,33 @@ export function reuseNestedNodeModulesFromDependencies(opts: NestedNodeModulesRe
       if (!isRealDirectory(nestedSrc)) continue
       // The new worktree must already have the sibling package.json (after dependency cherry-pick).
       if (!existsSync(join(worktree, entry.name, 'package.json'))) continue
-      candidates.push({ src: nestedSrc, dest: join(worktree, entry.name, 'node_modules') })
+      candidates.push({
+        src: nestedSrc,
+        dest: join(worktree, entry.name, 'node_modules'),
+        srcPkgDir: join(depRoot, entry.name),
+        destPkgDir: join(worktree, entry.name),
+      })
     }
 
     for (const candidate of candidates) {
       if (existsSync(candidate.dest)) continue
+      const tmpDest = `${candidate.dest}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       try {
+        const srcFp = manifestFingerprint(candidate.srcPkgDir)
+        const destFp = manifestFingerprint(candidate.destPkgDir)
+        if (srcFp && destFp && srcFp !== destFp) {
+          continue
+        }
         const size = directorySize(candidate.src)
         if (size > maxBytes) {
           console.warn(`[u14] 跳过复用依赖 node_modules（${candidate.src}: ${size} bytes > ${maxBytes}）`)
           continue
         }
         mkdirSync(dirname(candidate.dest), { recursive: true })
-        copyTreeSkippingSymlinks(candidate.src, candidate.dest)
+        copyTreeSafely(candidate.src, tmpDest)
+        renameSync(tmpDest, candidate.dest)
       } catch (err) {
+        try { rmSync(tmpDest, { recursive: true, force: true }) } catch { /* ignore */ }
         console.warn('[u14] 复用依赖 node_modules 失败（不阻断）:', err instanceof Error ? err.message : String(err))
       }
     }

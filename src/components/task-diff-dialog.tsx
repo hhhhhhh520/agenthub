@@ -27,6 +27,7 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: '已拒绝',
   rolled_back: '已回滚',
   not_applicable: '无需合入',
+  invalidated: '已失效',
 }
 
 export function TaskDiffDialog({

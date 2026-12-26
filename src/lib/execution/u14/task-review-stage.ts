@@ -5,6 +5,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { prisma } from '@/lib/db'
+import { isSessionCancelled } from '@/lib/cancellation'
 import type { executeTaskBatch } from '@/lib/orchestrator'
 import { invalidateCliSession } from '@/lib/services/cli-session'
 import type { SendEvent } from '@/lib/services/review'
@@ -79,49 +80,77 @@ export async function processBatchReviewAndCompletion(
 
   // 1. Per-task quarantine & sensitive boundary check before committing
   const sensitiveFailedIds = new Set<string>()
+  const markTaskStageError = async (taskId: string, task: U14TaskRow, stage: string, err: unknown) => {
+    const msg = `${stage}异常：${err instanceof Error ? err.message : String(err)}`
+    const failedTrace = appendTrace(task.trace || '[]', {
+      ts: new Date().toISOString(),
+      event: 'error',
+      message: msg,
+    })
+    await prisma.task.updateMany({
+      where: { id: taskId, status: { in: ['in_progress', 'reviewing'] } },
+      data: { status: 'failed', trace: failedTrace },
+    })
+    task.status = 'failed'
+    task.trace = failedTrace
+    sensitiveFailedIds.add(taskId)
+    sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${taskId} ${msg}` })
+    sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed' }) })
+  }
+
   for (const taskId of batchIds) {
+    if (isSessionCancelled(sessionId)) break
     const task = tasks.find(t => t.id === taskId)!
     const info = worktreeInfo.get(taskId)!
-    const ownDeclared = parseList(task.declaredFiles)
-    const otherDeclared = tasks.filter(t => t.id !== taskId).flatMap(t => parseList(t.declaredFiles))
-    const changed = changedPaths(info.path, info.baseSha)
-    const undeclared = changed.filter(f => !ownDeclared.some(d => normalizePath(d) === normalizePath(f)))
-    const sensitive = pickSensitive(undeclared)
-    if (sensitive.length > 0) {
-      copySensitiveEvidence({ sessionId, taskId, worktree: info.path, files: sensitive, workspaceRoot })
-      await prisma.task.updateMany({
-        where: { id: taskId, status: 'in_progress' },
-        data: { status: 'failed', trace: appendTrace(task.trace || '[]', { ts: new Date().toISOString(), event: 'error', message: `[敏感路径越界] ${sensitive.join(', ')}` }) },
-      })
-      task.status = 'failed'
-      sensitiveFailedIds.add(taskId)
-      sendEvent({ agentId: 'orchestrator', type: 'text', content: `[敏感路径越界] ${taskId}: ${sensitive.join(', ')}` })
-      continue
+    try {
+      const ownDeclared = parseList(task.declaredFiles)
+      const otherDeclared = tasks.filter(t => t.id !== taskId).flatMap(t => parseList(t.declaredFiles))
+      const changed = changedPaths(info.path, info.baseSha)
+      const undeclared = changed.filter(f => !ownDeclared.some(d => normalizePath(d) === normalizePath(f)))
+      const sensitive = pickSensitive(undeclared)
+      if (sensitive.length > 0) {
+        copySensitiveEvidence({ sessionId, taskId, worktree: info.path, files: sensitive, workspaceRoot })
+        await prisma.task.updateMany({
+          where: { id: taskId, status: 'in_progress' },
+          data: { status: 'failed', trace: appendTrace(task.trace || '[]', { ts: new Date().toISOString(), event: 'error', message: `[敏感路径越界] ${sensitive.join(', ')}` }) },
+        })
+        task.status = 'failed'
+        sensitiveFailedIds.add(taskId)
+        sendEvent({ agentId: 'orchestrator', type: 'text', content: `[敏感路径越界] ${taskId}: ${sensitive.join(', ')}` })
+        continue
+      }
+      const allowedScopes = contractByTaskId.get(taskId)?.capabilities.allowedScopes
+      const inScopeUndeclared = new Set(
+        undeclared
+          .filter(f => isPathInAllowedScopes(f, allowedScopes))
+          .map(f => normalizePath(f)),
+      )
+      const undeclaredForQuarantine = undeclared.filter(f => !inScopeUndeclared.has(normalizePath(f)))
+      quarantineUndeclared(
+        info.path,
+        ownDeclared,
+        otherDeclared,
+        projectDir,
+        join(workspaceRoot, sessionId, 'backups', 'undeclared', taskId),
+        undeclaredForQuarantine,
+        undefined,
+        info.baseSha,
+      )
+    } catch (err) {
+      await markTaskStageError(taskId, task, '文件边界隔离', err)
     }
-    const allowedScopes = contractByTaskId.get(taskId)?.capabilities.allowedScopes
-    const inScopeUndeclared = new Set(
-      undeclared
-        .filter(f => isPathInAllowedScopes(f, allowedScopes))
-        .map(f => normalizePath(f)),
-    )
-    const undeclaredForQuarantine = undeclared.filter(f => !inScopeUndeclared.has(normalizePath(f)))
-    quarantineUndeclared(
-      info.path,
-      ownDeclared,
-      otherDeclared,
-      projectDir,
-      join(workspaceRoot, sessionId, 'backups', 'undeclared', taskId),
-      undeclaredForQuarantine,
-    )
   }
 
   // 2. Commit -> `reviewing` -> verify Proof of Done -> quality gates -> `completed`
   for (const taskId of batchIds) {
+    if (isSessionCancelled(sessionId)) break
     if (sensitiveFailedIds.has(taskId)) continue
     const task = tasks.find(t => t.id === taskId)!
     const info = worktreeInfo.get(taskId)!
     const contract = contractByTaskId.get(taskId)!
     const allowedScopes = contract.capabilities.allowedScopes
+
+    try {
 
     const outcome = batchResults.results.get(taskId)
     if (!outcome || batchResults.failedTaskIds.includes(taskId)) {
@@ -549,5 +578,9 @@ export async function processBatchReviewAndCompletion(
     reviews.set(taskId, review)
     clearTaskBaseSha?.(taskId)
     sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'completed' }) })
+    } catch (err) {
+      if (isSessionCancelled(sessionId)) break
+      await markTaskStageError(taskId, task, '任务提交与审查', err)
+    }
   }
 }

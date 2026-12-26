@@ -192,10 +192,13 @@ export async function destroyTaskWorkspace(
     ?? (process.env.VITEST ? TEST_DEFAULT_RETRY_DELAYS_MS : PRODUCTION_CLEANUP_RETRY_DELAYS_MS)
   const worktreePath = resolveWorktreePath(opts.sessionId, opts.taskId, workspaceRoot)
 
-  // Step 1: mark cleanup_pending before touching processes or filesystem
+  // Step 1: mark cleanup_pending before touching processes or filesystem,
+  // preserving any prior evacuatedPaths so earlier evacuations never leak.
+  const priorEvacuated = getExistingEvacuatedPaths(opts.sessionId, opts.taskId, workspaceRoot)
   updateTaskCleanupMeta(opts.sessionId, opts.taskId, workspaceRoot, {
     state: 'cleanup_pending',
     attempts: 0,
+    ...(priorEvacuated.length > 0 ? { evacuatedPaths: priorEvacuated } : {}),
   })
 
   let lastError = ''

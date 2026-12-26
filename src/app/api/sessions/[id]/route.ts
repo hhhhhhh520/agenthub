@@ -9,9 +9,9 @@ import { readMeta, getWorkspacePaths } from '@/lib/u14/workspace'
 import { destroySessionWorkspace } from '@/lib/u14/lifecycle'
 import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
 import { markSessionDeleting, clearSessionDeleting, isSessionDeleting } from '@/lib/session-lifecycle'
-import { waitForSessionUnlock } from '@/lib/session-lock'
+import { acquireSessionLock, isSessionLocked, waitForSessionUnlock } from '@/lib/session-lock'
+import { isSessionRunning } from '@/lib/services/session-runner'
 import { isPermissionMode } from '@/lib/permission-mode'
-import { acquireSessionLock } from '@/lib/session-lock'
 import { samePath } from '@/lib/u14/paths'
 
 export async function GET(
@@ -41,45 +41,51 @@ export async function GET(
     return NextResponse.json({ error: 'Session not found' }, { status: 404 })
   }
 
-  // 断点续跑：重置超过 5 分钟未更新的 in_progress 任务（避免与活跃 Agent 竞态）
+  // 断点续跑：仅在会话无活跃执行锁/后台 Runner 时重置超过 5 分钟未更新的卡死任务
+  // （避免把正在执行长耗时验收命令的 reviewing/in_progress 任务误打回 pending）。
   const STUCK_THRESHOLD_MS = 5 * 60 * 1000
-  const stuckTasks = await prisma.task.findMany({
-    where: {
-      sessionId: id,
-      status: 'in_progress',
-      updatedAt: { lt: new Date(Date.now() - STUCK_THRESHOLD_MS) },
-    },
-    select: { id: true },
-  })
-  if (stuckTasks.length > 0) {
-    const stuckIds = stuckTasks.map(t => t.id)
-    await prisma.task.updateMany({
-      // §3.2: status 前置条件——findMany 与 updateMany 之间执行流可能已把任务写 completed，
-      // 无条件重置会丢结果 + 造成 DB pending / 内存 completed 漂移（审查抓出）
-      where: { id: { in: stuckIds }, status: 'in_progress' },
-      data: { status: 'pending' },
+  let recoveredCount = 0
+  if (!isSessionLocked(id) && !isSessionRunning(id)) {
+    const stuckTasks = await prisma.task.findMany({
+      where: {
+        sessionId: id,
+        status: 'in_progress',
+        updatedAt: { lt: new Date(Date.now() - STUCK_THRESHOLD_MS) },
+      },
+      select: { id: true },
     })
-    for (const task of session.tasks) {
-      if (stuckIds.includes(task.id)) task.status = 'pending'
-    }
-  }
-
-  let recoveredCount = stuckTasks.length
-  const stuckReviewing = (session.tasks || []).filter(t => {
-    if (t.status !== 'reviewing' || !t.updatedAt) return false
-    return new Date(t.updatedAt).getTime() < Date.now() - STUCK_THRESHOLD_MS
-  })
-  if (stuckReviewing.length > 0) {
-    const revIds = stuckReviewing.map(t => t.id)
-    const revRes = await prisma.task.updateMany({
-      where: { id: { in: revIds }, status: 'reviewing' },
-      data: { status: 'pending' },
-    })
-    if (revRes.count > 0) {
-      for (const task of session.tasks) {
-        if (revIds.includes(task.id)) task.status = 'pending'
+    if (stuckTasks.length > 0) {
+      const stuckIds = stuckTasks.map(t => t.id)
+      const inProgRes = await prisma.task.updateMany({
+        // §3.2: status 前置条件——findMany 与 updateMany 之间执行流可能已把任务写 completed，
+        // 无条件重置会丢结果 + 造成 DB pending / 内存 completed 漂移（审查抓出）
+        where: { id: { in: stuckIds }, status: 'in_progress' },
+        data: { status: 'pending' },
+      })
+      if (inProgRes.count > 0) {
+        for (const task of session.tasks) {
+          if (stuckIds.includes(task.id) && task.status === 'in_progress') task.status = 'pending'
+        }
+        recoveredCount += inProgRes.count
       }
-      recoveredCount += revRes.count
+    }
+
+    const stuckReviewing = (session.tasks || []).filter(t => {
+      if (t.status !== 'reviewing' || !t.updatedAt) return false
+      return new Date(t.updatedAt).getTime() < Date.now() - STUCK_THRESHOLD_MS
+    })
+    if (stuckReviewing.length > 0) {
+      const revIds = stuckReviewing.map(t => t.id)
+      const revRes = await prisma.task.updateMany({
+        where: { id: { in: revIds }, status: 'reviewing' },
+        data: { status: 'pending' },
+      })
+      if (revRes.count > 0) {
+        for (const task of session.tasks) {
+          if (revIds.includes(task.id) && task.status === 'reviewing') task.status = 'pending'
+        }
+        recoveredCount += revRes.count
+      }
     }
   }
 

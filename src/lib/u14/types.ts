@@ -67,6 +67,8 @@ export interface WorkspaceMeta {
   taskCleanup?: Record<string, TaskCleanupRecord>
   /** Original worktree baseline sha per unfinished task (survives across execution turns). */
   taskBaseShas?: Record<string, string>
+  /** Fingerprint of dependency commit SHAs used when building each unfinished task's worktree. */
+  taskDepFingerprints?: Record<string, string>
 }
 
 export interface ManifestEntry {

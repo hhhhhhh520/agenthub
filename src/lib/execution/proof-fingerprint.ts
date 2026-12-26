@@ -141,9 +141,18 @@ export function countConsecutiveSameProofFailures(
     if (!entry || typeof entry !== 'object') continue
     const record = entry as {
       event?: string
+      status?: string
       fingerprint?: string
       ok?: boolean
       proof?: { ok?: boolean; fingerprint?: string }
+    }
+    // Redo / manual rejection / rollback / invalidation resets the consecutive stop-loss streak.
+    if (record.event === 'redo') break
+    if (
+      record.event === 'review'
+      && (record.status === 'rejected' || record.status === 'rolled_back' || record.status === 'invalidated')
+    ) {
+      break
     }
     if (record.event !== 'proof') continue
     const ok = record.proof?.ok ?? record.ok

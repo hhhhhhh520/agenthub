@@ -12,7 +12,7 @@ import { prisma } from '@/lib/db'
 import { invalidateCliSession } from '@/lib/services/cli-session'
 import type { SendEvent } from '@/lib/services/review'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
-import type { ReviewEvent } from '@/lib/u14/review'
+import { parseReviewState, withReviewStatus, type ReviewEvent } from '@/lib/u14/review'
 import { MAX_CORRECTION_RETRIES } from '@/lib/contracts/state-machine-spec'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import {
@@ -56,7 +56,7 @@ interface ResetSingleTaskInput {
   sessionId: string
   workspaceRoot: string
   task: U14TaskRow
-  expectedFrom: 'completed' | 'reviewing' | Array<'completed' | 'failed' | 'reviewing'>
+  expectedFrom: 'completed' | 'reviewing' | Array<'completed' | 'failed' | 'reviewing' | 'in_progress' | 'pending'>
   note: string
   eventReason: string
   includeRetryCount?: boolean
@@ -67,24 +67,21 @@ interface ResetSingleTaskInput {
   sendEvent: SendEvent
 }
 
-async function resetSingleTaskForRollback(input: ResetSingleTaskInput): Promise<boolean> {
-  const {
-    sessionId,
-    workspaceRoot,
-    task,
-    expectedFrom,
-    note,
-    eventReason,
-    includeRetryCount = true,
-    allResults,
-    reviews,
-    cleanupDeferredTaskIds,
-    clearTaskBaseSha,
-    sendEvent,
-  } = input
+function isTaskReviewAccepted(task: U14TaskRow): boolean {
+  return parseReviewState(task.trace, { hasWorkspace: !!task.workspacePath })?.status === 'accepted'
+}
 
+interface PendingDbReset {
+  input: ResetSingleTaskInput
+  retryCount: number
+  correctionTrace: string
+}
+
+async function applyDbResetForRollback(input: ResetSingleTaskInput): Promise<PendingDbReset | null> {
+  const { sessionId, task, expectedFrom, note } = input
   const retryCount = task.correctionCount ?? 0
-  const correctionTrace = appendTrace(task.trace || '[]', {
+  const invalidatedTrace = withReviewStatus(task.trace || '[]', 'invalidated')
+  const correctionTrace = appendTrace(invalidatedTrace, {
     ts: new Date().toISOString(),
     event: 'correction',
     message: note,
@@ -103,7 +100,24 @@ async function resetSingleTaskForRollback(input: ResetSingleTaskInput): Promise<
       result: null,
     },
   })
-  if (!inv.applied) return false
+  if (!inv.applied) return null
+  return { input, retryCount, correctionTrace }
+}
+
+async function finalizeWorktreeCleanupForRollback(reset: PendingDbReset): Promise<void> {
+  const { input, retryCount, correctionTrace } = reset
+  const {
+    sessionId,
+    workspaceRoot,
+    task,
+    eventReason,
+    includeRetryCount = true,
+    allResults,
+    reviews,
+    cleanupDeferredTaskIds,
+    clearTaskBaseSha,
+    sendEvent,
+  } = input
 
   const cleanup = await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot })
   clearTaskBaseSha?.(task.id)
@@ -134,6 +148,7 @@ async function resetSingleTaskForRollback(input: ResetSingleTaskInput): Promise<
   task.correctionCount = retryCount + 1
   task.trace = finalTaskTrace
   task.cliSessionId = null
+  task.workspacePath = null
   task.result = null
 
   sendEvent({
@@ -145,6 +160,12 @@ async function resetSingleTaskForRollback(input: ResetSingleTaskInput): Promise<
         : { taskId: task.id, status: 'pending', reason: eventReason },
     ),
   })
+}
+
+async function resetSingleTaskForRollback(input: ResetSingleTaskInput): Promise<boolean> {
+  const dbReset = await applyDbResetForRollback(input)
+  if (!dbReset) return false
+  await finalizeWorktreeCleanupForRollback(dbReset)
   return true
 }
 
@@ -187,6 +208,8 @@ export async function resetUpstreamForVerificationFailure(
     .filter((t): t is U14TaskRow => !!t)
   if (selectedTasks.length === 0) return false
   if (selectedTasks.some(t => t.status !== 'completed')) return false
+  // Never automatically reset a task that was already accepted into projectDir.
+  if (selectedTasks.some(isTaskReviewAccepted)) return false
 
   const decision = verification.decisions.find(d => d.taskId === verifyTask.id && d.status === 'fail' && !d.waiting)
     ?? verification.decisions.find(d => d.status === 'fail' && !d.waiting)
@@ -203,6 +226,7 @@ export async function resetUpstreamForVerificationFailure(
   const note = `系统验证未通过：${noteBody}`
   const cascadedSet = new Set(selection.cascadedIds)
 
+  const dbResets: PendingDbReset[] = []
   for (const task of selectedTasks) {
     const specificReason = selection.reasonByTaskId[task.id]
     const taskNote = specificReason
@@ -210,7 +234,7 @@ export async function resetUpstreamForVerificationFailure(
       : cascadedSet.has(task.id)
         ? `上游失配任务（${selection.rootTargetIds.join('、')}）已定向重置，本任务需基于修复后的上游产出重新执行：${noteBody}`
         : note
-    const applied = await resetSingleTaskForRollback({
+    const reset = await applyDbResetForRollback({
       sessionId,
       workspaceRoot,
       task,
@@ -223,7 +247,12 @@ export async function resetUpstreamForVerificationFailure(
       clearTaskBaseSha,
       sendEvent,
     })
-    if (!applied) return false
+    if (!reset) return false
+    dbResets.push(reset)
+  }
+
+  for (const reset of dbResets) {
+    await finalizeWorktreeCleanupForRollback(reset)
   }
 
   const preservedCount = upstream.length - selectedTasks.length
@@ -293,7 +322,10 @@ export async function resetUpstreamForBlockedTask(
   if (upstream.length === 0) return false
 
   const cascadeCandidates = tasks.filter(
-    t => t.id !== blockedTask.id && !isVerificationTaskId(t.id) && t.status === 'completed',
+    t =>
+      t.id !== blockedTask.id
+      && !isVerificationTaskId(t.id)
+      && (t.status === 'completed' || t.status === 'in_progress' || t.status === 'pending'),
   )
 
   const selection = selectCrossTaskBlockedResetTargets({
@@ -322,13 +354,22 @@ export async function resetUpstreamForBlockedTask(
     .map(id => candidateById.get(id))
     .filter((t): t is U14TaskRow => !!t)
   if (selectedTasks.length === 0) return false
-  if (selectedTasks.some(t => t.status !== 'completed' || (t.correctionCount ?? 0) >= maxCorrections)) {
+  const rootSet = new Set(selection.rootTargetIds)
+  if (selectedTasks.some(isTaskReviewAccepted)) return false
+  if (
+    selectedTasks.some(t =>
+      (rootSet.has(t.id) && t.status !== 'completed')
+      || (!rootSet.has(t.id) && !['completed', 'in_progress', 'pending'].includes(t.status))
+      || (t.correctionCount ?? 0) >= maxCorrections,
+    )
+  ) {
     return false
   }
 
   const blockedSummary = blockedReasons.join('；').slice(0, 1500)
   const cascadedSet = new Set(selection.cascadedIds)
 
+  const dbResets: PendingDbReset[] = []
   for (const task of selectedTasks) {
     const specificReason = selection.reasonByTaskId[task.id]
     const taskNote = specificReason
@@ -336,11 +377,14 @@ export async function resetUpstreamForBlockedTask(
       : cascadedSet.has(task.id)
         ? `上游缺陷任务（${selection.rootTargetIds.join('、')}）已因下游任务 ${blockedTask.id} 阻塞反馈定向重置，本任务需基于修复后的上游产出重新执行：${blockedSummary}`
         : `下游任务 ${blockedTask.id} 报告上游阻塞：${blockedSummary}`
-    const applied = await resetSingleTaskForRollback({
+    const expectedFrom: ResetSingleTaskInput['expectedFrom'] = rootSet.has(task.id)
+      ? 'completed'
+      : ['completed', 'in_progress', 'pending']
+    const reset = await applyDbResetForRollback({
       sessionId,
       workspaceRoot,
       task,
-      expectedFrom: 'completed',
+      expectedFrom,
       note: taskNote,
       eventReason: 'blocked_upstream_rollback',
       allResults,
@@ -349,7 +393,12 @@ export async function resetUpstreamForBlockedTask(
       clearTaskBaseSha,
       sendEvent,
     })
-    if (!applied) return false
+    if (!reset) return false
+    dbResets.push(reset)
+  }
+
+  for (const reset of dbResets) {
+    await finalizeWorktreeCleanupForRollback(reset)
   }
 
   const upstreamResetCount = selectedTasks.filter(t => upstream.some(u => u.id === t.id)).length

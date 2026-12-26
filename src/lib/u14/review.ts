@@ -7,7 +7,7 @@
 
 import { isPathInAllowedScopes } from '@/lib/contracts/file-scopes'
 
-export type ReviewStatus = 'pending' | 'accepted' | 'rejected' | 'rolled_back' | 'not_applicable'
+export type ReviewStatus = 'pending' | 'accepted' | 'rejected' | 'rolled_back' | 'not_applicable' | 'invalidated'
 
 export interface ReviewEvent {
   ts: string

@@ -7,7 +7,7 @@ import { git, gitBuffer, getWorkspacePaths, readMeta, writeMeta, writeOperation,
 import { cherryPickCommitOrRange } from '@/lib/u14/git'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { getWorkspaceRoot } from '@/lib/u14/config'
-import { samePath } from '@/lib/u14/paths'
+import { assertAcceptPathSafe, samePath } from '@/lib/u14/paths'
 import { parseReviewState, canAcceptTaskWithGraph, withReviewStatus, isDependencySatisfied, type ReviewEvent } from '@/lib/u14/review'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
@@ -141,10 +141,48 @@ async function loadTask(sessionId: string, taskId: string): Promise<{ task: Task
 }
 
 async function acceptedTaskIds(sessionId: string): Promise<Set<string>> {
-  const tasks = await prisma.task.findMany({ where: { sessionId }, select: { id: true, trace: true, workspacePath: true } })
+  const tasks = await prisma.task.findMany({ where: { sessionId }, select: { id: true, status: true, trace: true, workspacePath: true } })
   return new Set(tasks
-    .filter(t => isDependencySatisfied(parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })))
+    .filter(t => t.status === 'completed' && isDependencySatisfied(parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })))
     .map(t => t.id))
+}
+
+function assertAllAcceptPathsSafe(files: string[], projectDir: string): void {
+  for (const rel of files) {
+    try {
+      assertAcceptPathSafe(rel, projectDir)
+    } catch (err) {
+      throw new ReviewActionError('UNSAFE_PATH', err instanceof Error ? err.message : `Unsafe path: ${rel}`)
+    }
+  }
+}
+
+function restoreBackedUpProjectFiles(
+  projectDir: string,
+  backupDir: string,
+  files: string[],
+  deleteIfAbsent: Set<string>,
+): boolean {
+  let consistent = true
+  for (const rel of files) {
+    const target = join(projectDir, rel)
+    try {
+      if (deleteIfAbsent.has(rel)) {
+        if (existsSync(target)) rmSync(target, { force: true })
+        continue
+      }
+      const backup = join(backupDir, rel)
+      if (existsSync(backup)) {
+        mkdirSync(dirname(target), { recursive: true })
+        writeFileSync(target, readFileSync(backup))
+      } else if (existsSync(target)) {
+        rmSync(target, { force: true })
+      }
+    } catch {
+      consistent = false
+    }
+  }
+  return consistent
 }
 
 async function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePaths>, taskId: string, workspaceRoot: string): Promise<boolean> {
@@ -194,6 +232,9 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
   const projectDir = await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
+  if (task.status !== 'completed') {
+    throw new ReviewActionError('ACCEPT_PRECONDITION', `Only completed tasks can be accepted (status=${task.status})`)
+  }
   const [accepted, graph] = await Promise.all([
     acceptedTaskIds(sessionId),
     prisma.task.findMany({ where: { sessionId }, select: { id: true, dependencies: true } }),
@@ -202,6 +243,7 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   if (!check.ok) throw new ReviewActionError('ACCEPT_PRECONDITION', check.reason || 'Cannot accept')
 
   const diff = await getTaskDiff({ sessionId, taskId, baseSha: review.baseSha!, commitSha: review.commitSha!, workspaceRoot })
+  assertAllAcceptPathsSafe(diff.files, projectDir)
 
   // Conflict preflight before any write or operation journal.
   if (!opts.force) {
@@ -225,25 +267,50 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   }
   writeOperation(sessionId, operation, workspaceRoot)
 
-  try {
-    cherryPickCommitOrRange(paths.integration, review.commitSha!, review.baseSha, `task ${taskId}`, git)
-  } catch {
-    try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* ignore */ }
-    try { git(['-C', paths.integration, 'reset', '--hard', 'HEAD']) } catch { /* ignore */ }
-    clearOperation(sessionId, workspaceRoot)
-    throw new ReviewActionError('MERGE_CONFLICT', 'cherry-pick conflict')
+  const hasCommitDelta = !!review.baseSha
+    && review.commitSha!.toLowerCase() !== review.baseSha.toLowerCase()
+    && diff.files.length > 0
+
+  if (hasCommitDelta) {
+    try {
+      cherryPickCommitOrRange(paths.integration, review.commitSha!, review.baseSha, `task ${taskId}`, git)
+    } catch {
+      try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* ignore */ }
+      try { git(['-C', paths.integration, 'reset', '--hard', metaBefore.acceptedSha]) } catch { /* ignore */ }
+      clearOperation(sessionId, workspaceRoot)
+      throw new ReviewActionError('MERGE_CONFLICT', 'cherry-pick conflict')
+    }
   }
 
-  for (const rel of diff.files) {
-    const target = join(projectDir, rel)
-    if (!commitHas(paths.integration, review.commitSha!, rel)) {
-      if (existsSync(target)) await retryFileOperation(rel, () => rmSync(target, { force: true }))
-      continue
+  // Write merged HEAD (not raw review.commitSha) so 3-way merges preserve earlier
+  // accepted edits to the same file; on any write error (e.g. file lock), roll back
+  // both projectDir and accepted branch cleanly so the session never deadlocks.
+  try {
+    for (const rel of diff.files) {
+      assertAcceptPathSafe(rel, projectDir)
+      const target = join(projectDir, rel)
+      if (!commitHas(paths.integration, 'HEAD', rel)) {
+        if (existsSync(target)) await retryFileOperation(rel, () => rmSync(target, { force: true }))
+        continue
+      }
+      const content = gitShow(paths.integration, 'HEAD', rel)
+      if (content === null) continue
+      mkdirSync(dirname(target), { recursive: true })
+      await retryFileOperation(rel, () => writeFileSync(target, content))
     }
-    const content = gitShow(paths.integration, review.commitSha!, rel)
-    if (content === null) continue
-    mkdirSync(dirname(target), { recursive: true })
-    await retryFileOperation(rel, () => writeFileSync(target, content))
+  } catch (err) {
+    const restored = restoreBackedUpProjectFiles(projectDir, backupDir, diff.files, new Set(newFiles))
+    let resetOk = true
+    try {
+      try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* ignore */ }
+      git(['-C', paths.integration, 'reset', '--hard', metaBefore.acceptedSha])
+    } catch {
+      resetOk = false
+    }
+    if (restored && resetOk) {
+      clearOperation(sessionId, workspaceRoot)
+    }
+    throw err
   }
 
   // Re-read meta so the operation journal is not overwritten with a stale null.
@@ -274,6 +341,9 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<{ r
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
   await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
+  if (task.status !== 'completed') {
+    throw new ReviewActionError('REJECT_PRECONDITION', `Only completed tasks can be rejected (status=${task.status})`)
+  }
   if (review.status !== 'pending') throw new ReviewActionError('REJECT_PRECONDITION', 'Only pending tasks can be rejected')
 
   const all = await prisma.task.findMany({ where: { sessionId } }) as TaskRow[]
@@ -292,16 +362,23 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<{ r
   const trace = appendTrace(withReviewStatus(task.trace, 'rejected'), {
     ts: new Date().toISOString(), event: 'error', message: 'review rejected',
   })
-  await prisma.task.update({
+  const updated = await prisma.task.updateMany({
     where: { id: taskId, status: 'completed' },
     data: { status: 'failed', trace, workspacePath: null },
   })
+  if (updated.count !== 1) {
+    clearOperation(sessionId, workspaceRoot)
+    throw new ReviewActionError('REJECT_PRECONDITION', 'Task status changed concurrently before reject')
+  }
 
   for (const dep of descendants) {
     if (!(await removeWorktreeAndBranch(paths, dep.id, workspaceRoot))) cleanupOk = false
+    const depTrace = appendTrace(withReviewStatus(dep.trace || '[]', 'invalidated'), {
+      ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}`,
+    })
     await prisma.task.updateMany({
       where: { id: dep.id },
-      data: { status: 'blocked', trace: appendTrace(dep.trace || '[]', { ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}` }) },
+      data: { status: 'blocked', trace: depTrace, workspacePath: null },
     })
   }
   const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true } })
@@ -351,7 +428,7 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   }
 
   const allFiles = [...new Set(plans.flatMap(p => p.files))]
-  const orderIndex = (id: string) => meta.acceptedOrder.indexOf(id)
+  assertAllAcceptPathsSafe(allFiles, projectDir)
   const opId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const backupDir = join(paths.backupsDir, `rollback-${opId}`)
   backupFiles(projectDir, backupDir, allFiles)
@@ -365,46 +442,21 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
   }, workspaceRoot)
 
-  // Reverse affected tasks in reverse accept order so later edits are undone first.
-  for (const plan of [...plans].sort((a, b) => orderIndex(b.id) - orderIndex(a.id))) {
-    for (const rel of plan.files) {
-      const target = join(projectDir, rel)
-      const base = gitShow(paths.integration, plan.baseSha, rel)
-      if (base === null) {
-        if (existsSync(target)) rmSync(target, { force: true })
-      } else {
-        mkdirSync(dirname(target), { recursive: true })
-        writeFileSync(target, base)
-      }
-    }
-  }
-
-  // Rebuild accepted from baseline + remaining accepted tasks in accept order.
+  // Rebuild `accepted` FIRST from baseline + remaining accepted tasks (using
+  // cherryPickCommitOrRange so multi-commit branches replay cleanly), then apply
+  // the resulting `HEAD` state to `projectDir` so retained tasks' edits to shared
+  // files are never clobbered by an older `plan.baseSha`.
   try {
     git(['-C', paths.integration, 'checkout', '-B', 'accepted', meta.baselineSha])
     const remaining = meta.acceptedOrder.filter(id => !affectedIds.includes(id))
     for (const id of remaining) {
       const row = all.find(t => t.id === id)
       const r = row ? parseReviewState(row.trace, { hasWorkspace: !!row.workspacePath }) : null
-      if (r?.commitSha) git(['-C', paths.integration, 'cherry-pick', r.commitSha])
-    }
-  } catch {
-    // Restore disk, branch and metadata together; only then drop the journal.
-    let consistent = true
-    for (const rel of allFiles) {
-      const backup = join(backupDir, rel)
-      const target = join(projectDir, rel)
-      try {
-        if (existsSync(backup)) {
-          mkdirSync(dirname(target), { recursive: true })
-          writeFileSync(target, readFileSync(backup))
-        } else if (existsSync(target)) {
-          rmSync(target, { force: true })
-        }
-      } catch {
-        consistent = false
+      if (r?.commitSha && (!r.baseSha || r.commitSha.toLowerCase() !== r.baseSha.toLowerCase())) {
+        cherryPickCommitOrRange(paths.integration, r.commitSha, r.baseSha, `task ${id}`, git)
       }
     }
+  } catch {
     let resetOk = true
     try {
       try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* not in cherry-pick */ }
@@ -412,12 +464,38 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     } catch {
       resetOk = false
     }
-    if (consistent && resetOk) {
-      meta.operation = null
-      writeMeta(sessionId, meta, workspaceRoot)
+    if (resetOk) {
       clearOperation(sessionId, workspaceRoot)
     }
     throw new ReviewActionError('ROLLBACK_REBUILD_FAILED', 'failed to rebuild accepted')
+  }
+
+  try {
+    for (const rel of allFiles) {
+      assertAcceptPathSafe(rel, projectDir)
+      const target = join(projectDir, rel)
+      const rebuilt = commitHas(paths.integration, 'HEAD', rel)
+        ? gitShow(paths.integration, 'HEAD', rel)
+        : null
+      if (rebuilt === null) {
+        if (existsSync(target)) await retryFileOperation(rel, () => rmSync(target, { force: true }))
+      } else {
+        mkdirSync(dirname(target), { recursive: true })
+        await retryFileOperation(rel, () => writeFileSync(target, rebuilt))
+      }
+    }
+  } catch (err) {
+    const consistent = restoreBackedUpProjectFiles(projectDir, backupDir, allFiles, new Set(absentBefore))
+    let resetOk = true
+    try {
+      git(['-C', paths.integration, 'reset', '--hard', meta.acceptedSha])
+    } catch {
+      resetOk = false
+    }
+    if (consistent && resetOk) {
+      clearOperation(sessionId, workspaceRoot)
+    }
+    throw err
   }
 
   const freshMeta = readMeta(sessionId, workspaceRoot)
@@ -448,9 +526,12 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     if (affectedIds.includes(dep.id)) continue
     if (!(await removeWorktreeAndBranch(paths, dep.id, workspaceRoot))) cleanupOk = false
     const fresh = await prisma.task.findUnique({ where: { id: dep.id }, select: { trace: true } })
+    const depTrace = appendTrace(withReviewStatus(fresh?.trace || '[]', 'invalidated'), {
+      ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}`,
+    })
     await prisma.task.updateMany({
       where: { id: dep.id },
-      data: { status: 'blocked', trace: appendTrace(fresh?.trace || '[]', { ts: new Date().toISOString(), event: 'blocked', message: `invalidated_by: ${taskId}` }) },
+      data: { status: 'blocked', trace: depTrace, workspacePath: null },
     })
   }
   const s = await prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true } })
