@@ -5,6 +5,7 @@ import { Readable, Writable } from 'stream'
 import * as acp from '@agentclientprotocol/sdk'
 
 import { isSessionCancelled, SessionCancelledError, throwIfSessionCancelled } from '@/lib/cancellation'
+import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 import { toAcpMcpServers } from '@/lib/mcp-config'
 import type { AgentAdapter, AdapterConfig, AgentTask, StreamChunk } from './types'
 import { processRegistry, NO_DATA_TIMEOUT_MS, type ExternalProcessConfig } from './process-registry'
@@ -14,6 +15,7 @@ import { terminateProcessTree } from './process-tree'
 import {
   AcpChildExitError,
   AcpTimeoutError,
+  applySessionModeWithRetry,
   noteToolUpdateSideEffect,
   summarizeToolInput,
   textOfContent,
@@ -120,7 +122,7 @@ export class AcpAdapter implements AgentAdapter {
 
     const child = spawn(this.launch.command, this.launch.args, {
       cwd: workDir,
-      env: { ...process.env, ...this.launch.env },
+      env: buildSanitizedChildEnv(this.launch.env),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     })
@@ -505,15 +507,15 @@ export class AcpAdapter implements AgentAdapter {
       modeId = requested === 'default' ? 'read-only' : 'agent'
     }
     if (!modeId) return
-    try {
-      await this.connection.agent.request(acp.methods.agent.session.setMode, {
-        sessionId: this.sessionId,
+    const ok = await applySessionModeWithRetry({
+      platform,
+      modeId,
+      requestSetMode: () => this.connection!.agent.request(acp.methods.agent.session.setMode, {
+        sessionId: this.sessionId!,
         modeId,
-      })
-      this.appliedMode = modeId
-    } catch (err) {
-      console.warn(`[acp] 设置模式 ${modeId} 失败：${err instanceof Error ? err.message : String(err)}`)
-    }
+      }),
+    })
+    if (ok) this.appliedMode = modeId
   }
 
   // ── Prompt / updates ───────────────────────────────────────────────────

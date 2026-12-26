@@ -81,14 +81,14 @@ export function dependencyClosure(deps: string[], tasks: U14TaskRow[]): string[]
 }
 
 /** Dependency commits are taken from each upstream task's review event. */
-export function dependencyCommits(deps: string[], tasks: U14TaskRow[]): Array<{ taskId: string; commitSha: string }> {
-  const result: Array<{ taskId: string; commitSha: string }> = []
+export function dependencyCommits(deps: string[], tasks: U14TaskRow[]): Array<{ taskId: string; commitSha: string; baseSha?: string }> {
+  const result: Array<{ taskId: string; commitSha: string; baseSha?: string }> = []
   for (const depId of dependencyClosure(deps, tasks)) {
     const dep = tasks.find(t => t.id === depId)
     if (!dep || dep.status !== 'completed') continue
     const review = parseReviewState(dep.trace, { hasWorkspace: true })
     if (review?.status === 'pending' && review.commitSha && review.commitSha !== review.baseSha) {
-      result.push({ taskId: depId, commitSha: review.commitSha })
+      result.push({ taskId: depId, commitSha: review.commitSha, baseSha: review.baseSha })
     }
   }
   return result

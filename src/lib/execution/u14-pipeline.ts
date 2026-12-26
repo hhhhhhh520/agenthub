@@ -334,15 +334,12 @@ export async function handleExecutionU14(
         continue
       }
 
-      const meta = readMeta(sessionId, workspaceRoot)
-      meta.activeBatch = JSON.stringify({ acceptedSha: meta.acceptedSha, taskIds: ready.map(t => t.id) })
-      writeMeta(sessionId, meta, workspaceRoot)
-
       const workDirByTaskId = new Map<string, string>()
       const worktreeInfo = new Map<string, WorktreeBatchInfo>()
-      try {
-        const tasksDir = getWorkspacePaths(sessionId, workspaceRoot).tasksDir
-        for (const task of ready) {
+      const readyWithWorktree: U14TaskRow[] = []
+      const tasksDir = getWorkspacePaths(sessionId, workspaceRoot).tasksDir
+      for (const task of ready) {
+        try {
           const expectedPath = join(tasksDir, task.id)
           const expectedBranch = `task/${task.id}`
           const rememberedBase = baseShaByTaskId.get(task.id)
@@ -360,6 +357,7 @@ export async function handleExecutionU14(
               baseSha: rememberedBase!,
               branch: expectedBranch,
             })
+            readyWithWorktree.push(task)
             continue
           }
           if (existsSync(expectedPath)) {
@@ -387,11 +385,17 @@ export async function handleExecutionU14(
           worktreeInfo.set(task.id, info)
           await prisma.task.update({ where: { id: task.id }, data: { workspacePath: info.path } })
           task.workspacePath = info.path
-        }
-      } catch (err) {
-        const message = `隔离工作区创建失败：${err instanceof Error ? err.message : String(err)}`
-        sendEvent({ agentId: 'orchestrator', type: 'error', content: message })
-        for (const task of ready) {
+          readyWithWorktree.push(task)
+        } catch (err) {
+          // Isolate worktree creation errors to this task alone so healthy sibling
+          // tasks in the same batch are never collateral casualties, and clean up
+          // any conflicted worktree/branch left behind.
+          const message = `隔离工作区创建失败：${err instanceof Error ? err.message : String(err)}`
+          sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${task.id} ${message}` })
+          try {
+            await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot, retryDelaysMs: [] })
+          } catch { /* best-effort cleanup of failed creation residual */ }
+          clearTaskBaseSha(task.id)
           const failedTrace = appendTrace(task.trace || '[]', {
             ts: new Date().toISOString(),
             event: 'error',
@@ -399,17 +403,27 @@ export async function handleExecutionU14(
           })
           await prisma.task.updateMany({
             where: { id: task.id, status: 'pending' },
-            data: { status: 'failed', trace: failedTrace },
+            data: { status: 'failed', workspacePath: null, trace: failedTrace },
           })
           task.status = 'failed'
+          task.workspacePath = null
           task.trace = failedTrace
+          sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId: task.id, status: 'failed' }) })
         }
-        break
       }
+
+      if (readyWithWorktree.length === 0) {
+        await refreshTasks()
+        continue
+      }
+
+      const meta = readMeta(sessionId, workspaceRoot)
+      meta.activeBatch = JSON.stringify({ acceptedSha: meta.acceptedSha, taskIds: readyWithWorktree.map(t => t.id) })
+      writeMeta(sessionId, meta, workspaceRoot)
 
       // Claim tasks: pending -> in_progress
       const batchIds: string[] = []
-      for (const task of ready) {
+      for (const task of readyWithWorktree) {
         const startTrace = appendTrace(task.trace || '[]', {
           ts: new Date().toISOString(),
           event: 'start',

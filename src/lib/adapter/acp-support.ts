@@ -98,3 +98,36 @@ export function noteToolUpdateSideEffect(update: unknown, readOnlyIds: Set<strin
   }
   return !!(u.title || u.kind || (u.rawInput && typeof u.rawInput === 'object' && Object.keys(u.rawInput).length > 0))
 }
+
+const OPENCODE_MODE_RETRY_DELAYS_MS = [250, 500, 1000] as const
+
+/**
+ * OpenCode v2.6+ asynchronously emits `config.updated` to register custom
+ * `agents` from `OPENCODE_CONFIG_CONTENT` after `session/new` returns. Under
+ * concurrent startup, `session/set_mode('agenthub')` can race that registration
+ * and transiently fail with `mode not found: agenthub`. Retry briefly only for
+ * that specific race.
+ */
+export async function applySessionModeWithRetry(opts: {
+  platform?: string
+  modeId: string
+  requestSetMode: () => Promise<unknown>
+  delaysMs?: readonly number[]
+}): Promise<boolean> {
+  const { platform, modeId, requestSetMode, delaysMs = OPENCODE_MODE_RETRY_DELAYS_MS } = opts
+  const retryable = platform === 'opencode' && modeId === 'agenthub'
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await requestSetMode()
+      return true
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (retryable && /mode not found/i.test(msg) && attempt < delaysMs.length) {
+        await new Promise(resolve => setTimeout(resolve, delaysMs[attempt]))
+        continue
+      }
+      console.warn(`[acp] 设置模式 ${modeId} 失败：${msg}`)
+      return false
+    }
+  }
+}

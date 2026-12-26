@@ -2,6 +2,7 @@ import { exec } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 
 /** ── §3.4 S3：preflight 命令红绿灯——纯层（2026-09-22 用户拍板 1A/2A/3A）──────────
  *
@@ -73,7 +74,7 @@ export async function detectVerifyCommands(projectDir: string): Promise<VerifySc
   return VERIFY_SCRIPT_KEYS.filter(k => typeof record[k] === 'string' && (record[k] as string).length > 0)
 }
 
-const execAsync = promisify(exec) as (cmd: string, opts: { cwd: string; timeout: number; maxBuffer: number }) => Promise<{ stdout: string; stderr: string }>
+const execAsync = promisify(exec) as (cmd: string, opts: { cwd: string; timeout: number; maxBuffer: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string; stderr: string }>
 
 /** exec 默认 maxBuffer=1MB——大输出套件（jest/vitest 全量）会以 ERR_CHILD_PROCESS_STDIO_MAXBUFFER
  *  reject（code 为字符串），被 outcome 映射误记成 error 污染采数（审查 🟡4a）。提至 10MB。 */
@@ -81,7 +82,12 @@ export const VERIFY_MAX_BUFFER = 10 * 1024 * 1024
 
 /** 真 exec 执行器（可注入替代用于单测）。已知限制（审查 🟡4b）：timeout 杀的是直接子 shell，
  *  npm→node→runner 孙进程树可能残留（无 taskkill /T 整树语义）——实验臂知悉，转正前需收口。 */
-export const defaultRunner: VerifyRunner = (cmd, cwd, timeoutMs) => execAsync(cmd, { cwd, timeout: timeoutMs, maxBuffer: VERIFY_MAX_BUFFER })
+export const defaultRunner: VerifyRunner = (cmd, cwd, timeoutMs) => execAsync(cmd, {
+  cwd,
+  timeout: timeoutMs,
+  maxBuffer: VERIFY_MAX_BUFFER,
+  env: buildSanitizedChildEnv(),
+})
 
 /** 执行全部验证键，逐键产出 outcome（前键红不阻断后键）。
  *  🔴 每键先过 assertVerifyKey（非白名单 → throw，runner 零调用——防线双保险）。

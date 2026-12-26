@@ -198,7 +198,7 @@ export async function processBatchReviewAndCompletion(
       continue
     }
 
-    const commitSha = await commitTaskChanges({ sessionId, taskId, workspaceRoot })
+    const commitSha = await commitTaskChanges({ sessionId, taskId, baseSha: info.baseSha, workspaceRoot })
     const ownDeclared = parseList(task.declaredFiles)
     const diff = await getTaskDiff({ sessionId, taskId, baseSha: info.baseSha, commitSha, workspaceRoot })
     const audit = auditChangedFiles(diff.files, [{ declaredFiles: JSON.stringify(ownDeclared) }])

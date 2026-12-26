@@ -545,4 +545,35 @@ describe('AcpAdapter', () => {
       clearSessionCancel(chatSessionId)
     }
   }, 25_000)
+
+  it('strips host NODE_ENV=production and DATABASE_URL before spawning the ACP child process', async () => {
+    const prevNodeEnv = process.env.NODE_ENV
+    const prevDbUrl = process.env.DATABASE_URL
+    const prevU14 = process.env.AGENTHUB_U14_ISOLATION
+    process.env.NODE_ENV = 'production'
+    process.env.DATABASE_URL = 'file:D:/agenthub-host/dev.db'
+    process.env.AGENTHUB_U14_ISOLATION = 'on'
+    process.env.FAKE_ACP_ECHO_ENV = '1'
+    try {
+      const run = connect()
+      await run.promise
+      const chunks = await collect(run.adapter, 'hello')
+      await run.adapter.close()
+      const envChunk = chunks.find(c => c.type === 'text' && c.content.startsWith('ENV:'))
+      expect(envChunk).toBeTruthy()
+      expect(JSON.parse(envChunk!.content.slice(4))).toEqual({
+        nodeEnv: null,
+        dbUrl: null,
+        hub: null,
+      })
+    } finally {
+      delete process.env.FAKE_ACP_ECHO_ENV
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = prevNodeEnv
+      if (prevDbUrl === undefined) delete process.env.DATABASE_URL
+      else process.env.DATABASE_URL = prevDbUrl
+      if (prevU14 === undefined) delete process.env.AGENTHUB_U14_ISOLATION
+      else process.env.AGENTHUB_U14_ISOLATION = prevU14
+    }
+  })
 })

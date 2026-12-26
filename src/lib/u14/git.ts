@@ -53,3 +53,72 @@ export function configureRepo(repo: string, emptyHooksDir: string): void {
   git(['config', 'user.name', 'AgentHub'], repo)
   git(['config', 'user.email', 'agenthub@local'], repo)
 }
+
+export function isAncestorCommit(
+  repo: string,
+  ancestor: string,
+  descendant = 'HEAD',
+  gitFn: typeof git = git,
+): boolean {
+  try {
+    gitFn(['-C', repo, 'merge-base', '--is-ancestor', ancestor, descendant])
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function parentCommitSha(
+  repo: string,
+  commitSha: string,
+  gitFn: typeof git = git,
+): string | null {
+  try {
+    return gitFn(['-C', repo, 'rev-parse', '--verify', `${commitSha}^`]).trim()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Apply a task commit onto `repo`. Normally each task branch holds a single
+ * atomic commit directly on top of `baseSha`; if a legacy or multi-commit
+ * branch has intermediate commits between `baseSha` and `commitSha`, squash-apply
+ * the full `baseSha..commitSha` range so earlier commits are never dropped.
+ */
+export function cherryPickCommitOrRange(
+  repo: string,
+  commitSha: string,
+  baseSha?: string,
+  commitMessage?: string,
+  gitFn: typeof git = git,
+): void {
+  const parent = parentCommitSha(repo, commitSha, gitFn)
+  const needsRange = !!baseSha
+    && baseSha.toLowerCase() !== commitSha.toLowerCase()
+    && parent?.toLowerCase() !== baseSha.toLowerCase()
+    && isAncestorCommit(repo, baseSha, commitSha, gitFn)
+
+  if (!needsRange) {
+    gitFn(['-C', repo, 'cherry-pick', commitSha], repo, {
+      env: { GIT_EDITOR: 'true' },
+    })
+    return
+  }
+
+  try {
+    gitFn(['-C', repo, 'cherry-pick', '--no-commit', `${baseSha}..${commitSha}`], repo, {
+      env: { GIT_EDITOR: 'true' },
+    })
+    const staged = gitFn(['-C', repo, 'status', '--porcelain']).trim()
+    if (staged) {
+      gitFn(['-C', repo, 'commit', '-m', commitMessage || `task ${commitSha.slice(0, 8)}`], repo, {
+        env: { GIT_EDITOR: 'true' },
+      })
+    }
+  } catch (err) {
+    try { gitFn(['-C', repo, 'cherry-pick', '--abort'], repo) } catch { /* ignore */ }
+    try { gitFn(['-C', repo, 'reset', '--hard', 'HEAD'], repo) } catch { /* ignore */ }
+    throw err
+  }
+}

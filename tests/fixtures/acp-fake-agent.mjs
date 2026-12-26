@@ -136,6 +136,13 @@ async function handlePrompt(id, params) {
   if (promptText.includes('[角色设定]')) text(params.sessionId, 'USER_SYSTEM_PROMPT')
   if (session.resumed) text(params.sessionId, 'RESUMED')
   if (session.loaded) text(params.sessionId, 'LOADED')
+  if (process.env.FAKE_ACP_ECHO_ENV === '1') {
+    text(params.sessionId, `ENV:${JSON.stringify({
+      nodeEnv: process.env.NODE_ENV ?? null,
+      dbUrl: process.env.DATABASE_URL ?? null,
+      hub: process.env.AGENTHUB_U14_ISOLATION ?? null,
+    })}`)
+  }
 
   text(params.sessionId, 'hello')
   await sleep(delay)

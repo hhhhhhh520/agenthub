@@ -398,6 +398,74 @@ describe('U14 workspace core', () => {
     await expect(removeSessionWorkspace(sessionId, workspaceRoot)).rejects.toThrow(/unfinished accept operation/)
     expect(fs.existsSync(paths.metaPath)).toBe(true)
   })
+
+  it('squashes incremental retry commits onto baseSha so downstream cherry-pick never hits DU conflicts', async () => {
+    fs.writeFileSync(path.join(projectDir, 'base.txt'), 'base\n')
+    const sessionId = sid()
+    await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+
+    const wA = await createTaskWorktree({ sessionId, taskId: 'task-a', dependencies: [], projectDir, workspaceRoot })
+    fs.mkdirSync(path.join(wA.path, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(wA.path, 'src', 'ChatPanel.test.tsx'), 'attempt 1\n')
+    const sha1 = await commitTaskChanges({ sessionId, taskId: 'task-a', baseSha: wA.baseSha, workspaceRoot })
+    expect(sha1).not.toBe(wA.baseSha)
+
+    // Incremental retry on the same worktree modifies attempt 1's file and adds a helper.
+    fs.writeFileSync(path.join(wA.path, 'src', 'ChatPanel.test.tsx'), 'attempt 2 fixed\n')
+    fs.writeFileSync(path.join(wA.path, 'src', 'harness.ts'), 'export const ok = true\n')
+    const sha2 = await commitTaskChanges({ sessionId, taskId: 'task-a', baseSha: wA.baseSha, workspaceRoot })
+    expect(sha2).not.toBe(sha1)
+    expect(git(['-C', wA.path, 'rev-parse', `${sha2}^`]).trim()).toBe(wA.baseSha)
+
+    // Downstream task cherry-picks only the single squashed commit without conflict.
+    const wB = await createTaskWorktree({
+      sessionId,
+      taskId: 'task-b',
+      dependencies: [{ taskId: 'task-a', commitSha: sha2, baseSha: wA.baseSha }],
+      projectDir,
+      workspaceRoot,
+    })
+    expect(fs.readFileSync(path.join(wB.path, 'src', 'ChatPanel.test.tsx'), 'utf8')).toBe('attempt 2 fixed\n')
+    expect(fs.readFileSync(path.join(wB.path, 'src', 'harness.ts'), 'utf8')).toBe('export const ok = true\n')
+  })
+
+  it('range-cherry-picks legacy multi-commit dependency branches when baseSha is provided', async () => {
+    fs.writeFileSync(path.join(projectDir, 'base.txt'), 'base\n')
+    const sessionId = sid()
+    await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+
+    const wA = await createTaskWorktree({ sessionId, taskId: 'legacy-a', dependencies: [], projectDir, workspaceRoot })
+    fs.writeFileSync(path.join(wA.path, 'panel.ts'), 'v1\n')
+    // Commit twice WITHOUT baseSha (simulating a pre-fix multi-commit branch like B2's 27c440a -> d88e308).
+    await commitTaskChanges({ sessionId, taskId: 'legacy-a', workspaceRoot })
+    fs.writeFileSync(path.join(wA.path, 'panel.ts'), 'v2\n')
+    fs.writeFileSync(path.join(wA.path, 'extra.ts'), 'extra\n')
+    const tipSha = await commitTaskChanges({ sessionId, taskId: 'legacy-a', workspaceRoot })
+
+    const wB = await createTaskWorktree({
+      sessionId,
+      taskId: 'legacy-b',
+      dependencies: [{ taskId: 'legacy-a', commitSha: tipSha, baseSha: wA.baseSha }],
+      projectDir,
+      workspaceRoot,
+    })
+    expect(fs.readFileSync(path.join(wB.path, 'panel.ts'), 'utf8')).toBe('v2\n')
+    expect(fs.readFileSync(path.join(wB.path, 'extra.ts'), 'utf8')).toBe('extra\n')
+  })
+
+  it('returns baseSha (no_change) when an incremental retry reverts all changes back to baseSha', async () => {
+    fs.writeFileSync(path.join(projectDir, 'base.txt'), 'base\n')
+    const sessionId = sid()
+    await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+
+    const wA = await createTaskWorktree({ sessionId, taskId: 'revert-a', dependencies: [], projectDir, workspaceRoot })
+    fs.writeFileSync(path.join(wA.path, 'temp.ts'), 'tmp\n')
+    await commitTaskChanges({ sessionId, taskId: 'revert-a', baseSha: wA.baseSha, workspaceRoot })
+
+    fs.rmSync(path.join(wA.path, 'temp.ts'))
+    const finalSha = await commitTaskChanges({ sessionId, taskId: 'revert-a', baseSha: wA.baseSha, workspaceRoot })
+    expect(finalSha).toBe(wA.baseSha)
+  })
 })
 
 describe('U14 quarantineUndeclared — 8 invariants', () => {

@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve, sep } from 'node:path'
+import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 import {
   computeContractHash,
   writeJsonAtomic,
@@ -213,15 +214,14 @@ export async function runContractAcceptanceCommand(
       cwd: cwdPath,
       shell: false,
       windowsHide: true,
-      env: {
-        ...process.env,
+      env: buildSanitizedChildEnv({
         CI: 'true',
         PYTHONIOENCODING: 'utf-8',
         TMP: proofTmpDir,
         TEMP: proofTmpDir,
         TMPDIR: proofTmpDir,
         ...(pytestAddOpts ? { PYTEST_ADDOPTS: pytestAddOpts } : {}),
-      },
+      }),
     })
 
     const appendCap = (current: string, chunk: Buffer | string): string => {

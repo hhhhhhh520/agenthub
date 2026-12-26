@@ -43,6 +43,7 @@ const state = vi.hoisted(() => ({
     taskBaseShas: {} as Record<string, string>,
   },
   persistedBaseShaHistory: [] as Array<Record<string, string>>,
+  failWorktreeTasks: new Set<string>(),
   failPlans: [] as Array<Record<string, string>>,
   batchRuns: 0,
 }))
@@ -197,6 +198,9 @@ vi.mock('@/lib/u14/workspace', () => ({
     metaPath: '/ws/meta.json', manifestPath: '/ws/manifest.json', emptyHooksDir: '/ws/hooks',
   }),
   createTaskWorktree: async ({ taskId }: { taskId: string }) => {
+    if (state.failWorktreeTasks.has(taskId)) {
+      throw new Error(`git cherry-pick conflict on ${taskId}`)
+    }
     const wt = join(state.tempRoot, 'workspaces', 's1', 'tasks', taskId)
     if (existsSync(wt)) throw new Error(`Task worktree already exists: ${taskId}`)
     mkdirSync(wt, { recursive: true })
@@ -316,12 +320,13 @@ function seedTask(contract: TaskContract, taskExtra: Record<string, unknown> = {
   const workspaceRoot = join(state.tempRoot, 'workspaces')
   const taskDir = join(workspaceRoot, 'contracts', 's1')
   mkdirSync(taskDir, { recursive: true })
-  const contractPath = join(taskDir, 'code.json')
+  const taskId = contract.taskId
+  const contractPath = join(taskDir, `${taskId}.json`)
   writeFileSync(contractPath, JSON.stringify(contract, null, 2), 'utf8')
   const trace = JSON.stringify([
-    { ts: 't0', event: 'contract', message: 'v1 test', contract: { contractId: 'code', hash: computeContractHash(contract), version: 1, path: contractPath } },
+    { ts: 't0', event: 'contract', message: 'v1 test', contract: { contractId: taskId, hash: computeContractHash(contract), version: 1, path: contractPath } },
   ])
-  state.rows.set('code', makeTask({ trace, ...taskExtra }))
+  state.rows.set(taskId, makeTask({ id: taskId, trace, ...taskExtra }))
 }
 
 /** Seed an existing, valid task worktree + persisted baseSha (as if left by a previous turn). */
@@ -357,6 +362,7 @@ describe('Phase 2.10 P0: U14 incremental correction / stop-loss / gate exhaustio
     state.failPlans = []
     state.batchRuns = 0
     state.persistedBaseShaHistory = []
+    state.failWorktreeTasks = new Set()
   })
 
   afterEach(() => {
@@ -668,5 +674,30 @@ describe('Phase 2.10 P0: U14 incremental correction / stop-loss / gate exhaustio
     expect(state.persistedBaseShaHistory.some(h => h.code === undefined)).toBe(true)
     expect(state.persistedBaseShaHistory.some(h => h.code === 'a'.repeat(39) + '2')).toBe(true)
     expect(state.meta.taskBaseShas.code).toBeUndefined()
+  })
+
+  it('isolates worktree creation failures per task so healthy siblings run and activeBatch stays clean', async () => {
+    seedTask(makeContract({ taskId: 'bad' }), { declaredFiles: '["bad.ts"]' })
+    seedTask(makeContract({ taskId: 'good' }), { declaredFiles: '["good.ts"]' })
+    state.failWorktreeTasks.add('bad')
+
+    await runPipeline()
+
+    expect(state.rows.get('bad')?.status).toBe('failed')
+    expect(state.cleanupCalls).toContain('bad')
+    expect(state.rows.get('good')?.status).toBe('completed')
+    expect(state.executeCalls.map(c => c.id)).toEqual(['good'])
+    expect(state.meta.activeBatch).toBeNull()
+  })
+
+  it('leaves meta.activeBatch null when every task in a batch fails worktree creation', async () => {
+    seedTask(makeContract())
+    state.failWorktreeTasks.add('code')
+
+    await runPipeline()
+
+    expect(state.rows.get('code')?.status).toBe('failed')
+    expect(state.executeCalls).toHaveLength(0)
+    expect(state.meta.activeBatch).toBeNull()
   })
 })

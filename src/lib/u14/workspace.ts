@@ -22,7 +22,7 @@ import {
   fsyncSync,
 } from 'fs'
 import { basename, dirname, join, relative, resolve } from 'path'
-import { configureRepo, git } from './git'
+import { cherryPickCommitOrRange, configureRepo, git, isAncestorCommit, parentCommitSha } from './git'
 import { copyRootNodeModules, reuseNestedNodeModulesFromDependencies } from './node-modules'
 import {
   assertAcceptPathSafe,
@@ -338,9 +338,7 @@ export async function createTaskWorktree({
       // falsely fails the downstream worktree.
       if (commitIsAncestor(worktree, dep.commitSha)) continue
       if (!commitHasChanges(worktree, dep.commitSha)) continue
-      git(['-C', worktree, 'cherry-pick', dep.commitSha], worktree, {
-        env: { GIT_EDITOR: 'true' },
-      })
+      cherryPickCommitOrRange(worktree, dep.commitSha, dep.baseSha, `task ${dep.taskId}`)
     }
     if (meta.nodeModulesMode === 'copy') {
       copyRootNodeModules(resolve(projectDir), worktree, nodeModulesMaxBytes)
@@ -362,10 +360,16 @@ export async function createTaskWorktree({
   return { sessionId, taskId, path: worktree, branch, baseSha }
 }
 
-/** Commit all (non-ignored) task changes. Returns the resulting commit sha. */
+/**
+ * Commit all (non-ignored) task changes as a single atomic commit relative to
+ * `baseSha` (when provided). Squashing prior incremental attempt commits back
+ * onto `baseSha` preserves the U14 invariant so downstream cherry-picks and
+ * Accept never miss parent commits.
+ */
 export async function commitTaskChanges({
   sessionId,
   taskId,
+  baseSha,
   message,
   workspaceRoot,
 }: CommitTaskChangesOptions): Promise<string> {
@@ -374,10 +378,26 @@ export async function commitTaskChanges({
   const worktree = join(paths.tasksDir, taskId)
   if (!existsSync(worktree)) throw new Error(`Task worktree not found: ${taskId}`)
 
+  const head = git(['-C', worktree, 'rev-parse', 'HEAD']).trim()
   const status = git(['-C', worktree, 'status', '--porcelain']).trim()
-  if (!status) return git(['-C', worktree, 'rev-parse', 'HEAD']).trim()
 
-  git(['-C', worktree, 'add', '-A'])
+  if (baseSha && head.toLowerCase() !== baseSha.toLowerCase()) {
+    if (!isAncestorCommit(worktree, baseSha, 'HEAD')) {
+      throw new Error(`Task worktree HEAD (${head}) is not a descendant of baseSha (${baseSha})`)
+    }
+    if (!status && parentCommitSha(worktree, head)?.toLowerCase() === baseSha.toLowerCase()) {
+      return head
+    }
+    git(['-C', worktree, 'reset', '--soft', baseSha], worktree)
+    git(['-C', worktree, 'add', '-A'])
+    const squashedStatus = git(['-C', worktree, 'status', '--porcelain']).trim()
+    if (!squashedStatus) return baseSha
+  } else if (!status) {
+    return head
+  } else {
+    git(['-C', worktree, 'add', '-A'])
+  }
+
   git(['-C', worktree, 'commit', '-m', message || `task ${taskId}`], worktree, {
     env: { GIT_EDITOR: 'true' },
   })

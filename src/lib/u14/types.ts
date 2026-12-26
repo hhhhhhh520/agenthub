@@ -81,6 +81,8 @@ export type Manifest = Record<string, ManifestEntry>
 export interface TaskDependency {
   taskId: string
   commitSha: string
+  /** Optional baseline sha of the dependency branch (defense-in-depth for multi-commit ranges). */
+  baseSha?: string
 }
 
 export interface TaskWorktreeInfo {
@@ -114,6 +116,8 @@ export interface CreateTaskWorktreeOptions {
 export interface CommitTaskChangesOptions {
   sessionId: string
   taskId: string
+  /** Original baseline sha of the task worktree; enforces the single-commit-per-task invariant across incremental retries. */
+  baseSha?: string
   message?: string
   workspaceRoot?: string
 }

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs'
 import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
 import { git, gitBuffer, getWorkspacePaths, readMeta, writeMeta, writeOperation, clearOperation, getTaskDiff } from '@/lib/u14/workspace'
+import { cherryPickCommitOrRange } from '@/lib/u14/git'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { samePath } from '@/lib/u14/paths'
@@ -225,9 +226,10 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   writeOperation(sessionId, operation, workspaceRoot)
 
   try {
-    git(['-C', paths.integration, 'cherry-pick', review.commitSha!])
+    cherryPickCommitOrRange(paths.integration, review.commitSha!, review.baseSha, `task ${taskId}`, git)
   } catch {
     try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* ignore */ }
+    try { git(['-C', paths.integration, 'reset', '--hard', 'HEAD']) } catch { /* ignore */ }
     clearOperation(sessionId, workspaceRoot)
     throw new ReviewActionError('MERGE_CONFLICT', 'cherry-pick conflict')
   }
