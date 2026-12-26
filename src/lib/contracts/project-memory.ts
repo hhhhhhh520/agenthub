@@ -16,7 +16,9 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { getWorkspaceRoot } from './workspace-config'
@@ -39,7 +41,7 @@ export interface ProjectLessonRecord {
   createdAt: string
 }
 
-const MAX_MEMORY_FILE_BYTES = 16 * 1024
+export const MAX_MEMORY_FILE_BYTES = 16 * 1024
 const MAX_SKILL_FILE_BYTES = 8 * 1024
 const MAX_SKILL_FILES = 10
 const MAX_LESSONS_READ = 100
@@ -76,6 +78,62 @@ export function readProjectMemoryFile(projectDir?: string | null): string | null
   if (!dir) return null
   const content = safeReadRegularText(join(dir, '.agenthub', 'MEMORY.md'), MAX_MEMORY_FILE_BYTES)
   return content?.trim() || null
+}
+
+/**
+ * Save `<projectDir>/.agenthub/MEMORY.md` safely (rejects symlinked `.agenthub`
+ * or `MEMORY.md`, enforces MAX_MEMORY_FILE_BYTES). Passing empty/whitespace text
+ * removes the file when present so empty boilerplate files are not left behind.
+ */
+export function saveProjectMemoryFile(
+  projectDir: string,
+  content: string,
+): { ok: true; memoryContent: string } | { ok: false; error: string } {
+  const dir = projectDir.trim()
+  if (!dir || !existsSync(dir) || !statSync(dir).isDirectory()) {
+    return { ok: false, error: '项目目录不存在或不可访问' }
+  }
+  const trimmed = content.replace(/\r\n/g, '\n').trim()
+  if (Buffer.byteLength(trimmed, 'utf8') > MAX_MEMORY_FILE_BYTES) {
+    return { ok: false, error: `项目记忆内容超过上限（最大 ${MAX_MEMORY_FILE_BYTES} 字节）` }
+  }
+  const agenthubDir = join(dir, '.agenthub')
+  const memoryPath = join(agenthubDir, 'MEMORY.md')
+  if (existsSync(agenthubDir) && lstatSync(agenthubDir).isSymbolicLink()) {
+    return { ok: false, error: '拒绝写入符号链接目录 .agenthub' }
+  }
+  if (existsSync(memoryPath) && lstatSync(memoryPath).isSymbolicLink()) {
+    return { ok: false, error: '拒绝写入符号链接文件 .agenthub/MEMORY.md' }
+  }
+  if (!trimmed) {
+    if (existsSync(memoryPath)) rmSync(memoryPath, { force: true })
+    return { ok: true, memoryContent: '' }
+  }
+  mkdirSync(agenthubDir, { recursive: true })
+  writeFileSync(memoryPath, trimmed + '\n', 'utf8')
+  return { ok: true, memoryContent: trimmed }
+}
+
+/** Remove one auto-recorded lesson by `lessonId` from `<workspaceRoot>/memory/<hash>/lessons.jsonl`. */
+export function deleteProjectLesson(
+  projectDir: string,
+  lessonId: string,
+  workspaceRoot?: string,
+): { removed: boolean } {
+  const dir = projectDir.trim()
+  const targetId = lessonId.trim()
+  if (!dir || !targetId) return { removed: false }
+  const path = getProjectLessonsPath(dir, workspaceRoot)
+  if (!existsSync(path)) return { removed: false }
+  const existing = readProjectLessons(dir, workspaceRoot)
+  const kept = existing.filter(item => item.lessonId !== targetId)
+  if (kept.length === existing.length) return { removed: false }
+  if (kept.length === 0) {
+    rmSync(path, { force: true })
+  } else {
+    writeFileSync(path, kept.map(item => JSON.stringify(item)).join('\n') + '\n', 'utf8')
+  }
+  return { removed: true }
 }
 
 /** Read opt-in `<projectDir>/.agenthub/skills/*.md` playbooks (deterministic filename order). */

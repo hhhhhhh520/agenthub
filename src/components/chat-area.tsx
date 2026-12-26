@@ -179,6 +179,19 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
     }
   }, [sessionId, applyMembers])
 
+  useEffect(() => {
+    if (!sessionId) return
+    const onQuickSend = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ sessionId?: string; message?: string }>).detail
+      if (!detail || detail.sessionId !== sessionId) return
+      const text = detail.message?.trim()
+      if (!text || streaming) return
+      void send(text)
+    }
+    window.addEventListener('agenthub:quick-send', onQuickSend)
+    return () => window.removeEventListener('agenthub:quick-send', onQuickSend)
+  }, [sessionId, streaming, send])
+
   const effectivePhase = phase !== 'idle' ? phase : (sessionMeta?.phase || 'idle')
 
   useEffect(() => {

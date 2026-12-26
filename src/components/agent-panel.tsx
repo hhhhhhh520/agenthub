@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { Activity, BookOpen } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,6 +16,8 @@ import { ProviderImportDialog } from '@/components/provider-import-dialog'
 import { TaskCard } from '@/components/task-card'
 import { TaskTraceDialog, type TraceEntry } from '@/components/task-trace-dialog'
 import { TaskDiffDialog } from '@/components/task-diff-dialog'
+import { SessionRunsDrawer, type SessionRunsPayload } from '@/components/session-runs-drawer'
+import { ProjectMemoryDrawer, type SessionMemoryPayload } from '@/components/project-memory-drawer'
 import { parseReviewState } from '@/lib/u14/review'
 import { EmptyState } from '@/components/empty-state'
 import {
@@ -65,6 +68,15 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
   const [traceTask, setTraceTask] = useState<Task | null>(null)
   const [diffTask, setDiffTask] = useState<Task | null>(null)
+  const [runsDrawerOpen, setRunsDrawerOpen] = useState(false)
+  const [memoryDrawerOpen, setMemoryDrawerOpen] = useState(false)
+  const [runsBadge, setRunsBadge] = useState<{ attempts: number; resumable: boolean; budgetExceeded: boolean }>({
+    attempts: 0,
+    resumable: false,
+    budgetExceeded: false,
+  })
+  const [memoryCount, setMemoryCount] = useState(0)
+  const [memoryRefreshTick, setMemoryRefreshTick] = useState(0)
   const [tab, setTab] = useState<'agents' | 'tasks'>('tasks')
   const [showCreate, setShowCreate] = useState(false)
   const [showImport, setShowImport] = useState(false)
@@ -80,6 +92,10 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   useEffect(() => {
     sessionIdRef.current = sessionId
     setRedoPollFast(false)
+    setRunsDrawerOpen(false)
+    setMemoryDrawerOpen(false)
+    setRunsBadge({ attempts: 0, resumable: false, budgetExceeded: false })
+    setMemoryCount(0)
     if (redoTimerRef.current) {
       clearTimeout(redoTimerRef.current)
       redoTimerRef.current = null
@@ -144,6 +160,41 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
     })
     return () => poller.stop()
   }, [sessionId, redoPollFast])
+
+  useEffect(() => {
+    if (!sessionId) return
+    const controller = new AbortController()
+    const targetId = sessionId
+    fetch(`/api/sessions/${targetId}/runs`, { signal: controller.signal, cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((payload: SessionRunsPayload | null) => {
+        if (controller.signal.aborted || sessionIdRef.current !== targetId || !payload) return
+        setRunsBadge({
+          attempts: payload.summary?.totalAttempts ?? 0,
+          resumable: Boolean(payload.resumable),
+          budgetExceeded: payload.budget ? !payload.budget.ok : false,
+        })
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [sessionId, tasks.length, runsDrawerOpen])
+
+  useEffect(() => {
+    if (!sessionId) return
+    const controller = new AbortController()
+    const targetId = sessionId
+    fetch(`/api/sessions/${targetId}/memory`, { signal: controller.signal, cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((payload: SessionMemoryPayload | null) => {
+        if (controller.signal.aborted || sessionIdRef.current !== targetId || !payload) return
+        const count = (payload.memoryContent?.trim() ? 1 : 0)
+          + (payload.skills?.length ?? 0)
+          + (payload.lessons?.length ?? 0)
+        setMemoryCount(count)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [sessionId, memoryRefreshTick, memoryDrawerOpen])
 
   // Memoize parsed traces to avoid JSON.parse on every render
   const parsedTraces = useMemo(() => {
@@ -277,26 +328,63 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
             </>
           )}
           {tab === 'tasks' && (
-            tasksLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="p-2 bg-white dark:bg-gray-800 rounded border dark:border-gray-700 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <Skeleton className="h-4 w-4" />
-                      <Skeleton className="h-4 flex-1" />
+            <>
+              {sessionId && (
+                <div className="flex gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 h-8 text-xs gap-1 justify-center"
+                    onClick={() => setRunsDrawerOpen(true)}
+                  >
+                    <Activity className={`h-3.5 w-3.5 ${runsBadge.budgetExceeded ? 'text-red-500' : runsBadge.resumable ? 'text-amber-500' : 'text-blue-500'}`} />
+                    <span>运行账本</span>
+                    {runsBadge.resumable ? (
+                      <Badge variant="secondary" className="text-xs px-1 py-0 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                        可续跑
+                      </Badge>
+                    ) : runsBadge.budgetExceeded ? (
+                      <Badge variant="secondary" className="text-xs px-1 py-0 bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                        超预算
+                      </Badge>
+                    ) : runsBadge.attempts > 0 ? (
+                      <span className="text-xs text-muted-foreground">({runsBadge.attempts})</span>
+                    ) : null}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 h-8 text-xs gap-1 justify-center"
+                    onClick={() => setMemoryDrawerOpen(true)}
+                  >
+                    <BookOpen className="h-3.5 w-3.5 text-violet-500" />
+                    <span>项目记忆</span>
+                    {memoryCount > 0 && (
+                      <span className="text-xs text-muted-foreground">({memoryCount})</span>
+                    )}
+                  </Button>
+                </div>
+              )}
+              {tasksLoading ? (
+                <div className="space-y-2">
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <div key={i} className="p-2 bg-white dark:bg-gray-800 rounded border dark:border-gray-700 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Skeleton className="h-4 w-4" />
+                        <Skeleton className="h-4 flex-1" />
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            ) : tasks.length === 0 ? (
-              <EmptyState
-                compact
-                title="暂无任务"
-                description="发出第一条需求后，这里会显示拆解结果与执行进度。"
-              />
-            ) : (
-              <>
-                <TaskProgress summary={boardSummary} />
+                  ))}
+                </div>
+              ) : tasks.length === 0 ? (
+                <EmptyState
+                  compact
+                  title="暂无任务"
+                  description="发出第一条需求后，这里会显示拆解结果与执行进度。"
+                />
+              ) : (
+                <>
+                  <TaskProgress summary={boardSummary} />
 
                 {batches.map(({ batch, tasks: batchTasks }) => {
                   const batchSummary = summarizeTasks(batchTasks)
@@ -359,7 +447,8 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                   </div>
                 )}
               </>
-            )
+            )}
+            </>
           )}
         </div>
       </ScrollArea>
@@ -509,6 +598,23 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
         sessionId={sessionId || ''}
         taskId={diffTask?.id || null}
         onReviewed={() => setRedoPollFast(v => !v)}
+      />
+      <SessionRunsDrawer
+        open={runsDrawerOpen}
+        onOpenChange={setRunsDrawerOpen}
+        sessionId={sessionId}
+        onResume={() => {
+          if (!sessionId) return
+          window.dispatchEvent(new CustomEvent('agenthub:quick-send', {
+            detail: { sessionId, message: '继续执行' },
+          }))
+        }}
+      />
+      <ProjectMemoryDrawer
+        open={memoryDrawerOpen}
+        onOpenChange={setMemoryDrawerOpen}
+        sessionId={sessionId}
+        onChanged={() => setMemoryRefreshTick(t => t + 1)}
       />
     </div>
   )
