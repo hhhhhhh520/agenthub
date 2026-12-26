@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "taskId": "ad3e8014-f648-441c-8e4b-5d84c714f5f6",
+  "requirementIds": [
+    "req-frontend-shell",
+    "req-runtime",
+    "req-frontend-tests"
+  ],
+  "intent": {
+    "goal": "创建 React + Vite + TypeScript 前端工程骨架、类型与 API/SSE 客户端。在 frontend/ 执行 npm install。package.json：deps react/react-dom；devDeps typescript、vite、@vitejs/plugin-react、vitest、jsdom、@testing-library/react、@testing-library/jest-dom、@testing-library/user-event、@types/react、@types/react-dom；scripts dev=vite、build='tsc --noEmit && vite build'、test='vitest run'、preview='vite preview'。vite.config.ts：defineConfig 来自 vitest/config，plugins [react()]，server.port=5173，proxy '/api' → 'http://localhost:8000'，test {environment:'jsdom', globals:true, setupFiles:['./src/test/setup.ts'], css:true}。tsconfig.json：strict、jsx react-jsx、moduleResolution Bundler、noEmit、types ['vite/client','vitest/globals','@testing-library/jest-dom']、include ['src','vite.config.ts']。index.html：lang=zh-CN、title 手机选购助手、div#root。src/vite-env.d.ts。src/main.tsx 本阶段只渲染占位组件（不得 import 尚不存在的 App，保证 npm run build 通过；T9 替换为挂载 App）。src/test/setup.ts 引入 @testing-library/jest-dom/vitest 并 afterEach cleanup。src/types.ts 严格镜像 docs/api-contract.md 的全部类型与 SSE 事件名联合类型。src/api/sse.ts：parseSSEBlock（处理 \\r\\n、多行 data、注释行、空行分隔）、readSSEStream(readable, onEvent) 增量解析并 JSON.parse（非法 JSON 抛 ApiError('SSE_PARSE_ERROR')）。src/api/client.ts：API_BASE=(import.meta.env.VITE_API_BASE_URL ?? '/api')、ApiError(status, code, message)、getPhones(query)、comparePhones(ids)、streamChat(message, sessionId, handlers, signal)（fetch POST + body.getReader() + 分派 onSession/onIntent/onQuestion/onPhones/onContent/onCompare/onError/onDone），错误体兼容 detail.message 与 detail[0].msg。测试：src/api/__tests__/sse.test.ts（跨 chunk 边界、多行 data、CRLF、中文完整）；src/api/__tests__/client.test.ts（mock fetch：中文参数编码、HTTP 错误抛 ApiError、streamChat 事件分派、未知事件忽略）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/package.json",
+      "frontend/vite.config.ts",
+      "frontend/tsconfig.json",
+      "frontend/index.html",
+      "frontend/src/main.tsx",
+      "frontend/src/vite-env.d.ts",
+      "frontend/src/types.ts",
+      "frontend/src/api/sse.ts",
+      "frontend/src/api/client.ts",
+      "frontend/src/test/setup.ts",
+      "frontend/src/api/__tests__/sse.test.ts",
+      "frontend/src/api/__tests__/client.test.ts"
+    ],
+    "allowedScopes": [
+      "frontend/src/api/**",
+      "frontend/src/test/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/package.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/vite.config.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/tsconfig.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/index.html",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/main.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/vite-env.d.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/types.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/sse.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/client.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/test/setup.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/__tests__/sse.test.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/api/__tests__/client.test.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

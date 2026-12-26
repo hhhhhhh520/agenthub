@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "taskId": "21cc1197-d289-4101-97b0-03482e0628a2",
+  "requirementIds": [
+    "req-frontend-compare",
+    "req-frontend-states",
+    "req-frontend-responsive",
+    "req-frontend-tests"
+  ],
+  "intent": {
+    "goal": "实现对比视图、筛选栏、App 全量集成与响应式布局。frontend/src/compare/useCompare.ts：封装 comparePhones(ids)，返回 {result, loading, error, run(ids), reset()}，失败可重试。frontend/src/compare/CompareView.tsx：props { result: CompareResponse; onBack():void }；对比表首列为维度 label，每列一款机型（名称+品牌），逐行展示价格、芯片、跑分、影像、电池、充电、屏幕、重量并带单位，best_ids 单元格高亮并标“更优”，info 维度不标优；展示 summary；表格横向滚动、首列 sticky；顶部“返回”按钮。compare.css。frontend/src/phones/FilterBar.tsx：导出 BRANDS 与 SCENARIO_OPTIONS（全部/游戏/拍照/续航/轻薄），props { onSearch(query:{budget?:number; brand?:string; scenario?:string}):void; loading?:boolean }，预算输入+品牌下拉+场景下拉+“查询”按钮。frontend/src/App.tsx：状态机——左 ChatPanel 右结果区；状态 displayPhones、listTitle、selectedIds（≤4，超限忽略并提示）、compareResult、compareLoading、compareError、explorerLoading、explorerError、view('recommend'|'compare')；onPhones 更新推荐列表并清空选择；FilterBar 查询调用 getPhones；勾选切换；“开始对比”调 useCompare.run(selectedIds) 成功切对比视图，失败 ErrorBanner+重试；聊天 compare 事件直接切 CompareView；初始无结果显示 EmptyState 引导；所有异步均有加载态与错误态。App.css：桌面两栏 grid（聊天 360–420px + 结果自适应），≤900px 单栏堆叠（聊天在上、结果在下、对比条吸底）。frontend/src/main.tsx：改为 createRoot 挂载 <App /> 并引入 App.css。测试：compare/__tests__/CompareView.test.tsx（8 个维度标签与数值、更优高亮落在正确列、返回回调）；src/__tests__/App.test.tsx（mock fetch 全链路：初始空态→发送聊天→流式文本与卡片→勾选两款→开始对比(POST /api/compare mock)→对比表→返回；对比接口失败显示错误与重试；聊天失败显示错误）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/compare/useCompare.ts",
+      "frontend/src/compare/CompareView.tsx",
+      "frontend/src/compare/compare.css",
+      "frontend/src/compare/__tests__/CompareView.test.tsx",
+      "frontend/src/phones/FilterBar.tsx",
+      "frontend/src/App.tsx",
+      "frontend/src/App.css",
+      "frontend/src/main.tsx",
+      "frontend/src/__tests__/App.test.tsx"
+    ],
+    "allowedScopes": [
+      "frontend/src/compare/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/compare/useCompare.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/compare/CompareView.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/compare/compare.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/compare/__tests__/CompareView.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/phones/FilterBar.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/main.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/__tests__/App.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

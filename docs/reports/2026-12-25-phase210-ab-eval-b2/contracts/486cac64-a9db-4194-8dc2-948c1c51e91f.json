@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "taskId": "486cac64-a9db-4194-8dc2-948c1c51e91f",
+  "requirementIds": [
+    "req-contract"
+  ],
+  "intent": {
+    "goal": "编写共享接口契约 docs/api-contract.md（Schema-First 前置，前后端共同依赖）。逐项定稿：1) 模型字段名/类型/单位/可空性：Phone、RecommendedPhone、ChatIntent、QuestionPayload、PhonesPayload、ContentPayload、SessionPayload、DonePayload、ErrorPayload、CompareDimension、CompareResponse、PhonesResponse、PhonesFilters；2) REST：GET /api/health、GET /api/phones（budget/brand/scenario/limit/sort 参数、排序规则、响应）、GET /api/phones/{id}、POST /api/compare（请求 ids、2–4 去重、422/404 code）、POST /api/chat；3) SSE 协议：帧格式 event: <name>\\ndata: <json>\\n\\n，事件 session/intent/question/phones/content/compare/error/done 的字段与发射顺序及 5 种分支；4) 统一错误包 {detail:{code,message}} 及 code 枚举（VALIDATION_ERROR、INVALID_SCENARIO、INVALID_COMPARE_IDS、PHONE_NOT_FOUND）；5) 规则常量：场景键 gaming/camera/battery/light 与中文别名、电池权重 0.65/0.35、多场景等权、综合权重、硬预算、旗舰下限、无结果 question 语义（suggestions 均为可直接发送的完整问句）。不写任何代码文件。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "docs/api-contract.md"
+    ],
+    "allowedScopes": [
+      "docs/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "docs/api-contract.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "python",
+        "args": [
+          "-c",
+          "import pathlib,sys; p=pathlib.Path('docs/api-contract.md'); sys.exit(0 if p.exists() and p.stat().st_size>800 else 1)"
+        ],
+        "timeoutMs": 30000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

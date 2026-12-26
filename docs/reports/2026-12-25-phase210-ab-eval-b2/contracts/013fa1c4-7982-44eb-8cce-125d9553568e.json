@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "taskId": "013fa1c4-7982-44eb-8cce-125d9553568e",
+  "requirementIds": [
+    "req-data",
+    "req-runtime",
+    "req-backend-tests"
+  ],
+  "intent": {
+    "goal": "搭建 FastAPI + SQLite 后端骨架与样例数据。交付：requirements.txt（fastapi、uvicorn[standard]、pydantic>=2、httpx、pytest）；pytest.ini（[pytest] pythonpath = . ; testpaths = tests）；app/__init__.py；app/config.py（惰性函数 get_db_path() 读 PHONEPICK_DB_PATH 默认 data/phone_pick.db、get_cors_origins()、get_llm_settings()，禁止模块级固化以便测试 monkeypatch）；app/data/phones.json（24 条，字段 id/brand/name/price/chipset/antutu_score/camera_score/battery_mah/charging_w/screen_size/weight_g/tags/summary，按架构文档数据表与硬约束：id 唯一、最低价 1199、≤3000 至少 6 条、小米/红米且 ≤2500 至少 2 条、影像≥85 最低价 2999）；app/db.py（sqlite3 连接、init_db 建 phones 表、seed_if_empty 幂等导入）；app/repository.py（list_phones、get_phone、get_phones_by_ids、count_phones、search_phones(budget, brand)）；app/schemas.py（全部共享 Pydantic 模型，见契约）；app/main.py（app=FastAPI、CORS 允许 localhost:5173 与 127.0.0.1:5173、lifespan 内 init_db+seed、RequestValidationError 统一返回 {detail:{code:'VALIDATION_ERROR',message,errors}}、GET /api/health 返回 {status,phone_count,llm_enabled}；此阶段不挂业务路由）；tests/conftest.py（根路径入 sys.path、临时 DB fixture、TestClient fixture）；tests/test_repository.py（条数 20–30、字段齐全、id 唯一、最低价>1000、预算过滤不返回超预算、品牌过滤、get_phone、seed 幂等、/api/health）。先执行 python -m pip install -r requirements.txt 再跑验收。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "requirements.txt",
+      "pytest.ini",
+      "app/__init__.py",
+      "app/config.py",
+      "app/db.py",
+      "app/schemas.py",
+      "app/repository.py",
+      "app/data/phones.json",
+      "app/main.py",
+      "tests/conftest.py",
+      "tests/test_repository.py"
+    ],
+    "allowedScopes": [
+      "app/**",
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "requirements.txt",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "pytest.ini",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/config.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/db.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/schemas.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/repository.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/data/phones.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/conftest.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_repository.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

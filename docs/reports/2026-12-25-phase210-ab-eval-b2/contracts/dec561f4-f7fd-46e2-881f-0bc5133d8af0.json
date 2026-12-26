@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "taskId": "dec561f4-f7fd-46e2-881f-0bc5133d8af0",
+  "requirementIds": [
+    "req-backend-query",
+    "req-backend-compare",
+    "req-backend-tests"
+  ],
+  "intent": {
+    "goal": "实现查询与对比 REST 接口。app/services/compare.py（在 T4 版本上补全）：dimensions 固定顺序 price(价格,元,lower)、chipset(芯片,'',info)、antutu_score(安兔兔跑分,分,higher)、camera_score(影像评分,分,higher)、battery_mah(电池容量,mAh,higher)、charging_w(充电功率,W,higher)、screen_size(屏幕尺寸,英寸,info)、weight_g(重量,g,lower)；每维 {key,label,unit,better,values{id:值},best_ids}（info 为 []，并列全选）；summary 规则生成 2–4 句。app/api/phones.py：GET /api/phones 参数 budget(int≥0 可选，硬过滤 price<=budget)、brand(精确匹配)、scenario(中文标签或英文 key，非法 422 code INVALID_SCENARIO)、limit(1..50 默认 20)、sort(score|price_asc|price_desc 默认 score；score 有场景用场景分否则综合分)；响应 {phones,total,filters:{budget,brand,scenario,scenario_label,sort}}；GET /api/phones/{phone_id} 不存在 404 {detail:{code:'PHONE_NOT_FOUND',message}}。app/api/compare.py：POST /api/compare，ids 去重保序后须 2–4 个，否则 422 {detail:{code:'INVALID_COMPARE_IDS',message}}；未知 id 404 {detail:{code:'PHONE_NOT_FOUND',message,missing_ids}}；成功返回 CompareResponse。app/main.py 挂载 phones 与 compare 路由。tests/test_phones_api.py（?budget=3000&brand=小米&scenario=拍照 全部满足且按影像分降序、非法 scenario 422、limit 生效、详情 404）；tests/test_compare_api.py（8 个维度标签齐全、best_ids 正确、去重、<2 个 422、未知 id 404、芯片维度 best_ids 为空）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/services/compare.py",
+      "app/api/phones.py",
+      "app/api/compare.py",
+      "app/main.py",
+      "tests/test_phones_api.py",
+      "tests/test_compare_api.py"
+    ],
+    "allowedScopes": [
+      "app/api/**",
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/services/compare.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/phones.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/compare.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_phones_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_compare_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

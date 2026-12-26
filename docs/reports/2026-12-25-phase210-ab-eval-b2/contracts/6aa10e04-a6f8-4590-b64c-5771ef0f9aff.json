@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "taskId": "6aa10e04-a6f8-4590-b64c-5771ef0f9aff",
+  "requirementIds": [
+    "req-docs",
+    "req-acceptance",
+    "req-backend-tests",
+    "req-frontend-tests"
+  ],
+  "intent": {
+    "goal": "端到端验收测试与 README 交付。tests/test_acceptance_e2e.py（TestClient + SSE 解析）按规格 4 条示例问句断言：1) “预算 3000，喜欢拍照和续航，推荐 3 款”：phones 事件 ≤3 款、全部 price≤3000、每款 reason 非空、content 文本非空、done 收尾；2) “只考虑小米或红米，预算 2500”：所有推荐 brand∈{小米,红米} 且 price≤2500；3) “预算 1000，想要旗舰影像”：出现 question(reason='no_match')、suggestions 非空、不出现 phones 事件、content 说明无匹配、done 收尾；4) “对比小米 14 和红米 K80”：chat 下发 compare 事件，且 POST /api/compare {ids:['xiaomi-14','redmi-k80']} 返回含价格/芯片/跑分/影像/电池/充电/屏幕/重量的维度；另覆盖 GET /api/phones?budget=3000&brand=小米&scenario=拍照。frontend/src/__tests__/acceptance.test.tsx：渲染真实 App，mock fetch 串联验收场景（聊天流式→卡片→多选→对比视图→返回；空状态；错误状态）。README.md（根目录）：项目简介与功能清单、技术栈、目录结构、快速开始（python -m pip install -r requirements.txt 后 uvicorn app.main:app --port 8000；cd frontend && npm install && npm run dev）、测试与验收命令（pytest -q、npm test、npm run build）、样例数据说明（24 条、字段、硬约束、虚构声明）、推荐规则说明（意图解析、硬预算、场景权重与公式、无结果澄清、LLM 可选兜底与降级）、API 与 SSE 事件概览、环境变量（PHONEPICK_DB_PATH、LLM_ENABLED、LLM_API_KEY、LLM_BASE_URL、LLM_MODEL、VITE_API_BASE_URL）、已知限制。完成后在根目录依次运行 pytest -q、cd frontend && npm test、npm run build；若发现上游代码缺陷且超出本任务可改范围，按 blocked_targets 定向回退。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "README.md",
+      "tests/test_acceptance_e2e.py",
+      "frontend/src/__tests__/acceptance.test.tsx"
+    ],
+    "allowedScopes": [
+      "frontend/src/__tests__/**",
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "README.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_acceptance_e2e.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/__tests__/acceptance.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}
