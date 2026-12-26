@@ -20,6 +20,7 @@ describe('transient runtime failure classifier', () => {
       '任务 abc 能力校验拒绝派发：CAPABILITY_MISMATCH missing Write',
       'Proof of Done 未通过：同因止损：连续命中相同失败指纹 [cmd:pytest:exit=5]',
       '纠偏重试已达上限(3次)，任务停止并标记失败',
+      'ACP 无输出超过 180000ms（工作区不可用，未自动增量续跑）',
       'ACP 无输出超过 180000ms（但触发原因包含敏感路径越界，不得当瞬时失败恢复）',
       '',
     ]

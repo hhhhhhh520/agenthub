@@ -269,4 +269,56 @@ describe('parseArchitectPlanOutput extraction scenarios', () => {
     expect(pure.architectureMd).toBe('')
     expect(pure.rawPlan.tasks[0].id).toBe(13)
   })
+
+  it('preserves architecture prose after non-JSON code fences (```python / ```ts / ```bash)', () => {
+    const p = plan(14, 'req-non-json-fence')
+    const raw = [
+      '# 架构方案 NON_JSON_FENCE',
+      '```python',
+      'def parse_intent(message: str) -> dict:',
+      '    return {"raw": message}',
+      '```',
+      '',
+      '## 核心接口契约（绝不能被吞掉）',
+      '- POST /api/chat -> SSE: session, intent, phones, done',
+      '',
+      '```ts',
+      'export interface PhoneCardProps { id: string }',
+      '```',
+      '',
+      '## 依赖与部署说明 KEEP_TAIL_PROSE',
+      '',
+      '```json',
+      JSON.stringify(p),
+      '```',
+    ].join('\n')
+    const { architectureMd, rawPlan } = parseArchitectPlanOutput(raw)
+    expect(architectureMd).toContain('NON_JSON_FENCE')
+    expect(architectureMd).toContain('def parse_intent')
+    expect(architectureMd).toContain('核心接口契约（绝不能被吞掉）')
+    expect(architectureMd).toContain('export interface PhoneCardProps')
+    expect(architectureMd).toContain('KEEP_TAIL_PROSE')
+    expect(architectureMd).not.toContain('req-non-json-fence')
+    expect(rawPlan.tasks[0].id).toBe(14)
+  })
+
+  it('preserves architecture prose even when an earlier ```json fence was left unclosed before the final plan.json', () => {
+    const p = plan(15, 'req-unclosed-earlier')
+    const raw = [
+      '# 架构方案 UNCLOSED_EARLIER_JSON',
+      '## 重要说明 KEEP_BEFORE_UNCLOSED',
+      '```json',
+      '{ "partial": true',
+      '正文继续：KEEP_BETWEEN_FENCES',
+      '```json',
+      JSON.stringify(p),
+      '```',
+    ].join('\n')
+    const { architectureMd, rawPlan } = parseArchitectPlanOutput(raw)
+    expect(architectureMd).toContain('UNCLOSED_EARLIER_JSON')
+    expect(architectureMd).toContain('KEEP_BEFORE_UNCLOSED')
+    expect(architectureMd).toContain('KEEP_BETWEEN_FENCES')
+    expect(architectureMd).not.toContain('req-unclosed-earlier')
+    expect(rawPlan.tasks[0].id).toBe(15)
+  })
 })

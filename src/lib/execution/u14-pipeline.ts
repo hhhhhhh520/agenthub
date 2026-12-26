@@ -137,6 +137,19 @@ export async function handleExecutionU14(
     if (typeof sha === 'string' && /^[0-9a-f]{7,64}$/i.test(sha)) baseShaByTaskId.set(id, sha)
   }
 
+  const clearTaskBaseSha = (taskId: string) => {
+    baseShaByTaskId.delete(taskId)
+    try {
+      const m = readMeta(sessionId, workspaceRoot)
+      if (m.taskBaseShas && Object.prototype.hasOwnProperty.call(m.taskBaseShas, taskId)) {
+        delete m.taskBaseShas[taskId]
+        writeMeta(sessionId, m, workspaceRoot)
+      }
+    } catch {
+      // Best-effort cleanup; isReusableTaskWorktree still validates branch + commit.
+    }
+  }
+
   const refreshTasks = async () => {
     tasks = await prisma.task.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' } }) as U14TaskRow[]
     for (const t of tasks) reviews.set(t.id, parseReviewState(t.trace, { hasWorkspace: !!t.trace?.includes('review') }))
@@ -222,8 +235,9 @@ export async function handleExecutionU14(
     }
     const meta = readMeta(sessionId, workspaceRoot)
     meta.activeBatch = null
-    if (meta.taskBaseShas) {
-      for (const id of ids) delete meta.taskBaseShas[id]
+    for (const id of ids) {
+      baseShaByTaskId.delete(id)
+      if (meta.taskBaseShas) delete meta.taskBaseShas[id]
     }
     writeMeta(sessionId, meta, workspaceRoot)
   }
@@ -512,6 +526,7 @@ export async function handleExecutionU14(
         allResults,
         reviews,
         cleanupDeferredTaskIds,
+        clearTaskBaseSha,
         sendEvent,
       })
 
@@ -552,6 +567,7 @@ export async function handleExecutionU14(
         allResults,
         reviews,
         cleanupDeferredTaskIds,
+        clearTaskBaseSha,
         sendEvent,
       })
       if (reset) {

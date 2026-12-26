@@ -18,7 +18,7 @@ const TRANSIENT_PATTERNS: Array<{ kind: TransientRuntimeFailureKind; label: stri
   { kind: 'acp_process_exit', label: 'ACP 进程异常退出', re: /ACP 进程退出\s+code=/ },
 ]
 
-const NON_TRANSIENT_RE = /敏感路径越界|契约校验失败|能力校验(?:拒绝|失败)|同因止损|纠偏重试已达上限|纠偏次数已达上限|max_corrections|PLAN_INVALID|CAPABILITY_MISMATCH|Proof of Done 未通过/
+const NON_TRANSIENT_RE = /敏感路径越界|契约校验失败|能力校验(?:拒绝|失败)|同因止损|纠偏重试已达上限|纠偏次数已达上限|工作区不可用|max_corrections|PLAN_INVALID|CAPABILITY_MISMATCH|Proof of Done 未通过/
 
 export function classifyTransientRuntimeFailure(reason: string | null | undefined): TransientRuntimeFailure | null {
   const text = String(reason || '').trim()

@@ -33,6 +33,7 @@ export interface VerificationRollbackParams {
   allResults: Map<string, string>
   reviews: Map<string, ReviewEvent | null>
   cleanupDeferredTaskIds: Set<string>
+  clearTaskBaseSha?: (taskId: string) => void
   sendEvent: SendEvent
 }
 
@@ -47,6 +48,7 @@ export interface BlockedTaskRollbackParams {
   allResults: Map<string, string>
   reviews: Map<string, ReviewEvent | null>
   cleanupDeferredTaskIds: Set<string>
+  clearTaskBaseSha?: (taskId: string) => void
   sendEvent: SendEvent
 }
 
@@ -61,6 +63,7 @@ interface ResetSingleTaskInput {
   allResults: Map<string, string>
   reviews: Map<string, ReviewEvent | null>
   cleanupDeferredTaskIds: Set<string>
+  clearTaskBaseSha?: (taskId: string) => void
   sendEvent: SendEvent
 }
 
@@ -76,6 +79,7 @@ async function resetSingleTaskForRollback(input: ResetSingleTaskInput): Promise<
     allResults,
     reviews,
     cleanupDeferredTaskIds,
+    clearTaskBaseSha,
     sendEvent,
   } = input
 
@@ -102,6 +106,7 @@ async function resetSingleTaskForRollback(input: ResetSingleTaskInput): Promise<
   if (!inv.applied) return false
 
   const cleanup = await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot })
+  clearTaskBaseSha?.(task.id)
   let finalTaskTrace = correctionTrace
   if (!cleanup.ok) {
     finalTaskTrace = appendTrace(correctionTrace, {
@@ -154,6 +159,7 @@ export async function resetUpstreamForVerificationFailure(
     allResults,
     reviews,
     cleanupDeferredTaskIds,
+    clearTaskBaseSha,
     sendEvent,
   } = params
 
@@ -214,6 +220,7 @@ export async function resetUpstreamForVerificationFailure(
       allResults,
       reviews,
       cleanupDeferredTaskIds,
+      clearTaskBaseSha,
       sendEvent,
     })
     if (!applied) return false
@@ -235,6 +242,7 @@ export async function resetUpstreamForVerificationFailure(
     allResults,
     reviews,
     cleanupDeferredTaskIds,
+    clearTaskBaseSha,
     sendEvent,
   })
   if (!verifyApplied) return false
@@ -266,6 +274,7 @@ export async function resetUpstreamForBlockedTask(
     allResults,
     reviews,
     cleanupDeferredTaskIds,
+    clearTaskBaseSha,
     sendEvent,
   } = params
 
@@ -337,6 +346,7 @@ export async function resetUpstreamForBlockedTask(
       allResults,
       reviews,
       cleanupDeferredTaskIds,
+      clearTaskBaseSha,
       sendEvent,
     })
     if (!applied) return false
@@ -356,6 +366,7 @@ export async function resetUpstreamForBlockedTask(
     allResults,
     reviews,
     cleanupDeferredTaskIds,
+    clearTaskBaseSha,
     sendEvent,
   })
   if (!blockedApplied) return false

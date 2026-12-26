@@ -42,6 +42,7 @@ const state = vi.hoisted(() => ({
     acceptedOrder: [] as string[],
     taskBaseShas: {} as Record<string, string>,
   },
+  persistedBaseShaHistory: [] as Array<Record<string, string>>,
   failPlans: [] as Array<Record<string, string>>,
   batchRuns: 0,
 }))
@@ -219,6 +220,7 @@ vi.mock('@/lib/u14/workspace', () => ({
   readMeta: () => structuredClone(state.meta),
   writeMeta: (_sessionId: string, meta: Record<string, unknown>) => {
     state.meta = structuredClone(meta) as typeof state.meta
+    state.persistedBaseShaHistory.push(structuredClone(state.meta.taskBaseShas || {}))
   },
   removeTaskWorktree: async () => {},
   removeTaskWorktreeStrict: async ({ taskId }: { taskId: string }) => {
@@ -354,6 +356,7 @@ describe('Phase 2.10 P0: U14 incremental correction / stop-loss / gate exhaustio
     state.meta = { operation: null, activeBatch: null, acceptedSha: 'base', acceptedOrder: [], taskBaseShas: {} }
     state.failPlans = []
     state.batchRuns = 0
+    state.persistedBaseShaHistory = []
   })
 
   afterEach(() => {
@@ -645,6 +648,25 @@ describe('Phase 2.10 P0: U14 incremental correction / stop-loss / gate exhaustio
     expect(state.createWorktreeCalls).toEqual(['code'])
     expect(state.executeCalls.map(c => c.id)).toEqual(['code'])
     expect(row.status).toBe('completed')
-    expect(state.meta.taskBaseShas.code).toBe('a'.repeat(39) + '1')
+    // New baseSha was persisted when rebuilding, then cleared once the task completed.
+    expect(state.persistedBaseShaHistory.some(h => h.code === 'a'.repeat(39) + '1')).toBe(true)
+    expect(state.meta.taskBaseShas.code).toBeUndefined()
+  })
+
+  it('clears persisted taskBaseShas when a reset correction destroys the worktree', async () => {
+    seedTask(makeContract())
+    state.proofs = [
+      makeProof({ ok: false, audit: 'fail', failureReasons: ['audit failed'] }),
+      makeProof(),
+    ]
+
+    await runPipeline()
+
+    expect(state.cleanupCalls).toEqual(['code'])
+    expect(state.createWorktreeCalls).toEqual(['code', 'code'])
+    expect(state.persistedBaseShaHistory.some(h => h.code === 'a'.repeat(39) + '1')).toBe(true)
+    expect(state.persistedBaseShaHistory.some(h => h.code === undefined)).toBe(true)
+    expect(state.persistedBaseShaHistory.some(h => h.code === 'a'.repeat(39) + '2')).toBe(true)
+    expect(state.meta.taskBaseShas.code).toBeUndefined()
   })
 })

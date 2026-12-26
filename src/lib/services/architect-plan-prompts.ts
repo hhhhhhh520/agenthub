@@ -35,37 +35,56 @@ function buildSpecSection(
 interface FenceBlock {
   /** Offset of the opening fence line (inclusive). */
   start: number
+  /** Offset where the block body begins (inclusive). */
+  innerStart: number
+  /** Offset where the closing fence line begins (exclusive end of block body). */
+  innerEnd: number
   /** Offset just past the closing fence line (exclusive, includes trailing newline when present). */
   end: number
+  /** Normalized lowercase fence language tag (empty string for bare ```). */
+  lang: string
   inner: string
 }
 
-const FENCE_OPEN_LINE_RE = /^\s*```(?:json|JSON)?\s*$/
+const FENCE_ANY_OPEN_LINE_RE = /^\s*```([a-zA-Z0-9_+-]*)\s*$/
+const FENCE_JSON_OPEN_LINE_RE = /^\s*```(?:json|JSON)?\s*$/
 const FENCE_CLOSE_LINE_RE = /^\s*```\s*$/
 
 /**
- * Scan standalone Markdown fence lines (not inline triple-backticks inside prose).
- * Line-anchored pairing keeps an odd number of inline ``` mentions from shifting
- * the fence pairing and hiding the trailing plan.json block.
+ * Scan all standalone Markdown fence blocks across every language tag (not inline
+ * triple-backticks inside prose). Tracking non-JSON fences (e.g. ```python, ```ts)
+ * prevents their closing ``` line from being misread as a new opening fence that
+ * swallows subsequent architecture prose.
  */
 function scanLineFences(rawOutput: string): FenceBlock[] {
   const blocks: FenceBlock[] = []
   let openStart = -1
   let innerStart = -1
+  let openLang = ''
   let offset = 0
   for (const rawLine of rawOutput.split('\n')) {
     const content = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
     const lineEnd = offset + rawLine.length
     if (openStart < 0) {
-      if (FENCE_OPEN_LINE_RE.test(content)) {
+      const openMatch = FENCE_ANY_OPEN_LINE_RE.exec(content)
+      if (openMatch) {
         openStart = offset
+        openLang = (openMatch[1] || '').toLowerCase()
         innerStart = Math.min(rawOutput.length, lineEnd + 1)
       }
     } else if (FENCE_CLOSE_LINE_RE.test(content)) {
       const end = Math.min(rawOutput.length, lineEnd + 1)
-      blocks.push({ start: openStart, end, inner: rawOutput.slice(innerStart, offset).trim() })
+      blocks.push({
+        start: openStart,
+        innerStart,
+        innerEnd: offset,
+        end,
+        lang: openLang,
+        inner: rawOutput.slice(innerStart, offset).trim(),
+      })
       openStart = -1
       innerStart = -1
+      openLang = ''
     }
     offset = lineEnd + 1
   }
@@ -76,14 +95,21 @@ function isPlanObject(value: unknown): value is RawArchitectPlan {
   return !!value && typeof value === 'object' && Array.isArray((value as RawArchitectPlan).tasks)
 }
 
-function tryParsePlanText(text: string, parseJsonFn: <T>(text: string, requiredKeys?: string[]) => T): RawArchitectPlan | null {
+function tryParseStrictJsonPlan(text: string): RawArchitectPlan | null {
   if (!text.includes('"tasks"')) return null
   try {
     const parsed = JSON.parse(text) as unknown
     if (isPlanObject(parsed)) return parsed
   } catch {
-    // Try the lenient shared extractor below.
+    // Caller decides whether to try lenient extraction or embedded fallback.
   }
+  return null
+}
+
+function tryParsePlanText(text: string, parseJsonFn: <T>(text: string, requiredKeys?: string[]) => T): RawArchitectPlan | null {
+  const strict = tryParseStrictJsonPlan(text)
+  if (strict) return strict
+  if (!text.includes('"tasks"')) return null
   try {
     const parsed = parseJsonFn<RawArchitectPlan>(text, ['tasks'])
     if (isPlanObject(parsed)) return parsed
@@ -139,7 +165,15 @@ function findEmbeddedPlan(
 }
 
 function removeSpanWithAdjacentFence(rawOutput: string, start: number, end: number, blocks: FenceBlock[]): string {
-  const containing = blocks.find(b => b.start <= start && b.end >= end)
+  // Only remove an enclosing fence when it wraps exclusively this JSON object;
+  // an unclosed earlier ```json that accidentally spans prose + plan must not
+  // delete the intervening prose.
+  const containing = blocks.find(
+    b => b.start <= start
+      && b.end >= end
+      && rawOutput.slice(b.innerStart, start).trim() === ''
+      && rawOutput.slice(end, b.innerEnd).trim() === '',
+  )
   if (containing) {
     return (rawOutput.slice(0, containing.start) + rawOutput.slice(containing.end)).trim()
   }
@@ -150,7 +184,7 @@ function removeSpanWithAdjacentFence(rawOutput: string, start: number, end: numb
   if (beforeOnLine === '' && lineStart > 0) {
     const prevLineStart = rawOutput.lastIndexOf('\n', lineStart - 2) + 1
     const prevLine = rawOutput.slice(prevLineStart, lineStart - 1).trim()
-    if (FENCE_OPEN_LINE_RE.test(prevLine)) cutStart = prevLineStart
+    if (FENCE_JSON_OPEN_LINE_RE.test(prevLine)) cutStart = prevLineStart
   }
   const lineEndIdx = rawOutput.indexOf('\n', end)
   const lineEnd = lineEndIdx === -1 ? rawOutput.length : lineEndIdx
@@ -190,19 +224,22 @@ export function parseArchitectPlanOutput(
   }
 
   // 2. Scan standalone fence blocks from last to first so trailing plan.json wins
-  // over API examples in the architecture prose, while inline backticks cannot
-  // shift fence pairing.
+  // over API examples in the architecture prose. Only bare / json fences whose
+  // entire body parses strictly as JSON qualify here; unclosed or mixed blocks
+  // fall through to step 3 so prose is never swallowed.
   const fences = scanLineFences(rawOutput)
   for (let i = fences.length - 1; i >= 0; i--) {
     const f = fences[i]
-    const parsed = tryParsePlanText(f.inner, parseJsonFn)
+    if (f.lang !== '' && f.lang !== 'json') continue
+    const parsed = tryParseStrictJsonPlan(f.inner)
     if (!parsed) continue
     const architectureMd = (rawOutput.slice(0, f.start) + rawOutput.slice(f.end)).trim()
     return { architectureMd, rawPlan: parsed }
   }
 
-  // 3. Fallback to general parseJSON (handles raw JSON replies): remove only the
-  // extracted plan object (and adjacent fence) so architecture prose survives.
+  // 3. Fallback to general parseJSON (handles raw JSON replies or unclosed
+  // earlier fences): remove only the extracted plan object (and adjacent fence)
+  // so architecture prose survives intact.
   const embedded = findEmbeddedPlan(rawOutput, parseJsonFn)
   if (embedded) {
     return {

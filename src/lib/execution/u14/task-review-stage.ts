@@ -54,6 +54,7 @@ export interface BatchReviewStageParams {
   allResults: Map<string, string>
   reviews: Map<string, ReviewEvent | null>
   cleanupDeferredTaskIds: Set<string>
+  clearTaskBaseSha?: (taskId: string) => void
   sendEvent: SendEvent
 }
 
@@ -72,6 +73,7 @@ export async function processBatchReviewAndCompletion(
     allResults,
     reviews,
     cleanupDeferredTaskIds,
+    clearTaskBaseSha,
     sendEvent,
   } = params
 
@@ -333,6 +335,7 @@ export async function processBatchReviewAndCompletion(
       }
 
       const cleanup = await destroyTaskWorkspace({ sessionId, taskId, workspaceRoot })
+      clearTaskBaseSha?.(taskId)
       let finalTrace = correctionTrace
       if (!cleanup.ok) {
         finalTrace = appendTrace(correctionTrace, {
@@ -441,6 +444,7 @@ export async function processBatchReviewAndCompletion(
           allResults,
           reviews,
           cleanupDeferredTaskIds,
+          clearTaskBaseSha,
           sendEvent,
         })
         if (routedUpstream) {
@@ -543,6 +547,7 @@ export async function processBatchReviewAndCompletion(
     task.result = outcome.result
     task.trace = reviewTrace
     reviews.set(taskId, review)
+    clearTaskBaseSha?.(taskId)
     sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'completed' }) })
   }
 }
