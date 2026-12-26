@@ -106,8 +106,8 @@ src/
 | GET/POST/PUT/DELETE | `/api/sessions` · `/api/sessions/[id]` | 会话 CRUD |
 | POST | `/api/sessions/[id]/chat` | SSE 流式聊天（per-session lock） |
 | GET | `/api/sessions/[id]/events` | SSE 断线重放与实时接管（`Last-Event-ID` / `seq` / `live=1`） |
-| POST | `/api/sessions/[id]/permission` · `/stop` | 权限审批 / 强制停止 |
-| GET/POST | `/api/sessions/[id]/tasks/[taskId]/{diff,accept,reject,rollback,redo}` | U14 任务级审查、回滚与重做 |
+| POST | `/api/sessions/[id]/permission` · `/stop` · `/steer`（GET/POST/DELETE） | 权限审批 / 强制停止 / 运行中插话纠偏 |
+| GET/POST | `/api/sessions/[id]/tasks/[taskId]/{diff,accept,reject,rollback,redo}` · `/tasks/accept-all` | U14 任务级审查、回滚、重做与一键拓扑合入/建分支 |
 | GET | `/api/sessions/[id]/process` · `/runs` · `/api/analytics/process` | 决策轨迹、不可变运行账本/队列状态与流程挖掘 |
 | GET/PUT/DELETE | `/api/sessions/[id]/memory` | 项目 `.agenthub/MEMORY.md`、技能与跨会话排坑经验 |
 | GET/POST/PUT/DELETE | `/api/agents` · `/api/providers` · `/api/providers/db` | 智能体与服务商管理 |

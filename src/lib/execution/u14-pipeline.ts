@@ -43,6 +43,10 @@ import {
   renewQueueLease,
   type QueueRunStatus,
 } from '@/lib/contracts/execution-queue'
+import {
+  collectAndActivateSteerNotesForBatch,
+  formatSteerNotesForPrompt,
+} from '@/lib/contracts/session-steer'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import type { TaskContract } from '@/lib/contracts/task-contract'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
@@ -591,6 +595,12 @@ export async function handleExecutionU14(
             }
           }
 
+          const steerBatch = collectAndActivateSteerNotesForBatch({ sessionId, runId, batchTaskIds: batchIds, workspaceRoot })
+          if (steerBatch.newlyActivated.length > 0) {
+            sendEvent({ agentId: 'orchestrator', type: 'steer_applied', content: JSON.stringify({ noteIds: steerBatch.newlyActivated.map(n => n.id), taskIds: batchIds }) })
+            sendEvent({ agentId: 'orchestrator', type: 'status', content: `已将 ${steerBatch.newlyActivated.length} 条运行中插话注入本批任务` })
+          }
+
           const batchScheduled = batchIds.map(id => {
             const t = tasks.find(x => x.id === id)!
             return {
@@ -603,6 +613,7 @@ export async function handleExecutionU14(
               outputSchema: t.outputSchema ?? undefined,
               batch: 0,
               sessionId: t.cliSessionId || undefined,
+              steerInstructions: formatSteerNotesForPrompt(steerBatch.notesByTaskId.get(t.id) ?? []),
             }
           })
           batchResults = await executeTaskBatch(

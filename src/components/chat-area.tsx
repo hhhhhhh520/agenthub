@@ -30,6 +30,7 @@ import {
   SlashCommandMenu,
   TaskRecoveryDialog,
 } from './chat/composer-panels'
+import { SteerQueueBar } from './chat/steer-queue-bar'
 
 const ROLE_STYLES: Record<string, { bg: string; label: string }> = {
   user: {
@@ -70,7 +71,7 @@ interface HeaderTask {
 }
 
 export function ChatArea({ sessionId, sessionType }: { sessionId: string | null; sessionType?: string }) {
-  const { messages, streaming, loading, send, stop, loadMessages, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls } = useChat(sessionId)
+  const { messages, streaming, loading, send, stop, steer, dismissSteer, steerNotes, steering, loadMessages, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls } = useChat(sessionId)
   const [input, setInput] = useState('')
   const [agentNames, setAgentNames] = useState<string[]>([])
   const [agentColorMap, setAgentColorMap] = useState<Record<string, string>>({})
@@ -185,12 +186,12 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
       const detail = (ev as CustomEvent<{ sessionId?: string; message?: string }>).detail
       if (!detail || detail.sessionId !== sessionId) return
       const text = detail.message?.trim()
-      if (!text || streaming) return
+      if (!text || loading) return
       void send(text)
     }
     window.addEventListener('agenthub:quick-send', onQuickSend)
     return () => window.removeEventListener('agenthub:quick-send', onQuickSend)
-  }, [sessionId, streaming, send])
+  }, [sessionId, loading, send])
 
   const effectivePhase = phase !== 'idle' ? phase : (sessionMeta?.phase || 'idle')
 
@@ -354,6 +355,19 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
   }
 
   const handleSend = () => {
+    if (loading) {
+      const steerText = input.trim()
+      if (!steerText || steering) return
+      void steer(steerText).then(res => {
+        if (res.ok) {
+          setInput('')
+          toast.success('已加入运行中插话队列，将在下批任务或重试生效')
+        } else {
+          toast.error(res.error || '发送插话失败')
+        }
+      })
+      return
+    }
     if (attachments.some(a => a.uploading)) {
       toast.error('附件仍在上传中，请稍候')
       return
@@ -590,11 +604,18 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
         pendingPermissions={pendingPermissions}
         onRespond={respondPermission}
       />
+      <SteerQueueBar
+        notes={steerNotes}
+        running={loading}
+        onDismiss={(noteId) => {
+          void dismissSteer(noteId)
+        }}
+      />
       <div className="border-t p-3">
-        {showCommands && (
+        {showCommands && !loading && (
           <SlashCommandMenu input={input} onSelect={handleCommandSelect} />
         )}
-        {showMentions && (
+        {showMentions && !loading && (
           <MentionPickerMenu
             agentNames={agentNames}
             mentionQuery={mentionQuery}
@@ -614,11 +635,22 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
             value={input}
             onChange={handleInputChange}
             onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleSend()}
-            placeholder="输入消息…（/ 命令，@智能体名 指定执行，@所有人 讨论）"
-            disabled={loading}
+            placeholder={loading
+              ? '运行中可随时插话纠偏…（将在下批任务或重试生效，不中断当前执行）'
+              : '输入消息…（/ 命令，@智能体名 指定执行，@所有人 讨论）'}
           />
           {loading ? (
-            <Button onClick={stop} variant="destructive" size="sm">停止</Button>
+            <>
+              <Button
+                onClick={handleSend}
+                disabled={!input.trim() || steering}
+                variant="secondary"
+                size="sm"
+              >
+                {steering ? '入队中...' : '插话'}
+              </Button>
+              <Button onClick={stop} variant="destructive" size="sm">停止</Button>
+            </>
           ) : (
             <Button onClick={handleSend} disabled={!input.trim()} size="sm">发送</Button>
           )}

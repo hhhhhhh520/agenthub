@@ -10,6 +10,8 @@ export interface ScheduledTask {
   batch: number
   /** Per-task CLI/ACP resume identifier (Task.cliSessionId). */
   sessionId?: string
+  /** Active mid-flight steer instructions queued by the user for this batch/run. */
+  steerInstructions?: string
 }
 
 export function topologicalSort(tasks: ScheduledTask[]): ScheduledTask[] {

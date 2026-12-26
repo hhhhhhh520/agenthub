@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { Activity, BookOpen } from 'lucide-react'
+import { Activity, BookOpen, GitBranch } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import { ProviderImportDialog } from '@/components/provider-import-dialog'
 import { TaskCard } from '@/components/task-card'
 import { TaskTraceDialog, type TraceEntry } from '@/components/task-trace-dialog'
 import { TaskDiffDialog } from '@/components/task-diff-dialog'
+import { AcceptAllDialog } from '@/components/accept-all-dialog'
 import { SessionRunsDrawer, type SessionRunsPayload } from '@/components/session-runs-drawer'
 import { ProjectMemoryDrawer, type SessionMemoryPayload } from '@/components/project-memory-drawer'
 import { parseReviewState } from '@/lib/u14/review'
@@ -68,6 +69,7 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
   const [traceTask, setTraceTask] = useState<Task | null>(null)
   const [diffTask, setDiffTask] = useState<Task | null>(null)
+  const [acceptAllOpen, setAcceptAllOpen] = useState(false)
   const [runsDrawerOpen, setRunsDrawerOpen] = useState(false)
   const [memoryDrawerOpen, setMemoryDrawerOpen] = useState(false)
   const [runsBadge, setRunsBadge] = useState<{ attempts: number; resumable: boolean; budgetExceeded: boolean }>({
@@ -92,6 +94,7 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   useEffect(() => {
     sessionIdRef.current = sessionId
     setRedoPollFast(false)
+    setAcceptAllOpen(false)
     setRunsDrawerOpen(false)
     setMemoryDrawerOpen(false)
     setRunsBadge({ attempts: 0, resumable: false, budgetExceeded: false })
@@ -217,6 +220,11 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
     }
     return map
   }, [tasks])
+
+  const pendingAcceptCount = useMemo(
+    () => tasks.filter(t => t.status === 'completed' && reviewStatuses.get(t.id) === 'pending').length,
+    [tasks, reviewStatuses],
+  )
 
   const { batches, systemTasks } = useMemo(() => splitTaskBoard(tasks), [tasks])
   const boardSummary = useMemo(() => summarizeTaskBoard(tasks), [tasks])
@@ -385,6 +393,17 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
               ) : (
                 <>
                   <TaskProgress summary={boardSummary} />
+                  {sessionId && pendingAcceptCount > 0 && (
+                    <Button
+                      variant="default"
+                      size="sm"
+                      className="w-full h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                      onClick={() => setAcceptAllOpen(true)}
+                    >
+                      <GitBranch className="h-3.5 w-3.5" />
+                      一键合入全部 ({pendingAcceptCount})
+                    </Button>
+                  )}
 
                 {batches.map(({ batch, tasks: batchTasks }) => {
                   const batchSummary = summarizeTasks(batchTasks)
@@ -598,6 +617,12 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
         sessionId={sessionId || ''}
         taskId={diffTask?.id || null}
         onReviewed={() => setRedoPollFast(v => !v)}
+      />
+      <AcceptAllDialog
+        open={acceptAllOpen}
+        onOpenChange={setAcceptAllOpen}
+        sessionId={sessionId || ''}
+        onAccepted={() => setRedoPollFast(v => !v)}
       />
       <SessionRunsDrawer
         open={runsDrawerOpen}

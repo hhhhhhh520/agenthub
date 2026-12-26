@@ -122,7 +122,7 @@
 - [x] `POST .../rollback` 回滚已 accept 任务（cascade + 全量预检/备份 + 操作日志）
 - [x] UI：TaskCard review badge + TaskDiffDialog + Accept/Reject/Rollback 接线
 - [x] 已接入“补声明并重做”。任务因 `no_declared_files` 无法合入时，可在 Diff 对话框中补填文件后重做。
-- [ ] `accept all` 便捷入口（可选）
+- [x] `accept all` 便捷入口（按拓扑序一键合入 + 可选独立 Git 分支提交与 Proof 验收摘要 PR：`GET/POST /api/sessions/[id]/tasks/accept-all` + `AcceptAllDialog`）
 - [x] 冲突检测与提示
 - [x] 任务级回滚：单任务 / 下游任务 / 已 accept 保护
 - [x] 已 accept 的任务不被误回滚

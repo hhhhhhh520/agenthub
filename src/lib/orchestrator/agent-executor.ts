@@ -367,6 +367,10 @@ export async function executeTaskBatch(
             })
             .filter((d): d is NonNullable<typeof d> => !!d)
 
+          const steerConstraint = task.steerInstructions?.trim()
+            ? `<mid_flight_steer>\n[用户运行中插话纠偏 — 最高优先级，如与既有方案冲突以此为准]\n${escapeContractTags(task.steerInstructions.trim())}\n</mid_flight_steer>\n\n`
+            : ''
+
           const AUTHORITATIVE_HEADER =
             '<authoritative_input>\n' +
             '以下是 orchestrator 本轮注入的权威输入(依赖产出 + 任务边界 + 任务描述)。\n' +
@@ -374,7 +378,7 @@ export async function executeTaskBatch(
           const AUTHORITATIVE_FOOTER = '\n</authoritative_input>'
           const MAX_PROMPT_LEN = hasCodeSkeleton ? 12_000 : 4_000
           const wrapperLen = AUTHORITATIVE_HEADER.length + AUTHORITATIVE_FOOTER.length
-          const tailLen = (fileConstraint + sharedTruthConstraint + projectMemoryConstraint + safeDescription + schemaHint + completionGuard).length
+          const tailLen = (fileConstraint + sharedTruthConstraint + projectMemoryConstraint + steerConstraint + safeDescription + schemaHint + completionGuard).length
           const depBudget = Math.max(0, MAX_PROMPT_LEN - wrapperLen - tailLen)
           const composedDeps = composeDependencyPrefix(depParts, depBudget)
           if (composedDeps.truncated) {
@@ -387,6 +391,7 @@ export async function executeTaskBatch(
             + fileConstraint
             + sharedTruthConstraint
             + projectMemoryConstraint
+            + steerConstraint
             + safeDescription
             + schemaHint
             + completionGuard

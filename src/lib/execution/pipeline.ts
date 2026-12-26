@@ -1,4 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { prisma } from '@/lib/db'
+import {
+  collectAndActivateSteerNotesForBatch,
+  formatSteerNotesForPrompt,
+} from '@/lib/contracts/session-steer'
 import { executeTaskBatch, type PriorTaskMeta } from '@/lib/orchestrator'
 import { enforceFileOverlap } from '@/lib/orchestrator/scheduler'
 import { getGitSnapshotDetailed } from '@/lib/services/shadow-git'
@@ -199,6 +204,7 @@ export async function handleExecution(
     sendEvent({ agentId: 'orchestrator', type: 'text', content: message })
   }
 
+  const legacyRunId = randomUUID()
   while (hasProgress && iteration < MAX_ITERATIONS) {
     if (isSessionCancelled(sessionId)) {
       cancelled = true
@@ -300,6 +306,18 @@ export async function handleExecution(
       if (batchTasks.length === 0) {
         results = new Map()
       } else {
+      const steerBatch = collectAndActivateSteerNotesForBatch({
+        sessionId,
+        runId: legacyRunId,
+        batchTaskIds: batchTasks.map(t => t.id),
+      })
+      if (steerBatch.newlyActivated.length > 0) {
+        sendEvent({
+          agentId: 'orchestrator',
+          type: 'steer_applied',
+          content: JSON.stringify({ noteIds: steerBatch.newlyActivated.map(n => n.id), taskIds: batchTasks.map(t => t.id) }),
+        })
+      }
       const batchOutcome = await executeTaskBatch(
         batchTasks.map(t => ({
           id: t.id,
@@ -309,6 +327,7 @@ export async function handleExecution(
           declaredFiles: JSON.parse(t.declaredFiles || '[]'),
           batch: 0,
           sessionId: t.cliSessionId || memberSessionMap.get(t.assignedAgentId || '') || undefined,
+          steerInstructions: formatSteerNotesForPrompt(steerBatch.notesByTaskId.get(t.id) ?? []),
         })),
         agents.map(a => {
           const task = tasks.find(t => t.assignedAgentId === a.id)

@@ -9,6 +9,7 @@ import { maybeAutoTitleSession } from '@/lib/services/session-title'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
 import { hasLoneSurrogates } from '@/lib/utils'
+import { getExecutionDeadlineMs } from '@/lib/contracts/workspace-config'
 import type { TaskAttachment } from '@/lib/adapter/types'
 
 export async function POST(
@@ -196,8 +197,9 @@ export async function POST(
     }
 
     const encoder = new TextEncoder()
-    const SSE_TIMEOUT_MS = 60 * 60_000
-    const globalDeadline = Date.now() + 50 * 60 * 1000
+    const executionDeadlineMs = getExecutionDeadlineMs()
+    const SSE_TIMEOUT_MS = Math.max(60 * 60_000, executionDeadlineMs + 10 * 60_000)
+    const globalDeadline = Date.now() + executionDeadlineMs
     // 2C: Execute in durable background SessionRunner decoupled from this HTTP SSE
     // response. Closing/aborting/timing out this stream only unsubscribes from
     // SessionEventBus; SessionRunner keeps running, flushes EventLogger, and owns releaseLock().
