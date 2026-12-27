@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-26）：**199 个测试文件（197 passed / 2 skipped）/ 1,781 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-26）：**204 个测试文件（202 passed / 2 skipped）/ 1,800 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -50,6 +50,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `plan-satisfiability.test.ts`、`shared-truth-and-prompt-budget.test.ts`、`architect-plan-persist.test.ts` — Phase 2.10 P0：验收命令可满足性/allowedScopes/`TASK_TOO_LARGE`/schema 默认 soft/32k 规格、全语言围栏架构落盘与依赖块配额截断、预设角色去技术栈
 - `spec-requirements.test.ts`、`structured-result-channel.test.ts`、`browser-smoke.test.ts` — Phase 2.10 交付质量闭环：规格 `###`/编号 `##` 需求自动派生、MCP `submit_task_result` 独立通道与业务型 2B 确定性回退、真实无头浏览器布局/控制台验证（复现 B3-Go `.compare-tray` 出屏与 favicon 404）
 - `run-ledger-and-queue.test.ts`、`project-memory.test.ts`、`api-session-memory.test.ts` — 阶段 B 运行时、记忆与接口：不可变 Run/Attempt 账本、ACP 用量提取与预算熔断、90 分钟可配执行上限与持久队列租约回收、`GET /api/sessions/[id]/runs`、`GET/PUT/DELETE /api/sessions/[id]/memory`、项目级 `.agenthub/{MEMORY.md,skills/*.md}` 与外置跨会话排坑记忆
+- `accept-all.test.ts`、`mid-flight-steer.test.ts` — 一键拓扑 `Accept All`（脏工作区护栏、独立 Git 分支提交、首任务冲突删空分支、Proof 摘要 PR）与无锁运行中插话纠偏（持会话锁即时入队/撤回、`runId` 隔离、预算截断下 `<mid_flight_steer>` 保全）
 - `explicit-intent.test.ts`、`transient-failure.test.ts` — 显式创建 Agent / 继续执行 / 确认执行确定性 action 表；运行期瞬时失败分类与非瞬时失败隔离
 
 ### adapters（ACP / 进程生命周期 / 权限）
@@ -113,6 +114,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `event-log.test.ts`、`event-log-seq.test.ts`、`event-log-replay-order.test.ts`、`event-log-wiring.test.ts`
 - `architecture-phase-guard.test.ts`、`architecture-cohesion-coupling.test.ts`、`ci-coverage-gate.test.ts`
 - `api-safety.test.ts`、`http-error.test.ts`、`url-safety.test.ts`、`utils.test.ts`
+- `team-access-auth.test.ts`、`team-config.test.ts`、`team-webhook.test.ts` — 小团队内网共用三件套：`AGENTHUB_ACCESS_TOKEN` / `AGENTHUB_READONLY_TOKEN` 门禁与 HttpOnly 签名 Cookie、无密钥 `.agenthub/team-config.json` 导出导入、飞书/钉钉/Slack/通用 HMAC 签名 Webhook 与 SSRF 护栏
 - `p5-config.test.ts`（只校验实验配置，不跑 p5 harness）
 
 ### u14（隔离工作区 / 审查恢复）

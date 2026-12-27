@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-12-26）：**199 个测试文件（197 passed / 2 skipped）/ 1,781 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9 任务执行可信化 v1（`TaskContract` + `Proof of Done` + `u14/lifecycle.ts` + `VERIFY_TARGETS` 定向跨栈回退）、P0–P2 代码瘦身、高内聚低耦合分层解耦，以及 2B/2A/2C 已全部落地；Phase 2.10 P0 Batch 1–3 与 B1/B2 实测两轮根治加固已落地；2026-12-26 B3-Go 零人工修补 + 1 次「继续执行」走通 `done`（10/10 Proof PASS、9/9 Accept、独立 pytest 320 / vitest 120 / build 与 API/SSE 冒烟通过，[报告](reports/2026-12-26-phase210-ab-eval-b3-go/README.md)），全仓底盘对抗式审查 30 项缺陷已按 Batch A/B/C 全部清零（`76a38fe` / `63bb917` / `b4d15e1`，[审查报告](reports/2026-12-26-chassis-code-review/README.md)），随后补齐规格需求自动派生、MCP `submit_task_result` 结构化结果通道、`scripts/browser-smoke.mjs` 真浏览器布局验证左移（`44326c4`）、不可变 Run/Attempt 账本、预算熔断、90m 可配上限/队列租约、`/api/sessions/[id]/runs` 及项目级技能/跨会话排坑记忆（`49f3c0c`），并将运行账本与项目记忆抽屉及 `/api/sessions/[id]/memory` 接入前端任务面板（`dce8149`），不宣称全自动交付。
+> 当前基线（2026-12-26）：**204 个测试文件（202 passed / 2 skipped）/ 1,800 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept/一键拓扑 Accept All 建分支）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9/2.10、全仓 30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、运行账本/队列/项目记忆与抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` 与无锁 `Mid-flight Steer`（`33881c3`）、B4-Go 全 OpenCode Go 0 修补 0 续跑直达 `done` 且 API/UI 双视口 100% 全绿实证（[B4-Go 报告](reports/2026-12-26-phase210-ab-eval-b4-go/README.md)），以及小团队局域网门禁/无密钥团队模板共享/Webhook 通知（`7c6fffa`）均已落地；仍不宣称三平台工具限制等价或超大型存量库全自动交付。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -109,9 +109,10 @@ handleExecution（默认 U14：src/lib/execution/u14-pipeline.ts；off 回退 pi
 | [`src/lib/u14/actions.ts`](../src/lib/u14/actions.ts) | 任务级 Accept / Reject / Rollback |
 | [`src/lib/u14/reconcile.ts`](../src/lib/u14/reconcile.ts) | 启动恢复、孤儿工作区、缩短目录识别 |
 | [`src/lib/execution/u14-pipeline.ts`](../src/lib/execution/u14-pipeline.ts) | U14 主循环编排（子职责在 `execution/u14/{graph-helpers,task-review-stage,verification-rollback}.ts`） |
-| [`src/components/task-diff-dialog.tsx`](../src/components/task-diff-dialog.tsx) | 任务 Diff / Accept / Reject / Rollback UI |
+| [`src/components/task-diff-dialog.tsx`](../src/components/task-diff-dialog.tsx) | 任务 Diff / Accept / Reject / Rollback UI（批量拓扑合入见 `accept-all-dialog.tsx`） |
 | [`src/components/session-runs-drawer.tsx`](../src/components/session-runs-drawer.tsx) | 运行账本、队列断点续跑、耗时/Token/成本遥测抽屉（`/api/sessions/[id]/runs`） |
 | [`src/components/project-memory-drawer.tsx`](../src/components/project-memory-drawer.tsx) | 项目记忆（`.agenthub/MEMORY.md`）编辑、仓库技能与跨会话排坑经验抽屉（`/api/sessions/[id]/memory`） |
+| [`src/proxy.ts`](../src/proxy.ts) · `src/app/(dashboard)/team/page.tsx` | 可选局域网访问门禁（管理员/只读口令）、仓库级零密钥团队配置共享与飞书/钉钉/Slack Webhook 通知 |
 
 > 不要先读：`PROGRESS.md` 全文、20+ handoff、`experiments/p5`、`docs/archive`。它们是历史或实验记录，不是当前主链路。
 
@@ -152,7 +153,7 @@ handleExecution（默认 U14：src/lib/execution/u14-pipeline.ts；off 回退 pi
 | 任务完成语义（Phase 2.9） | ✅ 单任务已证明 | `pending → in_progress → reviewing → completed`；经 `task-proof.ts` 校验文件落盘、三态 diff、schema、`blocked_reason` 与真实命令退出码并落盘 `proof.json`；跨栈验证失败支持 `VERIFY_TARGETS` 定向回退，仍不宣称全自动一次交付大型复杂项目 |
 | outputSchema | ✅ 默认软校验 / 显式 hard 可选 | Plan Compiler 编译的任务默认 `TaskContract.acceptance.schemaMode='soft'`（显式 `schema_mode:"hard"` 仍按硬门执行）；交付真实性由 `verifyTaskProof` 的文件存在/diff/真实命令退出码硬兜底，`blocked_reason` 始终独立强解析；legacy 路径保持软警告 + 结构化监控纠偏 |
 | preflight 命令 | ⚠️ 默认关闭 | `EXPERIMENT_PREFLIGHT_VERIFY=on` 才执行；只记 trace，不纠偏 |
-| 认证 / 多用户 | ❌ 无 | 只在本机运行；不要公网暴露 |
+| 认证 / 多用户 | 🟡 最小局域网门禁 | 未设环境变量时本机免登；设置 `AGENTHUB_ACCESS_TOKEN` / `AGENTHUB_READONLY_TOKEN` 后由 `src/proxy.ts` 启用 Cookie/Bearer 双级校验（只读 403 拦截写操作）；非多租户 SaaS，勿直接裸暴露公网 |
 
 完整逐条核对见 [FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -195,7 +196,7 @@ npm run build
 node scripts/check-doc-links.mjs   # 文档相对链接检查
 ```
 
-- 只在本机使用；当前没有认证。
+- 默认本机免登（绑定 `127.0.0.1`）；局域网共用请设置 `AGENTHUB_ACCESS_TOKEN`（及可选 `AGENTHUB_READONLY_TOKEN`）再监听 `0.0.0.0`。
 - 测试在 Windows 上有平台假设（进程信号、路径、opencode 虚拟路径）；CI 跑 `windows-latest`。
 - `experiments/p5` 用自己的 vitest config 和独立 DB，不要用根 `npm test` 跑。
 
@@ -207,4 +208,4 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 2. U14 核心与收尾批次代码已实现，**默认开启**；固定输入真实 CLI Run11/24/25 3/3 PASS。`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。
 3. ACP 三助手是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
 4. Phase 2.9（TaskContract / Proof of Done / Resource Ownership）已落地 v1 并完成三模型复跑校验与定向跨栈回退复验（`VERIFY_TARGETS` 实测定向重置 3/5 上游、保留 2 个健康后端零重跑，4 核心任务 Accept 写回后实跑全栈测试与构建全绿）。设计见 [任务执行契约](design/task-execution-contract.md)，报告见 [Phase 2.9 评测报告](reports/2026-12-06-phase29-three-model-eval/README.md) 与 [定向跨栈回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)。
-5. 下一步（2026-12-26）：先按 [2026-12-26 底盘审查报告](reports/2026-12-26-chassis-code-review/README.md) 分批清零 30 项潜在底盘缺陷（Batch A Windows 进程/MCP/命令包装与权限敏感路径护栏 → Batch B U14 事务与状态机 → Batch C 解析/路由/单例与 P2）；再补齐 Phase 2.10 剩余项（规格小节需求派生、结构化结果独立通道、完整路由确定化、真实浏览器布局验证左移、业务型 2B 实跑、模型/预算/运行层）。B1/B2/B3/B3-Go 实测与调研依据见 [B3-Go 报告](reports/2026-12-26-phase210-ab-eval-b3-go/README.md)、[任务失败根因调研](reports/2026-12-25-why-tasks-fail-root-cause/README.md)、[主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md)。平台化（跨平台与一键启动、多用户/RBAC/沙箱/集成/记忆技能）按差距报告 P1/P2 分阶段推进；仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成大型复杂项目”，不做 P2–P6 独立重构。
+5. 下一步（2026-12-26）：底盘审查 30 项缺陷（[审查报告](reports/2026-12-26-chassis-code-review/README.md)）、交付质量三件套、运行账本/项目记忆抽屉、一键拓扑 `Accept All` + 无锁 `Mid-flight Steer`、B4-Go 全 OpenCode Go 0 修补全栈全绿终验（[B4-Go 报告](reports/2026-12-26-phase210-ab-eval-b4-go/README.md)）及小团队局域网三件套已全部落地。后续按 [主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md) 推进：Mac/Linux 跨平台解绑与一键启动/Docker、可选容器或资源沙箱（Windows Job Object）、Codex 额度恢复后的三平台混编验收及 PR #2 收口合并 `master`；仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成超大型存量库”，不做 P2–P6 独立重构。

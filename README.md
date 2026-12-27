@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1781%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1800%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -29,9 +29,9 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 
 它不是模型，也不是 IDE，而是 **agent CLI 之上的编排与边界控制层**：负责选人、拆任务、串行执行、文件边界审计、权限审批和失败重试。
 
-**适合：** 已经在用 Claude Code / OpenCode / Codex，想让多个 Agent 围绕同一个仓库协作的开发者；尤其适合 Windows 用户（测试跑在 `windows-latest`）。
+**适合：** 已经在用 Claude Code / OpenCode / Codex，想让多个 Agent 围绕同一个仓库协作的个人开发者或 2–5 人小团队；尤其适合 Windows 用户（测试跑在 `windows-latest`）。
 
-**不适合：** 需要多租户、企业权限或公网部署的团队——当前是单用户、本地运行，没有认证。
+**不适合：** 需要多租户 SaaS、企业 SSO/RBAC 或公网直接暴露的场景——提供可选局域网双口令门禁，但无多用户账号体系。
 
 ## 核心能力
 
@@ -39,7 +39,8 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **先对齐再执行** — PM 确认需求 → 架构师拆解 → Agent 提问澄清；拆解失败 3 次硬停转人工。
 - **任务契约与交付证明（Phase 2.9 / 2.10 P0）** — 架构师输出经 `Plan Compiler` 编译为 `TaskContract`（校验需求覆盖、角色工具能力、文件重叠、验收命令可满足性——测试命令必须声明对应生态测试文件、构建必须声明 `package.json`/Vite `index.html`，失败直接报 `PLAN_INVALID`；并行任务支持互斥 `allowedScopes` 目录范围）；U14 路径经 `pending → in_progress → reviewing → completed` 校验文件存在、三态 diff、`blocked_reason`、schema（默认 soft，显式 hard 可选）与验收命令真实退出码并落盘 `proof.json`；常规失败保留 worktree + CLI 会话做增量修复，同因两连败止损 `failed`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树（短 taskId 不参与全机匹配、排除宿主祖先链；不宣称全自动一次交付大型复杂项目）。
 - **文件边界审计** — 每批任务后做影子 git diff；未声明的敏感路径让整批失败，普通越界只告警或隔离（不删除），共享目录文件不自动删除。
-- **任务级隔离与审查（默认开启）** — 任务在私有 git worktree 执行，Accept 才写回 `projectDir`；支持任务级 Diff / Reject / Rollback。固定输入真实 CLI Run6/7/8 3/3 PASS；`AGENTHUB_U14_ISOLATION=off` 可回退到直接写项目目录。
+- **任务级隔离、一键拓扑合入与运行中插话（默认开启）** — 任务在私有 git worktree 执行，Accept 才写回 `projectDir`；支持单任务 Diff/Reject/Rollback，以及一键拓扑 `Accept All`（可选在干净工作区新建独立 Git 分支精准提交并生成附带 `proof.json` 验收摘要的 PR）；执行期间支持无锁运行中插话纠偏（Mid-flight Steer，下批/重试即时注入且可随时撤回）；`AGENTHUB_U14_ISOLATION=off` 可回退到直接写项目目录。
+- **运行账本、项目记忆与小团队共用（`/team`）** — 右侧任务栏提供「运行账本」（不可变尝试记录、ACP token/耗时聚合、预算熔断、90 分钟可配上限与断点续跑）与「项目记忆」（`.agenthub/{MEMORY.md,skills/*.md}` 在线编辑与跨会话排坑自动沉淀）；`/team` 提供可选局域网访问门禁（`AGENTHUB_ACCESS_TOKEN` / `AGENTHUB_READONLY_TOKEN`）、无密钥仓库级团队模板导入导出（`.agenthub/team-config.json`）及飞书/钉钉/Slack 完工与熔断 Webhook 通知。
 - **三助手统一 ACP（唯一接法）** — Claude Code + OpenCode + Codex 统一走 ACP v1；旧 Claude/OpenCode CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。转接程序安装在项目外，启动时不自动下载。
 - **角色身份与权限护栏** — Agent 以角色名发言，不复述 CLI 身份；ACP 支持逐次确认与 default/auto，身份/平台变更会清旧会话。
 - **会话管理** — 搜索、按项目/时间分组、重命名、首条消息自动标题、批量归档/删除。
@@ -73,7 +74,7 @@ npm run dev
 
 ## 安全模型
 
-- **无认证，按本机单用户设计。** `npm run dev` 绑定 `127.0.0.1`；不要用 `npm start` 把服务暴露到局域网/公网，除非先补认证。
+- **默认本机免登，支持可选局域网门禁。** `npm run dev` 绑定 `127.0.0.1`；如需在局域网或内网开发机给队友共用，请先设置 `AGENTHUB_ACCESS_TOKEN`（及可选只读 `AGENTHUB_READONLY_TOKEN`）启用 Cookie/Bearer 拦截，再监听 `0.0.0.0`；仍不建议裸暴露公网。
 - **Agent 有真实文件/命令权限。** 它会在你指定的项目目录里读写文件并执行命令；Claude Code / OpenCode / Codex 均支持 `default` 逐次确认或 `auto`。只对可信仓库使用。
 - **不要公开贴密钥。** 请通过 [SECURITY.md](SECURITY.md) 的私密渠道报告，不要公开贴 API Key 或可直接利用的细节。完整威胁模型见 [docs/security/threat-model.md](docs/security/threat-model.md)。
 
@@ -99,14 +100,14 @@ npm test          # Vitest 全量 + 覆盖率
 npm run test:e2e  # Playwright UI E2E
 ```
 
-基线（2026-12-26）：**193 个测试文件（191 passed / 2 skipped），1,759 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
+基线（2026-12-26）：**204 个测试文件（202 passed / 2 skipped），1,800 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
 
 ## 路线
 
-- [x] 多 Agent 编排、Contract v1、文件边界审计、ACP 三助手统一接入、U14 任务级隔离与 Phase 2.9 交付证明
+- [x] 多 Agent 编排、Contract v1、文件边界审计、ACP 三助手统一接入、U14 任务级隔离与一键拓扑建分支合入、Phase 2.9/2.10 交付证明与 B4-Go 全 OpenCode Go 全栈全绿实证、小团队局域网门禁/模板共享/Webhook
+- [ ] macOS / Linux 跨平台适配与一键启动 / Docker 分发
+- [ ] 可选容器或资源沙箱（Windows Job Object / Docker）与三平台混编终验
 - [ ] 发布 v0.1.0 GitHub Release 与升级说明
-- [ ] 多用户隔离与认证（团队/公网部署前）
-- [ ] macOS / Linux 验证
 
 ## 文档
 
@@ -116,7 +117,7 @@ npm run test:e2e  # Playwright UI E2E
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3 分钟演示视频](docs/demo/agenthub-demo-3min.mp4)（2:03，中文旁白）
 - [3 分钟 Demo 脚本](docs/demo-3min.md)
-- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 U14 3/3 PASS；Phase 2.8 ACP 三助手已是唯一接法；Phase 2.9 任务执行可信化 v1；Phase 2.10 P0 与 B1/B2 实测加固已落地；2026-12-26 B3-Go 达成 `done` + 9/9 Accept + 独立测试与 API 冒烟通过（UI 布局验证待补），同日 30 项底盘审查缺陷已按 Batch A/B/C 清零
+- [下一阶段 TODO](docs/TODO-NEXT.md) — Phase 2.7 U14、Phase 2.8 ACP 三助手、Phase 2.9/2.10 交付质量与 30 项底盘清零、一键拓扑 `Accept All` / `Mid-flight Steer`、[B4-Go 全 OpenCode Go 0 修补全栈全绿终验](docs/reports/2026-12-26-phase210-ab-eval-b4-go/README.md) 及小团队内网三件套均已落地
 - [任务执行契约](docs/design/task-execution-contract.md) — TaskContract / Plan Compiler / Proof of Done / Resource Ownership（[Phase 2.9 三模型复跑评测](docs/reports/2026-12-06-phase29-three-model-eval/README.md)）
 - [ACP 三助手接入设计](docs/design/acp-agent-transport.md) — 统一 ACP v1、恢复标识、权限/停止/MCP 差异
 - [ACP 三助手真实验收（2026-11-22）](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论；Codex 任意工具白名单已按 C 接受差异
