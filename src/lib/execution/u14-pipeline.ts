@@ -52,6 +52,7 @@ import type { TaskContract } from '@/lib/contracts/task-contract'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
 import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
 import { enforceSystemVerification } from '@/lib/execution/verification-gate'
+import { notifySessionExecutionOutcome } from '@/lib/services/webhook-dispatch'
 import { buildTaskAttemptDescription } from '@/lib/execution/retry-input'
 import { extractUpstreamCodeSkeleton } from '@/lib/execution/code-skeleton'
 import {
@@ -165,17 +166,28 @@ export async function handleExecutionU14(
     })
   } catch { /* best effort durable checkpoint */ }
   const finalizeQueue = (status: Exclude<QueueRunStatus, 'running'>, lastError?: string) => {
+    const completedCount = countCompleted()
     try {
       markQueueRunFinished({
         sessionId,
         runId,
         status,
-        completedCount: countCompleted(),
+        completedCount,
         totalCount: tasks.length,
         lastError,
         workspaceRoot,
       })
     } catch { /* best effort */ }
+    if (status !== 'cancelled' && status !== 'interrupted') {
+      void notifySessionExecutionOutcome({
+        sessionId,
+        event: status,
+        completedCount,
+        totalCount: tasks.length,
+        errorDetail: lastError,
+        workspaceRoot,
+      })
+    }
   }
   const cleanupDeferredTaskIds = new Set<string>()
   /** Original per-task baseline sha & dependency commit fingerprint for reused incremental worktrees. */

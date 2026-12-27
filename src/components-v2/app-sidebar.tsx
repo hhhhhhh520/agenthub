@@ -1,7 +1,8 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import { useMounted } from "@/lib/hooks/use-mounted"
 import {
@@ -9,10 +10,10 @@ import {
   FolderKanban,
   Bot,
   BarChart3,
+  Users,
+  LogOut,
   Sun,
   Moon,
-  ChevronsLeft,
-  ChevronsRight,
 } from "lucide-react"
 import {
   Sidebar,
@@ -33,12 +34,33 @@ const navItems = [
   { title: "项目", href: "/projects", icon: FolderKanban },
   { title: "智能体", href: "/agents", icon: Bot },
   { title: "流程分析", href: "/analytics", icon: BarChart3 },
+  { title: "团队协作", href: "/team", icon: Users },
 ]
 
 export function AppSidebar() {
   const pathname = usePathname()
+  const router = useRouter()
   const { theme, setTheme } = useTheme()
   const mounted = useMounted()
+  const [authRole, setAuthRole] = useState<'admin' | 'readonly' | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/auth/status', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((data: { enabled?: boolean; role?: string } | null) => {
+        if (cancelled || !data?.enabled) return
+        if (data.role === 'admin' || data.role === 'readonly') setAuthRole(data.role)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/session', { method: 'DELETE' }).catch(() => {})
+    router.replace('/login')
+    router.refresh()
+  }
 
   return (
     <Sidebar collapsible="icon">
@@ -77,6 +99,18 @@ export function AppSidebar() {
 
       <SidebarFooter className="border-t p-2">
         <SidebarMenu>
+          {authRole && (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                onClick={handleLogout}
+                tooltip={authRole === 'readonly' ? '只读访问 · 点击退出登录' : '管理员 · 点击退出登录'}
+                className="w-full"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>{authRole === 'readonly' ? '退出（只读）' : '退出登录'}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
           {mounted && (
             <SidebarMenuItem>
               <SidebarMenuButton

@@ -76,7 +76,7 @@ src/
 
 - **凭证隔离**：Key 不经浏览器（`/api/providers/import` 服务端解析），GET 排除 `apiKey`（providers `maskApiKey()`），成员查询排除 `systemPrompt`，PUT 空值不覆盖凭证，baseUrl 仅 `https`/回环 `http`。
 - **Mass Assignment & 路径**：Agent PUT 禁写 `status`；Session PUT 仅限 `title/projectDir/permissionMode/isPinned/isArchived`；`/memory` 路径恒取 DB `Session.projectDir` 且拒符号链接；ACP 走绝对路径，shadow-git 走 `execFileSync` 数组（**禁 `execSync`**）；`<dependency>`/`<authoritative_input>`/`<project_memory>` 必过 `escapeContractTags()`。
-- **输入与边界**：API 校验 JSON、字段类型与 `hasLoneSurrogates`，拿锁断连 `AbortError` 返 499；附件限 10MB + MIME 白名单 + UUID + 防穿越；本机无认证，`dev` 绑 `127.0.0.1`，禁公网暴露。
+- **输入与边界**：API 校验 JSON、类型与 `hasLoneSurrogates`，拿锁断连 `AbortError` 返 499；附件限 10MB + MIME 白名单 + UUID + 防穿越；未设 `AGENTHUB_ACCESS_TOKEN` 时本机免登（`dev` 绑 `127.0.0.1`），设置后由 `src/proxy.ts` 启用 Cookie/Bearer 局域网门禁（支持 `AGENTHUB_READONLY_TOKEN` 只读 403 拦截写操作）。
 
 ## P5 受控实验开关（勿改默认值）
 
@@ -97,7 +97,9 @@ src/
 | `AGENTHUB_EXECUTION_DEADLINE_MS` | 单轮执行总时长上限（默认 90min，范围 1m–12h） |
 | `AGENTHUB_SESSION_MAX_TOKENS` / `_COST_USD` / `_ATTEMPTS` | 可选会话级预算熔断上限（批前检查，超限 fail-closed） |
 | `AGENTHUB_ACP_IDLE_TIMEOUT_MS` | ACP 无数据静默超时（默认 6min） |
-| `AGENTHUB_OPENCODE_INHERIT_USER_CONFIG` | OpenCode 继承宿主全局配置逃生门（默认隔离，`on` 继承） |
+| `AGENTHUB_ACCESS_TOKEN` / `_READONLY_TOKEN` | 可选局域网访问门禁（管理员 / 只读令牌；未设则免登） |
+| `AGENTHUB_WEBHOOK_URL` / `_SECRET` / `_FORMAT` | 可选飞书/钉钉/Slack/通用完工与熔断 Webhook 覆盖 |
+| `AGENTHUB_OPENCODE_INHERIT_USER_CONFIG` | OpenCode 继承宿主配置逃生门（默认隔离，`on` 继承） |
 
 ## 核心 API 路由
 
@@ -111,7 +113,8 @@ src/
 | GET | `/api/sessions/[id]/process` · `/runs` · `/api/analytics/process` | 决策轨迹、不可变运行账本/队列状态与流程挖掘 |
 | GET/PUT/DELETE | `/api/sessions/[id]/memory` | 项目 `.agenthub/MEMORY.md`、技能与跨会话排坑经验 |
 | GET/POST/PUT/DELETE | `/api/agents` · `/api/providers` · `/api/providers/db` | 智能体与服务商管理 |
-| GET/POST | `/api/config` · `/api/config/orchestrator` · `/api/config/test-connection` | 配置与连接测试 |
+| GET/POST/PUT | `/api/auth/{status,session}` · `/api/team/{config,webhook}` | 局域网门禁、无密钥团队配置导入导出与 Webhook 通知 |
+| GET/POST | `/api/config` · `/api/config/orchestrator` · `/api/config/test-connection` | 配置（掩码 `_apiKey`/`_secret`/`_token`/`team_webhook_url`）与连接测试 |
 | GET | `/api/opencode/models` · `/api/recent-dirs` | OpenCode 模型 / 最近目录 |
 
 ## 常用命令
