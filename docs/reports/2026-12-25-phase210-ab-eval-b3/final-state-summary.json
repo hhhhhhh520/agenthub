@@ -1,0 +1,1162 @@
+{
+  "report": "2026-12-26 Phase 2.10 P0 B3 eval (blocked attempt: external OpenCode free-model quota)",
+  "group": "B3 (attempt 1, aborted by external quota)",
+  "codeBaseline": "2c85563 (docs sync; code baseline c5303cf)",
+  "sandbox": "D:\\agenthub-eval-phone-pick-20261225-b3",
+  "spec": {
+    "source": "D:/agenthub-eval-phone-pick-20261126/project/EVAL_SPEC.md",
+    "copy": "D:\\agenthub-eval-phone-pick-20261225-b3\\project\\EVAL_SPEC.md",
+    "sha256": "bb46f51dc248ed93639c9fba2664d5ae44ad00bb21760a2427def4c29e58c35a",
+    "bytes": 3270
+  },
+  "environment": {
+    "databaseUrl": "file:D:/agenthub-eval-phone-pick-20261225-b3/agenthub.db",
+    "workspaceRoot": "D:/agenthub-eval-phone-pick-20261225-b3/workspaces",
+    "AGENTHUB_U14_ISOLATION": "on",
+    "AGENTHUB_MAX_PARALLEL_TASKS": "3",
+    "AGENTHUB_AGENT_TASK_TIMEOUT_MS": "1800000",
+    "AGENTHUB_ACP_IDLE_TIMEOUT_MS": "360000",
+    "AGENTHUB_OPENCODE_INHERIT_USER_CONFIG": "(unset)",
+    "server": "npx next start -H 127.0.0.1 -p 3100 (prebuilt .next at c5303cf)",
+    "spark": "llama-server.exe Spark-X2.6-4B-Q4_K_M.gguf -c 98304 -cram 1024 -fa on -ctk q8_0 -ctv q8_0 -ngl 99 --jinja --port 8012 -a spark2_5"
+  },
+  "models": {
+    "orchestrator": {
+      "platform": "opencode",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "tools": "[]",
+      "blockedByQuotaInExecution": false
+    },
+    "pm": {
+      "platform": "opencode",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ],
+      "workedInTurn1": true
+    },
+    "frontend": {
+      "platform": "opencode",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "tools": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash",
+        "Glob",
+        "Grep"
+      ],
+      "started": false
+    },
+    "backend": {
+      "platform": "opencode",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "tools": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash",
+        "Glob",
+        "Grep"
+      ],
+      "blockedByQuota": true
+    },
+    "architect": {
+      "platform": "claude-code",
+      "model": "spark2_5",
+      "baseUrl": "http://127.0.0.1:8012",
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    "tester": {
+      "platform": "claude-code",
+      "model": "spark2_5",
+      "baseUrl": "http://127.0.0.1:8012",
+      "tools": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash",
+        "Glob",
+        "Grep"
+      ]
+    },
+    "uiDesigner": {
+      "platform": "claude-code",
+      "model": "spark2_5",
+      "baseUrl": "http://127.0.0.1:8012",
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    "codex": "skipped (quota exhausted; aligned with A/B1/B2)",
+    "sparkProbe": "POST /v1/messages -> 200 before run",
+    "opencodeModels": "32 models; includes opencode/deepseek-v4.1-flash-free; also lists 21 opencode-go/* models"
+  },
+  "session": {
+    "id": "84640156-421e-4a1b-9a42-aefb0e76c458",
+    "title": "手机选购助手 — Phase 2.10 B3 实跑 2026-12-25",
+    "phase": "execution",
+    "phaseStep": "",
+    "permissionMode": "auto",
+    "projectDir": "D:\\agenthub-eval-phone-pick-20261225-b3\\project",
+    "messageCount": 5,
+    "memberCount": 5,
+    "planId": "plan-8c1a69d7fd2bf794"
+  },
+  "timelineUtc": {
+    "turn1": {
+      "post": "2026-12-26T06:35:14.546Z",
+      "streamEnd": "2026-12-26T06:35:41.245Z",
+      "elapsedSec": 27,
+      "result": "pm_confirm; phase=alignment/step=pm_confirm"
+    },
+    "confirmPm": {
+      "post": "2026-12-26T06:35:53.185Z",
+      "streamEnd": "2026-12-26T06:45:41.277Z",
+      "elapsedSec": 588,
+      "result": "architect attempt 1 JSON malformed -> repair 1/2 returned JSON-only plan -> compile OK: 12 tasks (11 contracts + 1 verify); architecture.md saved 36127 chars"
+    },
+    "turn2": {
+      "post": "2026-12-26T06:45:55.606Z",
+      "streamEnd": "2026-12-26T06:52:38.846Z",
+      "elapsedSec": 403,
+      "result": "decision execute at 06:46:08.574Z; task 3d3b4ae6 started 06:46:09.446Z, wrote docs/api-contract.md 42917 bytes, then OpenCode QuotaExceeded at 06:52:36.980Z -> task failed at 06:52:38.835Z; 11 pending; turn ended"
+    },
+    "totalWallClockMin": 17.41,
+    "planningWallClockMin": 10.45,
+    "executionWallClockMin": 6.72
+  },
+  "taskAggregate": {
+    "total": 12,
+    "businessAndContractTasks": 11,
+    "verifyTasks": 1,
+    "completed": 0,
+    "failed": 1,
+    "pending": 11,
+    "startedTasks": 1,
+    "totalStarts": 1,
+    "proofFiles": [],
+    "proofPassed": 0,
+    "proofFailedEvents": 0,
+    "correctionEvents": 0,
+    "resumePromptsSent": 0,
+    "manualInterventions": 0
+  },
+  "mechanisms": {
+    "architectureMd": {
+      "persisted": true,
+      "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\architecture.md",
+      "bytes": 51096,
+      "chars": 36128,
+      "lines": 441,
+      "headings": 15,
+      "sha256": "bf79ebe52d446c37cfa14ce74223cd55690891f9de96ddffec910fbffd6a77b7",
+      "containsPlanJsonFence": true,
+      "observation": "Saved architecture.md is the 36,127-char first architect attempt, including its malformed ```json plan fence. Attempt 1 plan JSON failed strict parse (line 96 col 772); repair 1/2 output was JSON-only, so architectureSummary fell back to preservedArchText. Not blocking; contracts compiled from repair plan."
+    },
+    "opencodeIsolation": {
+      "isolatedConfigDirExists": true,
+      "sse": {
+        "turn1-sse.log": {
+          "events": 28,
+          "toolUses": {
+            "read": 1
+          },
+          "browseHits": 0,
+          "exaHits": 0,
+          "mcpHits": 0,
+          "headlessHits": 0
+        },
+        "turn1b-confirm-sse.log": {
+          "events": 9286,
+          "toolUses": {
+            "agenthub: list_files": 1,
+            "Find": 1,
+            "Read File": 1
+          },
+          "browseHits": 0,
+          "exaHits": 0,
+          "mcpHits": 0,
+          "headlessHits": 0
+        },
+        "turn2-exec-sse.log": {
+          "events": 1408,
+          "toolUses": {
+            "read": 2,
+            "shell": 7,
+            "write": 2,
+            "edit": 6
+          },
+          "browseHits": 0,
+          "exaHits": 0,
+          "mcpHits": 0,
+          "headlessHits": 0
+        }
+      },
+      "note": "PM (turn1) and backend task (turn2) used only read/write/edit/shell/glob; architect used list_files/Find/Read; 0 browse/exa/mcp/headless hits across turn1/turn1b/turn2 SSE."
+    },
+    "planCompiler": {
+      "firstPassCompiled": false,
+      "repairAttempts": 1,
+      "repairSucceeded": true,
+      "taskCount": 12,
+      "contractCount": 11,
+      "allSchemaModeSoft": true,
+      "planInvalid": false,
+      "note": "Spark attempt 1 plan JSON was malformed (Expecting ',' delimiter: line 96 column 772); repair 1/2 returned a valid 11-task plan JSON; compilePlan OK."
+    },
+    "workBeforeBlock": {
+      "taskId": "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea",
+      "worktree": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\84640156-421e-4a1b-9a42-aefb0e76c458\\tasks\\3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea",
+      "files": {
+        "docs/api-contract.md": 42917,
+        "EVAL_SPEC.md": 3270
+      },
+      "gitStatus": "?? docs/ (uncommitted)",
+      "metaTaskBaseShas": {
+        "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea": "7d939c68bf5b8ae05b88560610ca247e66d58615"
+      },
+      "metaActiveBatch": null,
+      "proofProduced": false
+    },
+    "notExercised": [
+      "Proof of Done",
+      "incremental correction / stop-loss",
+      "transient resume / ACP idle retry",
+      "nested node_modules reuse",
+      "2A/2B/2C",
+      "Accept",
+      "independent pytest/npm test/build",
+      "uvicorn/frontend smoke",
+      "UI smoke"
+    ]
+  },
+  "blocker": {
+    "kind": "external_opencode_free_usage_limit",
+    "taskId": "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea",
+    "error": "Internal error: OpenCode Go is active. Switch to an OpenCode Go model to keep going.",
+    "providerDetail": "AI.Error.QuotaExceeded: Free usage limit reached. This workspace has OpenCode Go: switch to an OpenCode Go model to keep going (in OpenCode, /connect -> OpenCode Go, then /models). Details: https://opencode.ai/console/wrk_01KZ8ZHXHTDXRH3FCHWQAHVYHZ/go",
+    "firstSeenUtc": "2026-12-26T06:52:36.980Z",
+    "directProbeUtc": "2026-12-26T06:53:48.129Z",
+    "directProbeModel": "opencode/hy4-flash-free",
+    "directProbeResult": "Error: OpenCode Go is active. Switch to an OpenCode Go model to keep going.",
+    "agentHubBug": false,
+    "isCodeRegression": false,
+    "resumeDecision": "No 继续执行 sent: all opencode/*-free models are rejected workspace-wide; resume would fail immediately and waste the allowed resume budget."
+  },
+  "projectDir": {
+    "filesAfterRun": [
+      "EVAL_SPEC.md"
+    ],
+    "evalSpecSha256": "bb46f51dc248ed93639c9fba2664d5ae44ad00bb21760a2427def4c29e58c35a",
+    "zeroPollution": true
+  },
+  "accept": {
+    "executed": false,
+    "reason": "phase=execution, 0 completed tasks, external quota blocked; per protocol Accept not called."
+  },
+  "fullStackVerification": {
+    "pytest": null,
+    "npmInstall": null,
+    "npmTest": null,
+    "npmBuild": null,
+    "uvicorn": null,
+    "frontend": null,
+    "apiSmoke": null,
+    "uiSmoke": null,
+    "reason": "Skipped: not done; no code written back to projectDir."
+  },
+  "decisionTrace": [
+    {
+      "ts": "2026-12-26T06:35:28.285Z",
+      "decisionPoint": "handleOrchestratorDecision",
+      "inputState": {
+        "phase": "idle",
+        "phaseStep": "",
+        "state": "idle"
+      },
+      "llmProposal": {
+        "action": "align_confirm",
+        "target": null,
+        "targets": null,
+        "reason": "新开发任务尚未对齐，需先由产品经理确认 EVAL_SPEC.md 的需求理解"
+      },
+      "corrections": [],
+      "validation": {
+        "passed": true,
+        "validator": "applyTransition"
+      },
+      "actualTransition": {
+        "from": "idle",
+        "to": "align_pm",
+        "action": "align_confirm",
+        "applied": true,
+        "escalated": false
+      }
+    },
+    {
+      "ts": "2026-12-26T06:36:02.875Z",
+      "decisionPoint": "handleOrchestratorDecision",
+      "inputState": {
+        "phase": "alignment",
+        "phaseStep": "pm_confirm",
+        "state": "align_pm"
+      },
+      "llmProposal": {
+        "action": "align_decompose",
+        "target": "架构师",
+        "targets": [
+          "架构师"
+        ],
+        "reason": "用户已确认 PM 的需求理解，进入方案拆解阶段，由架构师产出架构方案与任务计划"
+      },
+      "corrections": [],
+      "validation": {
+        "passed": true,
+        "validator": "applyTransition"
+      },
+      "actualTransition": {
+        "from": "align_pm",
+        "to": "align_arch",
+        "action": "align_decompose",
+        "applied": true,
+        "escalated": false
+      }
+    },
+    {
+      "ts": "2026-12-26T06:46:08.574Z",
+      "decisionPoint": "handleOrchestratorDecision",
+      "inputState": {
+        "phase": "alignment",
+        "phaseStep": "architect_plan",
+        "state": "align_arch"
+      },
+      "llmProposal": {
+        "action": "execute",
+        "target": null,
+        "targets": null,
+        "reason": "用户明确回复确认执行，方案无疑问，直接进入执行阶段"
+      },
+      "corrections": [],
+      "validation": {
+        "passed": true,
+        "validator": "applyTransition"
+      },
+      "actualTransition": {
+        "from": "align_arch",
+        "to": "exec",
+        "action": "execute",
+        "applied": true,
+        "escalated": false
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "id": "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea",
+      "status": "failed",
+      "assignedAgent": "后端工程师",
+      "dependencies": [],
+      "declaredFiles": [
+        "docs/api-contract.md"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [
+        {
+          "ts": "2026-12-26T06:52:38.835Z",
+          "event": "error",
+          "message": "Internal error: OpenCode Go is active. Switch to an OpenCode Go model to keep going."
+        }
+      ],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.235Z",
+        "event": "contract",
+        "message": "v1 sha256:4a75adfdbd25",
+        "contract": {
+          "contractId": "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea",
+          "hash": "4a75adfdbd25fac8f1577e0a1f09c29750c29c4b37f38d7582a77c024b0981f2",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea.json"
+        }
+      },
+      "descriptionHead": "编写 docs/api-contract.md（纯文档）：(1) 数据模型 Phone 14 字段（id/brand/name/price/chipset/antutu_score/camera_score/battery_mah/charging_w/screen_size/weight_g/tags/summary"
+    },
+    {
+      "id": "8af847fa-381a-4a1a-8f64-58453db206f7",
+      "status": "pending",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea"
+      ],
+      "declaredFiles": [
+        "requirements.txt",
+        "pytest.ini",
+        "app/__init__.py",
+        "app/config.py",
+        "app/models.py",
+        "app/db.py",
+        "app/repository.py",
+        "app/seed/phones.json",
+        "tests/conftest.py",
+        "tests/test_data.py",
+        "tests/test_repository.py"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.237Z",
+        "event": "contract",
+        "message": "v1 sha256:8d432dd2c4d8",
+        "contract": {
+          "contractId": "8af847fa-381a-4a1a-8f64-58453db206f7",
+          "hash": "8d432dd2c4d85979c1fd24edb5bcd61199e880eacd5f32ec3ae52cd21b39df91",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\8af847fa-381a-4a1a-8f64-58453db206f7.json"
+        }
+      },
+      "descriptionHead": "后端骨架与数据层：requirements.txt（fastapi、uvicorn[standard]、pydantic>=2、pytest、httpx）与 pytest.ini（pythonpath=.、testpaths=tests）；app/config.py 读取 PHONEPICK_DB_PATH（默认 da"
+    },
+    {
+      "id": "b38966a1-3494-4fda-90ef-8c078b4244b9",
+      "status": "pending",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea"
+      ],
+      "declaredFiles": [
+        "frontend/package.json",
+        "frontend/index.html",
+        "frontend/vite.config.ts",
+        "frontend/tsconfig.json",
+        "frontend/vitest.setup.ts",
+        "frontend/src/main.tsx",
+        "frontend/src/vite-env.d.ts",
+        "frontend/src/types.ts",
+        "frontend/src/api/client.ts",
+        "frontend/src/__tests__/client.test.ts",
+        "frontend/src/App.tsx"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.238Z",
+        "event": "contract",
+        "message": "v1 sha256:e71a6d180d85",
+        "contract": {
+          "contractId": "b38966a1-3494-4fda-90ef-8c078b4244b9",
+          "hash": "e71a6d180d85a441eaf9443709d40a88d5e2d701e4cbc1095af8afc93117c3c6",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\b38966a1-3494-4fda-90ef-8c078b4244b9.json"
+        }
+      },
+      "descriptionHead": "前端工程骨架与 API 客户端（不依赖后端运行）。frontend/package.json（scripts：dev=vite、build=tsc --noEmit && vite build、test=vitest run；deps react/react-dom；devDeps vite、@vitejs/plugi"
+    },
+    {
+      "id": "d4e29448-2558-466e-adf2-526ebef583c6",
+      "status": "pending",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "8af847fa-381a-4a1a-8f64-58453db206f7"
+      ],
+      "declaredFiles": [
+        "app/intent.py",
+        "app/recommender.py",
+        "app/compare.py",
+        "tests/test_intent.py",
+        "tests/test_recommend.py",
+        "tests/test_compare_builder.py"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.239Z",
+        "event": "contract",
+        "message": "v1 sha256:653aded2b159",
+        "contract": {
+          "contractId": "d4e29448-2558-466e-adf2-526ebef583c6",
+          "hash": "653aded2b15912385c03dcd2ef5ec929e00edbc2b89857adf0e1af9cd42bf8d0",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\d4e29448-2558-466e-adf2-526ebef583c6.json"
+        }
+      },
+      "descriptionHead": "纯规则引擎（不读 env、不触网、不查库、不改 models.py）。app/intent.py：parse_intent(message, session_ctx=None)->Intent；预算（预算X/X元/X块/X千/Xk/不超过/最多/上限，万×10000，k/千×1000，多数字取最小）、品牌别名表（胶囊化"
+    },
+    {
+      "id": "d88d59cb-3604-4082-995f-b699f0d19ad8",
+      "status": "pending",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "b38966a1-3494-4fda-90ef-8c078b4244b9"
+      ],
+      "declaredFiles": [
+        "frontend/src/components/PhoneCard.tsx",
+        "frontend/src/components/PhoneList.tsx",
+        "frontend/src/__tests__/PhoneCard.test.tsx"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.241Z",
+        "event": "contract",
+        "message": "v1 sha256:6b6c99ce8430",
+        "contract": {
+          "contractId": "d88d59cb-3604-4082-995f-b699f0d19ad8",
+          "hash": "6b6c99ce8430dc44de8ea18ef3b22f028d64894d59189063d26df2aa43ed893f",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\d88d59cb-3604-4082-995f-b699f0d19ad8.json"
+        }
+      },
+      "descriptionHead": "手机卡片与列表组件（受控展示，不访问网络）。src/components/PhoneCard.tsx：props {phone: PhoneRecommendation, selected: boolean, onToggle(id): void}，展示名称、品牌、价格（¥ 千分位）、芯片、安兔兔跑分（万）、影像评分、"
+    },
+    {
+      "id": "27a7d47c-f6f0-4f6d-9ca6-f0b789a92c85",
+      "status": "pending",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "d4e29448-2558-466e-adf2-526ebef583c6"
+      ],
+      "declaredFiles": [
+        "app/content.py",
+        "app/llm.py",
+        "tests/test_content.py",
+        "tests/test_llm_fallback.py"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.242Z",
+        "event": "contract",
+        "message": "v1 sha256:281b22f20ae7",
+        "contract": {
+          "contractId": "27a7d47c-f6f0-4f6d-9ca6-f0b789a92c85",
+          "hash": "281b22f20ae7b961cec4e7a4df23f38d055c2e48611093d04f33810649629ca0",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\27a7d47c-f6f0-4f6d-9ca6-f0b789a92c85.json"
+        }
+      },
+      "descriptionHead": "文案与 LLM 降级（不改 models.py）。app/content.py：render_content(intent, recommendations, question, compare)->list[str]（纯规则模板，按句切分 1–n 段；有结果时包含预算/品牌/场景说明与每款理由；无结果时说明原因与放宽"
+    },
+    {
+      "id": "ceb6821b-d39f-4a86-a8e8-3f01771ea16f",
+      "status": "pending",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "d88d59cb-3604-4082-995f-b699f0d19ad8"
+      ],
+      "declaredFiles": [
+        "frontend/src/hooks/useChat.ts",
+        "frontend/src/components/ChatPanel.tsx",
+        "frontend/src/components/MessageBubble.tsx",
+        "frontend/src/App.tsx",
+        "frontend/src/styles.css",
+        "frontend/src/__tests__/ChatPanel.test.tsx",
+        "frontend/src/__tests__/App.test.tsx"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.244Z",
+        "event": "contract",
+        "message": "v1 sha256:968da8c11acf",
+        "contract": {
+          "contractId": "ceb6821b-d39f-4a86-a8e8-3f01771ea16f",
+          "hash": "968da8c11acf85679d474f2e06bc6ace6d8e866fbcc9034cdd949036e9552737",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\ceb6821b-d39f-4a86-a8e8-3f01771ea16f.json"
+        }
+      },
+      "descriptionHead": "聊天流式界面、App 装配与全局样式。src/hooks/useChat.ts：管理 messages（role/text/streaming）、intent、recommendations、question、compare、isStreaming、error、sessionId；send(text) 清空本轮 rec"
+    },
+    {
+      "id": "4fe966f8-6597-4b27-91de-70e94b373e8b",
+      "status": "pending",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "27a7d47c-f6f0-4f6d-9ca6-f0b789a92c85"
+      ],
+      "declaredFiles": [
+        "app/sse.py",
+        "app/api/__init__.py",
+        "app/api/chat.py",
+        "app/main.py",
+        "tests/test_chat_sse.py",
+        "tests/test_chat_session.py"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.245Z",
+        "event": "contract",
+        "message": "v1 sha256:f03783d97937",
+        "contract": {
+          "contractId": "4fe966f8-6597-4b27-91de-70e94b373e8b",
+          "hash": "f03783d97937a84fa480ca17cf7190989fec67c7cb1dfd70ffb4b8ff8c708f54",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\4fe966f8-6597-4b27-91de-70e94b373e8b.json"
+        }
+      },
+      "descriptionHead": "聊天 SSE 与 App 装配。app/sse.py：format_sse(event, data, seq)->str（event/id/data 帧，json ensure_ascii=False）；app/api/__init__.py；app/api/chat.py 实现 POST /api/chat：校验 C"
+    },
+    {
+      "id": "2e78f842-bdea-46ad-a00b-e0324b4e7d3d",
+      "status": "pending",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "ceb6821b-d39f-4a86-a8e8-3f01771ea16f"
+      ],
+      "declaredFiles": [
+        "frontend/src/components/CompareView.tsx",
+        "frontend/src/App.tsx",
+        "frontend/src/__tests__/CompareView.test.tsx",
+        "frontend/src/__tests__/AppCompare.test.tsx"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.246Z",
+        "event": "contract",
+        "message": "v1 sha256:bab846813601",
+        "contract": {
+          "contractId": "2e78f842-bdea-46ad-a00b-e0324b4e7d3d",
+          "hash": "bab8468136011ecfeefd44d654335c597d6bb994704eaf5503321c1e7162c760",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\2e78f842-bdea-46ad-a00b-e0324b4e7d3d.json"
+        }
+      },
+      "descriptionHead": "对比视图与 App 对比接线。src/components/CompareView.tsx：props {table: CompareTable, onClear(): void, onClose(): void}，渲染 8 项指标行（含单位）与各手机列、best_ids 命中单元格 .best 样式并标注「最优」、按"
+    },
+    {
+      "id": "89129109-6fc7-4ab9-9908-dbdaba1caed8",
+      "status": "pending",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "4fe966f8-6597-4b27-91de-70e94b373e8b"
+      ],
+      "declaredFiles": [
+        "app/api/phones.py",
+        "app/api/compare.py",
+        "app/main.py",
+        "tests/test_phones_api.py",
+        "tests/test_compare_api.py",
+        "tests/test_app_smoke.py"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.248Z",
+        "event": "contract",
+        "message": "v1 sha256:fe826574bcca",
+        "contract": {
+          "contractId": "89129109-6fc7-4ab9-9908-dbdaba1caed8",
+          "hash": "fe826574bcca1ee1b65cea377421e5215002d96f3922c8742ca37d3809f59d4b",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\89129109-6fc7-4ab9-9908-dbdaba1caed8.json"
+        }
+      },
+      "descriptionHead": "查询与对比 REST API。app/api/phones.py 实现 GET /api/phones：budget:int≥0、brand（逗号分隔多品牌）、scenario ∈ {游戏,拍照,续航,轻薄}、limit 1–50 默认 20，非法参数 422；复用 recommender 过滤排序（无 scenari"
+    },
+    {
+      "id": "7c3a6247-ab61-4b7b-952f-045d4c8d9ca7",
+      "status": "pending",
+      "assignedAgent": "测试工程师",
+      "dependencies": [
+        "89129109-6fc7-4ab9-9908-dbdaba1caed8",
+        "2e78f842-bdea-46ad-a00b-e0324b4e7d3d"
+      ],
+      "declaredFiles": [
+        "tests/test_acceptance_examples.py",
+        "README.md"
+      ],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": {
+        "ts": "2026-12-26T06:45:41.249Z",
+        "event": "contract",
+        "message": "v1 sha256:d7dd93ac482b",
+        "contract": {
+          "contractId": "7c3a6247-ab61-4b7b-952f-045d4c8d9ca7",
+          "hash": "d7dd93ac482b7482a2bd3e3d93352b10ea2f6b5d5bda91830cc6e25bc80b8f73",
+          "version": 1,
+          "path": "D:\\agenthub-eval-phone-pick-20261225-b3\\workspaces\\contracts\\84640156-421e-4a1b-9a42-aefb0e76c458\\7c3a6247-ab61-4b7b-952f-045d4c8d9ca7.json"
+        }
+      },
+      "descriptionHead": "端到端验收测试与 README。tests/test_acceptance_examples.py 用 with TestClient(app) 对 4 条示例问句端到端断言：①「预算 3000，喜欢拍照和续航，推荐 3 款」→ 事件顺序、phones.items 非空且全部 price≤3000、content 含手"
+    },
+    {
+      "id": "verify-43ec7722-3f00-4326-b9d2-dd94c7b8e684",
+      "status": "pending",
+      "assignedAgent": "测试工程师",
+      "dependencies": [
+        "8af847fa-381a-4a1a-8f64-58453db206f7",
+        "b38966a1-3494-4fda-90ef-8c078b4244b9",
+        "d4e29448-2558-466e-adf2-526ebef583c6",
+        "d88d59cb-3604-4082-995f-b699f0d19ad8",
+        "27a7d47c-f6f0-4f6d-9ca6-f0b789a92c85",
+        "ceb6821b-d39f-4a86-a8e8-3f01771ea16f",
+        "4fe966f8-6597-4b27-91de-70e94b373e8b",
+        "2e78f842-bdea-46ad-a00b-e0324b4e7d3d",
+        "89129109-6fc7-4ab9-9908-dbdaba1caed8",
+        "7c3a6247-ab61-4b7b-952f-045d4c8d9ca7"
+      ],
+      "declaredFiles": [],
+      "correctionCount": 0,
+      "starts": 0,
+      "corrections": [],
+      "proofEvents": [],
+      "errors": [],
+      "contractEvent": null,
+      "descriptionHead": "[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正确、能否运行），不要修改任何文件，只检查并报告： - [8af847fa-381a-4a1a-8f64-58453db206f7] 后端骨架与数据层：requirements.txt（fastapi、uvicorn[st"
+    }
+  ],
+  "contracts": [
+    {
+      "file": "27a7d47c-f6f0-4f6d-9ca6-f0b789a92c85.json",
+      "taskId": "27a7d47c-f6f0-4f6d-9ca6-f0b789a92c85",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q",
+            "tests/test_content.py",
+            "tests/test_llm_fallback.py"
+          ]
+        }
+      ],
+      "deliverables": 4,
+      "requirementIds": [
+        "req-llm-fallback"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "2e78f842-bdea-46ad-a00b-e0324b4e7d3d.json",
+      "taskId": "2e78f842-bdea-46ad-a00b-e0324b4e7d3d",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 4,
+      "requirementIds": [
+        "req-compare-ui"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea.json",
+      "taskId": "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea",
+      "status": "failed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [],
+      "deliverables": 1,
+      "requirementIds": [
+        "req-contract"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "4fe966f8-6597-4b27-91de-70e94b373e8b.json",
+      "taskId": "4fe966f8-6597-4b27-91de-70e94b373e8b",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q",
+            "tests/test_chat_sse.py",
+            "tests/test_chat_session.py"
+          ]
+        }
+      ],
+      "deliverables": 6,
+      "requirementIds": [
+        "req-chat-api"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "7c3a6247-ab61-4b7b-952f-045d4c8d9ca7.json",
+      "taskId": "7c3a6247-ab61-4b7b-952f-045d4c8d9ca7",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 2,
+      "requirementIds": [
+        "req-acceptance-docs",
+        "req-rules",
+        "req-chat-api",
+        "req-compare-ui",
+        "req-data"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "89129109-6fc7-4ab9-9908-dbdaba1caed8.json",
+      "taskId": "89129109-6fc7-4ab9-9908-dbdaba1caed8",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q",
+            "tests/test_phones_api.py",
+            "tests/test_compare_api.py",
+            "tests/test_app_smoke.py"
+          ]
+        },
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q"
+          ]
+        }
+      ],
+      "deliverables": 6,
+      "requirementIds": [
+        "req-query-compare-api",
+        "req-data"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "8af847fa-381a-4a1a-8f64-58453db206f7.json",
+      "taskId": "8af847fa-381a-4a1a-8f64-58453db206f7",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q",
+            "tests/test_data.py",
+            "tests/test_repository.py"
+          ]
+        }
+      ],
+      "deliverables": 11,
+      "requirementIds": [
+        "req-data"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "b38966a1-3494-4fda-90ef-8c078b4244b9.json",
+      "taskId": "b38966a1-3494-4fda-90ef-8c078b4244b9",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test",
+            "--",
+            "src/__tests__/client.test.ts"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 11,
+      "requirementIds": [
+        "req-frontend-skeleton"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "ceb6821b-d39f-4a86-a8e8-3f01771ea16f.json",
+      "taskId": "ceb6821b-d39f-4a86-a8e8-3f01771ea16f",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 7,
+      "requirementIds": [
+        "req-chat-ui",
+        "req-frontend-skeleton"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "d4e29448-2558-466e-adf2-526ebef583c6.json",
+      "taskId": "d4e29448-2558-466e-adf2-526ebef583c6",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q",
+            "tests/test_intent.py",
+            "tests/test_recommend.py",
+            "tests/test_compare_builder.py"
+          ]
+        }
+      ],
+      "deliverables": 6,
+      "requirementIds": [
+        "req-rules"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    },
+    {
+      "file": "d88d59cb-3604-4082-995f-b699f0d19ad8.json",
+      "taskId": "d88d59cb-3604-4082-995f-b699f0d19ad8",
+      "status": "pending",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test",
+            "--",
+            "src/__tests__/PhoneCard.test.tsx"
+          ]
+        }
+      ],
+      "deliverables": 3,
+      "requirementIds": [
+        "req-phone-cards"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null,
+      "budget": {
+        "maxCorrections": 3,
+        "deadlineMs": 900000
+      }
+    }
+  ],
+  "proofs": {},
+  "taskBaseShasFinal": {
+    "3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea": "7d939c68bf5b8ae05b88560610ca247e66d58615"
+  },
+  "evidence": {
+    "rawLogsDir": "D:\\agenthub-eval-phone-pick-20261225-b3\\logs",
+    "logs": [
+      "turn1-sse.log",
+      "turn1b-confirm-sse.log",
+      "turn2-exec-sse.log",
+      "server.out.log",
+      "server.err.log",
+      "failure-stats-b3.txt",
+      "decision-trace.json",
+      "agents-config.json",
+      "quota-evidence.txt"
+    ],
+    "note": "Raw logs and DB stay in the isolated sandbox; report carries summary, contracts, architecture.md and quota evidence."
+  }
+}

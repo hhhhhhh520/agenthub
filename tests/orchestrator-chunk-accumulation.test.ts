@@ -52,12 +52,10 @@ describe('callLLMForAnalysis — chunk accumulation', () => {
     mockChunks.length = 0
   })
 
-  it('should accumulate error chunks when LLM API fails', async () => {
+  it('should throw on error chunks instead of treating API failures as normal analysis output', async () => {
     mockChunks.push({ type: 'error', content: 'Authentication error: API key not configured' })
 
-    const result = await callLLMForAnalysis('test prompt')
-    expect(result).toContain('Authentication error')
-    expect(result).toContain('API key not configured')
+    await expect(callLLMForAnalysis('test prompt')).rejects.toThrow('Authentication error: API key not configured')
   })
 
   it('should accumulate text chunks normally', async () => {
@@ -68,13 +66,11 @@ describe('callLLMForAnalysis — chunk accumulation', () => {
     expect(result).toBe('Hello World')
   })
 
-  it('should mix text and error chunks', async () => {
+  it('should throw when an error chunk interrupts partial text output', async () => {
     mockChunks.push({ type: 'text', content: 'Partial response...' })
     mockChunks.push({ type: 'error', content: ' Stream interrupted' })
 
-    const result = await callLLMForAnalysis('test prompt')
-    expect(result).toContain('Partial response')
-    expect(result).toContain('Stream interrupted')
+    await expect(callLLMForAnalysis('test prompt')).rejects.toThrow('Stream interrupted')
   })
 
   it('should NOT accumulate status chunks', async () => {

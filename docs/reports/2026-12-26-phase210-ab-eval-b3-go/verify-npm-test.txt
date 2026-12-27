@@ -1,0 +1,34 @@
+$ cd D:\agenthub-eval-phone-pick-20261226-b3-go\project\frontend && npm test
+exit=0
+--- stdout+stderr ---
+
+> phonepick-frontend@1.0.0 test
+> vitest run
+
+
+ RUN  v2.1.8 D:/agenthub-eval-phone-pick-20261226-b3-go/project/frontend
+
+ ✓ src/api/sse.test.ts (17 tests) 24ms
+ ✓ src/api/client.test.ts (17 tests) 23ms
+ ✓ src/hooks/useChat.test.ts (15 tests) 32ms
+ ✓ src/components/PhoneCard.test.tsx (7 tests) 294ms
+ ✓ src/components/StateViews.test.tsx (8 tests) 310ms
+ ✓ src/components/CompareTray.test.tsx (5 tests) 375ms
+ ✓ src/components/CompareView.test.tsx (18 tests) 450ms
+ ✓ src/chat/ChatPanel.test.tsx (20 tests) 2161ms
+   ✓ ChatPanel 输入与发送 > 输入文本后点击发送按钮触发 onSend，并清空输入框 360ms
+   ✓ ChatPanel 输入与发送 > 输入文本后按 Enter 发送；Shift+Enter 只换行不发送 611ms
+ ✓ src/App.test.tsx (13 tests) 3916ms
+   ✓ App 多选与 CompareTray > 选满 4 张后第 5 张卡片禁用并提示「最多对比 4 款」，取消 1 张后恢复可选 504ms
+   ✓ App 对比流程 > 勾选 2 张后点击对比：调用 comparePhones(ids)，展示 CompareView 表格与 differences，关闭后回到聊天并保留选择 356ms
+   ✓ App 对比流程 > loading 期间展示「正在生成对比…」并防止重复提交，成功后切换为表格 364ms
+   ✓ App 对比流程 > comparePhones reject 时 CompareView 展示中文错误，点击「重试」再次调用并成功 355ms
+   ✓ App 推荐结果更新 > 新的 phones 事件（id 列表变化）清空已选并隐藏托盘，卡片替换为新结果 536ms
+   ✓ App 推荐结果更新 > 新 phones 事件 id 列表未变化时保留已选 422ms
+
+ Test Files  9 passed (9)
+      Tests  120 passed (120)
+   Start at  00:25:19
+   Duration  6.32s (transform 543ms, setup 4.46s, collect 1.94s, tests 7.59s, environment 10.23s, prepare 1.48s)
+
+

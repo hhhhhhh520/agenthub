@@ -39,7 +39,7 @@ describe('reconcileInterruptedSessions — 启动中断恢复（§3.3）', () =>
     mockMemberUpdateMany.mockResolvedValue({ count: 1 })
   })
 
-  it('有 in_progress 残留 → 条件写置 pending（where 带 status 前置）+ working 成员置 idle', async () => {
+  it('有 in_progress / reviewing 残留 → 条件写置 pending（where 带 status 前置）+ working 成员置 idle', async () => {
     mockTaskFindMany.mockResolvedValue([
       { id: 't1', sessionId: 's1' },
       { id: 't2', sessionId: 's1' },
@@ -49,9 +49,13 @@ describe('reconcileInterruptedSessions — 启动中断恢复（§3.3）', () =>
     const n = await reconcileInterruptedSessions()
 
     expect(n).toBe(2) // updateMany count
+    expect(mockTaskFindMany).toHaveBeenCalledWith({
+      where: { status: { in: ['in_progress', 'reviewing'] } },
+      select: { id: true, sessionId: true },
+    })
     // §3.2 纪律：id 限定 + status 前置（findMany 与 updateMany 之间的转移不被打回，变异锚点）
     expect(mockTaskUpdateMany).toHaveBeenCalledWith({
-      where: { id: { in: ['t1', 't2', 't3'] }, status: 'in_progress' },
+      where: { id: { in: ['t1', 't2', 't3'] }, status: { in: ['in_progress', 'reviewing'] } },
       data: { status: 'pending' },
     })
     expect(mockMemberUpdateMany).toHaveBeenCalledWith({

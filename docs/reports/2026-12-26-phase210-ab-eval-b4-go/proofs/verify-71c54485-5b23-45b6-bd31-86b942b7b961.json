@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "contractHash": "4436cab83cd395f5ab301678212e2970ecd90fd3c4f5f0fa41005c1e68871a07",
+  "diffState": "no_change",
+  "deliverables": [],
+  "commands": [],
+  "schema": "skipped",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "resultChannel": "mcp",
+  "verifiedAt": "2026-12-26T17:48:11.362Z"
+}

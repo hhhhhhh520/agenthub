@@ -7,9 +7,14 @@ import { handlePMConfirm, handleArchitectPlan, handleAgentQA, transitionToExecut
 import type { SendEvent } from './review'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
-import { stateFromSession, applyTransitionWithOverride, canonicalCorrect, transitionPhase, idleExecuteGate, isExperimentOff, isSeqgateOn, idlePrematureDoneGate, applyTransition } from '@/lib/orchestrator/state-machine'
+import { stateFromSession, applyTransitionWithOverride, canonicalCorrect, transitionPhase, idleExecuteGate, isExperimentOff, isSeqgateOn, idlePrematureDoneGate, applyTransition, MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
 import { appendDecisionTrace, type DecisionTraceEntry } from '@/lib/orchestrator/decision-trace'
 import { isSessionCancelled } from '@/lib/cancellation'
+import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
+import { classifyTransientRuntimeFailure, lastTraceErrorMessage } from '@/lib/execution/transient-failure'
+import { classifyExplicitIntent, resolveExplicitIntentAction } from './explicit-intent'
+
+export { isCreateAgentIntent } from './explicit-intent'
 
 function sendStopped(sendEvent: SendEvent) {
   sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止' })
@@ -28,23 +33,6 @@ export function parseDeclaredFiles(raw: string | null): string[] {
   } catch {
     return []
   }
-}
-
-/**
- * 判断消息是否是"创建 Agent"意图（chat route 的路由启发式）。
- *
- * 两个条件必须同时满足：
- * 1. 创建/新建类动词
- * 2. agent 类关键词——"agent"必须是独立词（\b 词边界），否则 "AgentHub"、
- *    "helloAgent" 等文件名/产品名会误命中；中文"智能体/助手"直接字面匹配
- *    （JS \b 是 ASCII 词边界，对中文无效，不能包在 \b 里）
- */
-export function isCreateAgentIntent(message: string): boolean {
-  if (!message) return false
-  // 保留 create.*agent 兼容纯英文"create an agent"（旧行为）；\b 词边界兜住 "create AgentHub" 误判
-  const hasCreateVerb = /创建|新建|添加|帮我建|create.*agent|建一?个/i.test(message)
-  const hasAgentKeyword = /\bagent\b/i.test(message) || /智能体|助手/.test(message)
-  return hasCreateVerb && hasAgentKeyword
 }
 
 export async function handleOrchestratorDecision(
@@ -155,6 +143,41 @@ export async function handleOrchestratorDecision(
       }
     }
 
+    // 显式执行意图入口（收敛后）：LLM 可能把「继续执行 / 确认执行」判成 self/delegate/align_*；
+    // 只要不在 idle/align_pm 且存在待执行或可增量续跑的瞬时失败任务，由确定性表直接纠正为 execute。
+    const explicitIntent = classifyExplicitIntent(message)
+    if (
+      (explicitIntent === 'resume_execution' || explicitIntent === 'confirm_execution')
+      && decision.action !== 'execute'
+      && state !== 'idle'
+    ) {
+      const executeAllowed = applyTransition(state, 'execute').ok
+      if (executeAllowed) {
+        const pendingTaskCount = await prisma.task.count({ where: { sessionId, status: 'pending' } })
+        let recoverableFailedTasks = 0
+        if (pendingTaskCount === 0 && state === 'exec') {
+          const failedRows = await prisma.task.findMany({
+            where: { sessionId, status: 'failed' },
+            select: { trace: true, correctionCount: true },
+          })
+          recoverableFailedTasks = failedRows.filter(
+            t => (t.correctionCount ?? 0) < MAX_CORRECTION_RETRIES
+              && !!classifyTransientRuntimeFailure(lastTraceErrorMessage(t.trace)),
+          ).length
+        }
+        const override = resolveExplicitIntentAction(explicitIntent, {
+          state,
+          pendingTasks: pendingTaskCount,
+          recoverableFailedTasks,
+          executeTransitionAllowed: executeAllowed,
+        })
+        if (override) {
+          corrections.push({ from: decision.action, to: override.action, reason: override.reason })
+          decision = { ...decision, action: override.action, reason: override.reason }
+        }
+      }
+    }
+
     // P9-乙 序列闸门（spec v3.1）：idle 态过早 done 且零任务 → redirect 补走拆解。
     // 插入约束（F6）：canonicalCorrect 之后、与 idleExecuteGate 同层；OFF 大开关下整块跳过。
     // 【审查 A 必补】redirect 目标表内断言（F6 条款落地，防未来 TRANSITIONS 改动后静默落 escalate）：
@@ -177,18 +200,25 @@ export async function handleOrchestratorDecision(
         corrections.push({ from: 'done', to: 'execute', reason: `还有 ${unfinished} 个未完成任务，继续执行` })
         decision = { ...decision, action: 'execute', reason: `还有 ${unfinished} 个未完成任务，继续执行` }
       } else {
-        // §5.3: 有 verify 任务但未 completed（blocked 计入 allDone，会漏）-> 不关闭会话。
-        // verify 由 alignment.ts 拆解代码任务时自动追加，blocked 意味着验证被依赖失败波及，
-        // 放行 done 会造成"完成但未验证"。
-        const verify = await prisma.task.findFirst({ where: { sessionId, id: { startsWith: 'verify-' } }, select: { status: true } })
-        if (verify && verify.status !== 'completed') {
-          corrections.push({ from: 'done', to: 'execute', reason: `验证任务未完成（${verify.status}），继续执行` })
-          decision = { ...decision, action: 'execute', reason: `验证任务未完成（${verify.status}），继续执行` }
+        // §5.3 + 收尾批次：聊天入口也必须应用 VERIFY_RESULT 完成门禁。
+        // 只看 status=completed 会让缺少合法标记的旧验证结果直接写 done。
+        const verifyTasks = await prisma.task.findMany({
+          where: { sessionId, id: { startsWith: 'verify-' } },
+          select: { id: true, description: true, status: true, result: true },
+        })
+        const verification = evaluateSystemVerification(verifyTasks)
+        if (verifyTasks.length > 0 && !verification.ok) {
+          const reason = verification.status === 'waiting'
+            ? '系统验证任务尚未执行（等待上游任务）'
+            : '系统验证未通过或缺少合法的 VERIFY_RESULT 标记'
+          corrections.push({ from: 'done', to: 'execute', reason })
+          decision = { ...decision, action: 'execute', reason }
         }
       }
     }
 
-    // If delegate is chosen but there are pending tasks, append a note but don't override the action
+    // Delegate in execution with pending tasks: keep a visible reason; explicit
+    // 「继续执行/确认执行」 is already overridden deterministically above.
     if (decision.action === 'delegate') {
       const pendingTasks = await prisma.task.count({ where: { sessionId, status: 'pending' } })
       if (pendingTasks > 0) {
@@ -261,11 +291,15 @@ export async function handleOrchestratorDecision(
     case 'delegate':
       if (decision.target) {
         await delegateToAgent(decision.target, decision.message || message, sessionId, agents, sendEvent, attachments, orchSessionId)
+      } else {
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: '决策要求委派执行但未指定目标 Agent，请明确 @目标角色 或重试。' })
       }
       break
     case 'discuss':
       if (decision.targets && decision.targets.length > 0) {
-        await runMultiAgentDiscussion(decision.targets, decision.message || message, sessionId, agents, sendEvent)
+        await runMultiAgentDiscussion(decision.targets, decision.message || message, sessionId, agents, sendEvent, workDir)
+      } else {
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: '决策要求多角色讨论但未指定参与角色，请明确参与成员或重试。' })
       }
       break
     case 'align_confirm':
@@ -418,7 +452,8 @@ export async function handleMentionAllDiscussion(
     message,
     sessionId,
     agents,
-    sendEvent
+    sendEvent,
+    workDir
   )
 }
 
@@ -427,7 +462,7 @@ export async function handleMentionAllDiscussion(
  * 从 chat/route.ts 提取，消除 targetAgent / private 两条路径的重复代码。
  */
 export async function handleDirectAgentChat(
-  agent: { id: string; name: string; systemPrompt: string; platform: string; model: string; baseUrl: string; apiKey: string },
+  agent: { id: string; name: string; systemPrompt: string; platform: string; model: string; baseUrl: string; apiKey: string; tools?: string },
   message: string,
   sessionId: string,
   sendEvent: SendEvent,
@@ -446,7 +481,7 @@ export async function handleDirectAgentChat(
 
   sendEvent({ agentId: agent.name, type: 'status', content: '执行中...' })
   const { result, sessionId: cliSessionId } = await executeSingleAgent(
-    { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model || undefined, baseUrl: agent.baseUrl, apiKey: agent.apiKey, workDir, permissionMode, sessionId: member?.cliSessionId || undefined },
+    { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model || undefined, baseUrl: agent.baseUrl, apiKey: agent.apiKey, tools: agent.tools, workDir, permissionMode, sessionId: member?.cliSessionId || undefined },
     message,
     '',
     (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),

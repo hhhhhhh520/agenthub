@@ -1,0 +1,63 @@
+{
+  "ok": true,
+  "contractHash": "05b83b6ddf99463d03bb34ccd3ed71d550514f879190e2f97bb59d59a5807891",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "app/compare.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/routes_phones.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_compare.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_rest_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "pytest -q",
+      "cwd": ".",
+      "exitCode": 0,
+      "durationMs": 8777,
+      "required": true,
+      "outputSummary": "........................................................................ [ 19%]\r\n........................................................................ [ 38%]\r\n........................................................................ [ 58%]\r\n........................................................................ [ 77%]\r\n........................................................................ [ 96%]\r\n............                                                             [100%]\r\n372 passed in 5.10s\nD:\\python\\project\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:247: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes a"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "resultChannel": "text",
+  "verifiedAt": "2026-12-26T17:27:24.793Z"
+}

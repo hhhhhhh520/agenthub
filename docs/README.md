@@ -1,7 +1,36 @@
 # AgentHub 文档索引
 
+## 先读（新接手 / 新会话）
+
+- [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
+- [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
+- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 默认开启；Phase 2.8 ACP 三助手唯一接法；Phase 2.9 任务执行可信化与 2B/2A/2C 落地；Phase 2.10 P0、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、阶段 B 运行账本/队列/项目记忆与前端抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` 与无锁 `Mid-flight Steer`（`33881c3`）、**B4-Go 全 OpenCode Go 零介入全栈终验（UI 双视口 100% 全绿，`6dd38e8`）**、小团队局域网门禁/模板共享/Webhook（`7c6fffa`）及 **任务 DAG 流程图 + Quiet Studio 柔和编辑台升级（`b1bd0ed`，207 文件 / 1,813 passed）** 全部落地
+- [Phase 2.10+ B4-Go 全 OpenCode Go 终验报告（2026-12-26）](reports/2026-12-26-phase210-ab-eval-b4-go/README.md) — `@ 33881c3` 全 OpenCode Go（`opencode-go/deepseek-v4.1-flash`，0 本地模型）零人工修补 + **0 次「继续执行」** 73.8m 一轮直达 `phase=done`：10/10 一次启动 Proof PASS（9/10 MCP `submit_task_result`、`spec-1..spec-6` 6/6 覆盖、`verify-*` 实跑 `browser-smoke.mjs`）、一键拓扑 `Accept All` 建分支 `agenthub/b4-go-delivery` 提交 53 文件（`master` 未动）、独立 `pytest` 480 / `vitest` 73 / build 通过、真实服务 API/SSE 与 Playwright 桌面+移动真点击 UI 冒烟 **100% 全绿（0 控制台错误 / 0 favicon 404）**
+- [Phase 2.10 B2 复验报告（2026-12-25）](reports/2026-12-25-phase210-ab-eval-b2/README.md) — `5bbc272` 基线零修补实跑：7/10 业务任务 Proof PASS（0 真实业务代码失败）、`architecture.md` 14KB 落盘、OpenCode 隔离与嵌套 `node_modules` 复用生效、1800s 瞬时超时增量续跑与 2B 首次自然触发闭环；阻断于多提交 cherry-pick 冲突与 `NODE_ENV=production` 泄漏（已于 `c5303cf` 根治）
+- [Phase 2.10 B3 轮复验记录（2026-12-26，外部额度阻断）](reports/2026-12-25-phase210-ab-eval-b3/README.md) — `2c85563`（代码 `c5303cf`）首次 B3 尝试：规划 12 任务（11 契约 + verify）、`architecture.md` 51KB 落盘、OpenCode 隔离 0 违规；执行第 1 个任务写完 42.9KB `docs/api-contract.md` 后被 OpenCode 免费模型工作区日额度耗尽阻断（0 completed / 1 failed / 11 pending / 0 proof，`phase=execution`），0 修补、未 Accept/未跑独立测试与全栈冒烟；外部阻断非代码回归，B3 终验待换有额度阵容或免费额度重置后重跑
+- [Phase 2.10 B3-Go 正式复验报告（2026-12-26）](reports/2026-12-26-phase210-ab-eval-b3-go/README.md) — A 方案（OpenCode 角色改 `opencode-go/deepseek-v4.1-flash`，Spark 不变）零人工修补 + 1 次允许的「继续执行」到达 `phase=done`：10/10 任务 1 次启动 Proof PASS（9 代码 + 1 verify）、9/9 拓扑 Accept 200、独立 pytest 320 / vitest 120 / build 全过、真实 uvicorn+代理 API/SSE 冒烟通过；UI 冒烟发现生成应用 `CompareTray` 缺少基态 `translateX(-50%)` 导致桌面“开始对比”按钮在视口外（移动端托盘右溢 179px）与 favicon 404——AgentHub 机制通过但 UI 未全绿，不宣称全自动交付
+- [全仓底盘对抗式 Code Review 报告（2026-12-26，30/30 已清零）](reports/2026-12-26-chassis-code-review/README.md) — 基于 `2c85563`/`c5303cf` 开展 3 路并行只读审计 + 源码逐行核实定位的 30 项底盘缺陷（12 P0 / 13 P1 / 5 P2），已按 Batch A（`76a38fe`）/ Batch B（`63bb917`）/ Batch C（`b4d15e1`）全部清零并用确定性集成测试锁死（`tests/chassis-batch-{a,b,c}.test.ts`，1,759 passed）
+- [Phase 2.10 B1 复验报告（2026-12-25）](reports/2026-12-25-phase210-ab-eval/README.md) — `e2f25af` 基线首次 A/B 复验：3/8 任务 1 次启动即 PASS、计划一次编译通过；暴露 `architecture.md` 围栏解析丢失、OpenCode 宿主 `AGENTS.md` 泄漏触发无头截图超时与瞬时超时死锁（均已修复）
+- [为什么总是做不完——根因调研（2026-12-25）](reports/2026-12-25-why-tasks-fail-root-cause/README.md) — 三次评测 20 次 Proof 失败中约 75% 非业务代码问题：失忆式多角色交接（4k–6.5k 截断/架构不落盘）+ 静态不可满足契约（文件白名单/自证需求/大任务）+ 推倒重写式纠偏；附量化证据与 P0 改进路线
+- [主流多 Agent 项目差距调研（2026-12-25）](reports/2026-12-25-mainstream-multi-agent-gap/README.md) — AgentHub vs Multica / OpenHands / DeerFlow / LangGraph / CrewAI / MetaGPT / 本地 worktree 管理器：可验证交付是单点护城河，平台层/生态层/成熟度落后 1–2 代；附分层差距与 P0–P2 路线
+- [双平台预跑评测（2026-12-24）](reports/2026-12-24-two-platform-prerun/README.md) — OpenCode 免费 `deepseek-v4.1-flash-free` + 本地 Spark X2.6（无 Codex）：5/5 任务 proof 退出码全 0、`VERIFY_RESULT: PASS → phase=done`；**2A/2C 实测通过，2B 未自然触发**；暴露计划契约可满足性缺口（测试验收命令未声明测试文件）需人工介入一次
+- [定向跨栈回退与 Accept 闭环复验（2026-12-07）](reports/2026-12-07-targeted-rollback-eval/README.md) — `VERIFY_TARGETS` 实测命中定向重置 3/5 上游任务（保留 2 个健康后端零重跑）；4 个核心任务任务级 Accept 写回后实跑 23 pytest / 32 vitest / `vite build` 全过；当场根治 Windows CWD 孤儿进程锁目录、回退分裂态、`slotFreed` 卡死 Accept、续跑误判 `delegate` 四处隐患
+- [Phase 2.9 三模型复跑评测（2026-12-06）](reports/2026-12-06-phase29-three-model-eval/README.md) — 5/5 实现任务经 `reviewing → completed` 落盘 `proof.json`（56 文件、31 pytest、7 vitest、`vite build` 退出码全 0），10+ 次清理 0 `EPERM`；`verify-*` 诚实拦下前后端 `CompareResponse` 字段偏差
+- [ACP 三助手真实验收（2026-11-22）](reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、刷新恢复、中文路径、角色改名、讨论；Codex 任意工具白名单已按 C 接受差异（仅策略提示）
+- [三模型自主复刻评测（2026-11-26）](reports/2026-11-26-three-model-autonomous-eval/README.md) — **历史失败基线**：计划回退丢失后端/Codex、只读角色接写文件、无文件 completed、纠偏 `EPERM`；未进入编码
+- [U14 固定输入真实 CLI 验收（2026-11-20）](reports/2026-11-20-u14-fixed-input-acceptance/README.md) — 三次全新 DB/项目、依赖链、`VERIFY_RESULT: PASS`、Accept/Reject/Rollback、analytics
+- [U14 收尾批次实现与 harness（2026-11-19）](reports/2026-11-19-u14-closeout/README.md) — `VERIFY_RESULT`、双路径门禁、redo 三段清理、质量门 parity；修复前 0/3 记录
+- [U14 真实 CLI golden path 报告（2026-11-19）](reports/2026-11-19-u14-golden-path/README.md) — 隔离/审查/回滚机制通过；本次系统验证未通过；analytics 基线已存；后续修复记录见报告 §8
+- [功能真相](FEATURE-TRUTH.md) — README 声明的证据与已知缺口（真实 stop、U14 Diff 审查、schema 噪音、三模型复验边界）
+- [Legacy Inventory](design/legacy-inventory.md) — 已退役/未接线代码清单；删除或复用前先读
+- [测试地图](../tests/README.md) — core-flow / adapters / audit / ui / infra / experiments 分组
+
 ## 设计文档
 
+- [Quiet Studio 体验升级 PRD](design/quiet-studio-ux-prd.md) — 风格 1 柔和编辑台色板、顶栏降噪与可拖宽/收起任务栏、计划确认卡与一键推进、宽屏左右分栏 Diff 审查器与 MCP 冗余告警清理（`b1bd0ed`）
+- [ACP 三助手统一接入](design/acp-agent-transport.md) — **唯一接法**；OpenCode/Claude/Codex 共用 ACP v1、恢复标识、权限/停止、MCP 转换与差异
+- [任务执行契约（v1 已实现）](design/task-execution-contract.md) — **Phase 2.9**：TaskContract / Plan Compiler / Proof of Done / Resource Ownership，已落盘契约与完成证明并统一 U14 清理入口
+- [U14 隔离工作区与任务级回滚](design/u14-isolated-workspace.md) — **已实现并验收 3/3，默认开启（`AGENTHUB_U14_ISOLATION=off` 可回退；固定输入真实 CLI Run6/7/8 PASS；收尾批次/质量门 parity 已完成）**：session 私有 git + task worktree、任务级 Diff/Accept/Reject/Rollback、恢复日志
 - [v2 设计决策](design/agenthub-v2-design-decisions.md) — 22 项历史架构决策；#12「Orchestrator 固定 LLM API」已被 CLI-first 取代（见 CLAUDE.md）
 - [卓越路线图](design/roadmap-to-excellence.md) — 对标 Codeg 的工程质量路线图（v59：CI 门禁/coverage、架构守卫、SSE 重放/取消安全、锁队列/取消、批次审计、双维度权限、MCP 最新消息分页、v2 migration 回填、P5 路径隔离、parser CRLF/行号/metadata；Round 7 三项补修待复核）
 - [修复待办总表](design/repair-backlog-2026-10-20.md) — **review**：P3 27 项均已修复；Round 7 重开 #14/#21/#24 已补修，待独立复核；仅 #3 为已接受风险
@@ -39,6 +68,7 @@
 
 ## 审查报告
 
+- [2026-12-26 全仓底盘对抗式 Code Review（30/30 已清零）](reports/2026-12-26-chassis-code-review/README.md) — 3 路并行审计 + 逐行核实 30 项真实缺陷（12 P0 / 13 P1 / 5 P2），已于 Batch A（`76a38fe`）/ Batch B（`63bb917`）/ Batch C（`b4d15e1`）全部修复并由确定性集成测试锁死
 - [2026-06-25 审查验证结果](reports/2026-06-25-verified-findings.md) — 6维度并行审查94项发现,验证后20项真实问题(误报率79%→21%),含修复方案和代码示例
 - [2026-06-23 post-contract-v1 隐患审查](reports/2026-06-23-post-contract-v1-audit.md) — 6/15 后 15 个 commit 用 3 个 subagent 六层标准审查,21 项发现(5 ❌ + 16 ⚠️),含修复进度更新和已评估不实施清单
 - [2026-06-22 全量代码审查](reports/2026-06-22-code-review.md) — 6 模块并行 + 对抗性验证(19 agent),48 项问题(4 P1 + 25 P2 + 19 P3)
@@ -54,11 +84,10 @@
 
 报告存放在 `qa-reports/` 目录：
 
-- [2026-06-09 Playwright QA](../.gstack/qa-reports/qa-interactive-test-report-2026-06-09.md) — 无头浏览器测试：Provider导入✅、同平台多Agent协作✅、跨平台协作✅、消息发送✅，健康评分90/100
+- 2026-06-09 Playwright QA — 无头浏览器测试：Provider导入✅、同平台多Agent协作✅、跨平台协作✅、消息发送✅，健康评分90/100（报告未纳入仓库）
 - [2026-06-08 综合E2E测试](qa-reports/2026-06-08-comprehensive-e2e.md) — 45项测试，40通过(88.9%)，发现2个Bug：API密钥未掩码🔴 GBK编码乱码🟡
-- [2026-06-07 全面QA](qa-reports/screenshots/2026-06-07-headless/) — Playwright无头浏览器全面测试，20+截图覆盖全部功能
-- [2026-06-07 功能测试](qa-reports/screenshots/2026-06-07-functional/) — 15项功能测试全部通过
-- [2026-06-07 重测验证](qa-reports/screenshots/2026-06-07-retest/) — API Error修复验证+对齐流程重测
+- [2026-07-19 Playwright E2E 协作测试](qa-reports/2026-07-19-playwright-e2e-collaboration.md) — 协作链路 E2E
+- 2026-06-07 早期 QA 截图 — 20+ 截图覆盖全部功能；截图未纳入仓库
 
 归档报告见 `qa-reports/archive/`（2026-05-22 ~ 2026-05-24 早期报告）。
 

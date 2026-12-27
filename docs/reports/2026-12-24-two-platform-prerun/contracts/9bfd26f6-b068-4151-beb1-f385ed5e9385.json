@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "taskId": "9bfd26f6-b068-4151-beb1-f385ed5e9385",
+  "requirementIds": [
+    "req-backend"
+  ],
+  "intent": {
+    "goal": "后端数据与接口契约层：实现 app/data/phones.py（22 条手机样例数据与 SQLite 初始化/查询）、app/api/contract.py（SSE 事件类型与规则兜底引擎，含预算硬过滤、场景权重排序、无结果澄清/放宽建议），并落盘 docs/api-contract.md 与 openapi.json 作为前后端共享契约。要求：数据字段完整覆盖规格（id/brand/name/price/chipset/antutu_score/camera_score/battery_mah/charging_w/screen_size/weight_g/tags/summary）；规则兜底不依赖 LLM。测试：pytest -q 验证数据查询与过滤/排序。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/__init__.py",
+      "app/data/__init__.py",
+      "app/data/phones.py",
+      "app/api/__init__.py",
+      "app/api/contract.py",
+      "docs/api-contract.md",
+      "openapi.json",
+      "tests/test_backend_contract.py"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/data/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/data/phones.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/contract.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "docs/api-contract.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "openapi.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_backend_contract.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "hard",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

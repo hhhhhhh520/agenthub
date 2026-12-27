@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   buildOpenCodeGrants,
-  buildOpenCodePermissionYaml,
-  buildOpenCodeToolsYaml,
+  buildOpenCodePermissionConfig,
   OPENCODE_ALL_TOOLS,
 } from '@/lib/adapter/opencode-permissions'
 
@@ -54,25 +53,19 @@ describe('OpenCode 双维度权限（可用工具 vs 审批）', () => {
     expect(permission.read).toBe('deny')
   })
 
-  it('tools YAML 只在受限时写，空列表不写', () => {
-    expect(buildOpenCodeToolsYaml([])).toBe('')
-    const yaml = buildOpenCodeToolsYaml(['Read', 'Bash'])
-    expect(yaml).toContain('tools:')
-    expect(yaml).toContain('  read: true')
-    expect(yaml).toContain('  bash: true')
-    expect(yaml).toContain('  execute: true')
-    expect(yaml).toContain('  edit: false')
-  })
+  it('ACP 注入的 permission 对象与 default/auto 效果一致', () => {
+    const def = buildOpenCodePermissionConfig(['Read', 'Edit'], 'default')
+    expect(def.read).toEqual({
+      '*': 'allow',
+      '*.env': 'ask',
+      '*.env.*': 'ask',
+      '*.env.example': 'allow',
+    })
+    expect(def.edit).toBe('ask')
+    expect(def.bash).toBe('deny')
 
-  it('permission YAML 始终写全，default 与 auto 效果可区分', () => {
-    const def = buildOpenCodePermissionYaml(['Read', 'Edit'], 'default')
-    const auto = buildOpenCodePermissionYaml(['Read', 'Edit'], 'auto')
-    expect(def).toContain('permission:')
-    expect(def).toContain('  read:')
-    expect(def).toContain('    "*": allow')
-    expect(def).toContain('    "*.env": ask')
-    expect(def).toContain('  edit: ask')
-    expect(auto).toContain('  edit: allow')
-    expect(auto).toContain('  bash: deny')
+    const auto = buildOpenCodePermissionConfig(['Read', 'Edit'], 'auto')
+    expect(auto.edit).toBe('allow')
+    expect(auto.bash).toBe('deny')
   })
 })

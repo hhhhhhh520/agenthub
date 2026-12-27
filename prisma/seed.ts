@@ -24,7 +24,7 @@ const PRESET_AGENTS = [
   {
     name: '前端工程师',
     expertise: 'React、TypeScript、CSS、组件开发',
-    systemPrompt: '你是一位资深前端工程师。你的职责是：1) 实现 UI 组件和页面；2) 处理状态管理和数据流；3) 编写响应式布局和动画；4) 保证代码质量和可维护性。使用 React + TypeScript + TailwindCSS 技术栈。',
+    systemPrompt: '你是一位资深前端工程师。你的职责是：1) 实现 UI 组件和页面；2) 处理状态管理和数据流；3) 编写响应式布局和动画；4) 保证代码质量和可维护性。严格遵循项目规格与任务契约指定的技术栈。',
     platform: 'claude-code',
     model: '',
     accentColor: '#10b981',
@@ -34,7 +34,7 @@ const PRESET_AGENTS = [
   {
     name: '后端工程师',
     expertise: 'Node.js、API 设计、数据库',
-    systemPrompt: '你是一位资深后端工程师。你的职责是：1) 设计和实现 RESTful API；2) 数据库建模和查询优化；3) 处理认证、权限和安全；4) 编写单元测试和集成测试。使用 Node.js + Express + Prisma 技术栈。',
+    systemPrompt: '你是一位资深后端工程师。你的职责是：1) 设计和实现 RESTful API；2) 数据库建模和查询优化；3) 处理认证、权限和安全；4) 编写单元测试和集成测试。严格遵循项目规格与任务契约指定的技术栈。',
     platform: 'claude-code',
     model: '',
     accentColor: '#f59e0b',

@@ -1,0 +1,86 @@
+[
+ {
+  "id": "66c4474b-5fb6-4439-ab9d-659dcea82152",
+  "name": "架构师",
+  "expertise": "系统设计、技术选型、架构评审",
+  "platform": "claude-code",
+  "model": "spark2_5",
+  "baseUrl": "http://127.0.0.1:8012",
+  "tools": "[\"Read\", \"Glob\", \"Grep\"]",
+  "isPreset": true,
+  "accentColor": "#6366f1",
+  "capabilities": "[\"系统设计\",\"技术选型\",\"架构评审\"]"
+ },
+ {
+  "id": "e695b9c3-282e-4a9e-88bd-1b107d958171",
+  "name": "前端工程师",
+  "expertise": "React、TypeScript、CSS、组件开发",
+  "platform": "opencode",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "baseUrl": "",
+  "tools": "[\"Read\", \"Write\", \"Edit\", \"Bash\", \"Glob\", \"Grep\"]",
+  "isPreset": true,
+  "accentColor": "#10b981",
+  "capabilities": "[\"React\",\"TypeScript\",\"CSS\"]"
+ },
+ {
+  "id": "bcd1782f-245f-4d68-9736-ac4cd249a33a",
+  "name": "后端工程师",
+  "expertise": "Node.js、API 设计、数据库",
+  "platform": "opencode",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "baseUrl": "",
+  "tools": "[\"Read\", \"Write\", \"Edit\", \"Bash\", \"Glob\", \"Grep\"]",
+  "isPreset": true,
+  "accentColor": "#f59e0b",
+  "capabilities": "[\"Node.js\",\"API设计\",\"数据库\"]"
+ },
+ {
+  "id": "bd6a1944-a7ee-445b-9ee1-61d56e8138b9",
+  "name": "测试工程师",
+  "expertise": "单元测试、E2E 测试、质量保障",
+  "platform": "claude-code",
+  "model": "spark2_5",
+  "baseUrl": "http://127.0.0.1:8012",
+  "tools": "[\"Read\", \"Write\", \"Edit\", \"Bash\", \"Glob\", \"Grep\"]",
+  "isPreset": true,
+  "accentColor": "#ef4444",
+  "capabilities": "[\"单元测试\",\"E2E测试\",\"质量保障\"]"
+ },
+ {
+  "id": "4b7b1f65-7025-451c-b212-cc09e73b6c95",
+  "name": "产品经理",
+  "expertise": "需求分析、PRD、用户故事",
+  "platform": "opencode",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "baseUrl": "",
+  "tools": "[\"Read\", \"Glob\", \"Grep\"]",
+  "isPreset": true,
+  "accentColor": "#8b5cf6",
+  "capabilities": "[\"需求分析\",\"PRD\",\"用户故事\"]"
+ },
+ {
+  "id": "fb0d07bf-9c9d-48b0-8fa0-c59fc67f0197",
+  "name": "UI 设计师",
+  "expertise": "UI 设计、交互设计、设计系统",
+  "platform": "claude-code",
+  "model": "spark2_5",
+  "baseUrl": "http://127.0.0.1:8012",
+  "tools": "[\"Read\", \"Glob\", \"Grep\"]",
+  "isPreset": true,
+  "accentColor": "#ec4899",
+  "capabilities": "[\"UI设计\",\"交互设计\",\"设计系统\"]"
+ },
+ {
+  "id": "c6e72e06-1649-4d42-9b27-daeaa2e1d9fe",
+  "name": "Orchestrator",
+  "expertise": "任务协调、智能编排、多Agent协作",
+  "platform": "opencode",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "baseUrl": "",
+  "tools": "[]",
+  "isPreset": true,
+  "accentColor": "#3b82f6",
+  "capabilities": "[\"任务拆解\",\"智能编排\",\"质量监督\"]"
+ }
+]

@@ -1,5 +1,4 @@
 import { parseMessage } from '@/lib/message-parser'
-import { prisma } from '@/lib/db'
 
 interface HistoryMessage {
   role: string
@@ -51,65 +50,5 @@ export function buildContextFromHistory(history: HistoryMessage[]): string {
   return context
 }
 
-const DISCUSSION_PREFIX = '[DISCUSSION_SUMMARY]'
-const STATUS_FAILED = '[STATUS:failed]'
-const MAX_DISCUSSION_LEN = 500
-
-/**
- * 按句子边界截断文本，避免切断句子产生误导
- */
-function truncateAtSentence(text: string, maxLen: number): string {
-  if (text.length <= maxLen) return text
-  const truncated = text.slice(0, maxLen)
-  // 找最后一个句子结束符
-  const lastPeriod = Math.max(
-    truncated.lastIndexOf('。'),
-    truncated.lastIndexOf('！'),
-    truncated.lastIndexOf('\n'),
-  )
-  // 如果句子结束符在 50% 位置之后，在此处截断；否则硬截断
-  return lastPeriod > maxLen * 0.5 ? truncated.slice(0, lastPeriod + 1) : truncated
-}
-
-/**
- * 从 Message 表提取最近一次成功的讨论结论
- * @returns 讨论摘要字符串，无讨论时返回空字符串
- */
-export async function buildDiscussionSummary(sessionId: string): Promise<string> {
-  try {
-    // 查询最近的讨论消息
-    const message = await prisma.message.findFirst({
-      where: {
-        sessionId,
-        role: 'orchestrator',
-        rawContent: { startsWith: DISCUSSION_PREFIX },
-      },
-      orderBy: { createdAt: 'desc' },
-    })
-
-    if (!message) return ''
-
-    let content = message.rawContent
-
-    // 检查是否成功
-    if (content.includes(STATUS_FAILED)) return ''
-
-    // 去掉标记前缀 [DISCUSSION_SUMMARY][STATUS:success]
-    const statusEnd = content.indexOf(']', DISCUSSION_PREFIX.length)
-    if (statusEnd === -1) return ''
-    content = content.slice(statusEnd + 1)
-
-    // 过滤无价值内容（超时/出错的 Agent）
-    const lines = content.split('\n\n').filter(
-      line => !line.includes('讨论超时') && !line.includes('讨论出错') && !line.includes('未返回有效内容')
-    )
-    if (lines.length === 0) return ''
-
-    // 拼接并截断
-    const summary = lines.join('\n\n')
-    return truncateAtSentence(summary, MAX_DISCUSSION_LEN)
-  } catch (error) {
-    console.warn('[buildDiscussionSummary] 提取讨论摘要失败:', error)
-    return ''  // 异常时返回空字符串，不阻塞主流程
-  }
-}
+// 讨论摘要仍由 review.ts 写入、由历史消息/UI 展示；它不再注入 Agent prompt。
+// 旧 buildDiscussionSummary 读取端已移除，见 docs/design/legacy-inventory.md。

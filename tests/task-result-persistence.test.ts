@@ -5,6 +5,9 @@
 //   3. 跨批：batch 1 完成后，batch 2 依赖任务能查到 batch 1 的 result
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+// Legacy execution path: this file asserts the pre-U14 pipeline.
+beforeEach(() => { vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off') })
+
 // Mock prisma
 const {
   mockTaskFindMany,

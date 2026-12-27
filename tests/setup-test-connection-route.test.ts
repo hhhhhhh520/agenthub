@@ -3,10 +3,11 @@ import { POST } from '@/app/api/config/test-connection/route'
 
 const mocks = vi.hoisted(() => ({
   detect: vi.fn(),
+  detectAll: vi.fn().mockReturnValue([]),
   testLLM: vi.fn(),
 }))
 
-vi.mock('@/lib/cli-detect', () => ({ detectCLIPlatform: mocks.detect }))
+vi.mock('@/lib/cli-detect', () => ({ detectCLIPlatform: mocks.detect, detectCLIPlatforms: mocks.detectAll }))
 vi.mock('@/lib/llm-connection', () => ({ testLLMConnection: mocks.testLLM }))
 
 describe('POST /api/config/test-connection', () => {

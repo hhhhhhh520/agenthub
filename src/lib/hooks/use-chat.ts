@@ -42,6 +42,15 @@ interface ToolCall {
   status: 'running' | 'completed'
 }
 
+export interface SteerNoteItem {
+  id: string
+  content: string
+  createdAt: string
+  status: 'pending' | 'applied' | 'dismissed'
+  targetTaskId?: string
+  appliedAt?: string
+}
+
 export function useChat(sessionId: string | null) {
   const [messages, setMessages] = useState<Message[]>([])
   const [streaming, setStreaming] = useState<Record<string, string>>({})
@@ -56,6 +65,8 @@ export function useChat(sessionId: string | null) {
   }>>([])
   const [thinking, setThinking] = useState<Record<string, string>>({})
   const [toolCalls, setToolCalls] = useState<ToolCall[]>([])
+  const [steerNotes, setSteerNotes] = useState<SteerNoteItem[]>([])
+  const [steering, setSteering] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const loadAbortRef = useRef<AbortController | null>(null)
   const requestEpochRef = useRef(createRequestEpoch())
@@ -83,6 +94,20 @@ export function useChat(sessionId: string | null) {
       }
     } finally {
       if (loadAbortRef.current === controller) loadAbortRef.current = null
+    }
+  }, [sessionId])
+
+  const loadSteerNotes = useCallback(async () => {
+    if (!sessionId) return
+    const targetSessionId = sessionId
+    try {
+      const res = await fetch(`/api/sessions/${targetSessionId}/steer`, { cache: 'no-store' })
+      if (!res.ok) return
+      const data = await res.json() as { notes?: SteerNoteItem[] }
+      if (sessionIdRef.current !== targetSessionId) return
+      if (Array.isArray(data.notes)) setSteerNotes(data.notes)
+    } catch {
+      // Best-effort refresh
     }
   }, [sessionId])
 
@@ -151,6 +176,39 @@ export function useChat(sessionId: string | null) {
       // Task status updates are handled by the agent panel polling
     } else if (event.type === 'session') {
       // CLI session ID - don't display, just ignore
+    } else if (event.type === 'steer_queued') {
+      try {
+        const payload = JSON.parse(event.content) as { note?: SteerNoteItem; messageId?: string }
+        if (payload.note) {
+          const queuedNote = payload.note
+          setSteerNotes(prev => prev.some(n => n.id === queuedNote.id) ? prev : [...prev, queuedNote])
+          if (payload.messageId) {
+            const msgId = payload.messageId
+            setMessages(prev => prev.some(m => m.id === msgId) ? prev : [...prev, {
+              id: msgId,
+              role: 'user',
+              rawContent: `[运行中插话] ${queuedNote.content}`,
+              createdAt: queuedNote.createdAt || new Date().toISOString(),
+            }])
+          }
+        }
+      } catch { /* ignore malformed steer frame */ }
+    } else if (event.type === 'steer_applied') {
+      try {
+        const payload = JSON.parse(event.content) as { noteIds?: string[] }
+        const appliedSet = new Set(Array.isArray(payload.noteIds) ? payload.noteIds : [])
+        if (appliedSet.size > 0) {
+          const now = new Date().toISOString()
+          setSteerNotes(prev => prev.map(n => appliedSet.has(n.id) ? { ...n, status: 'applied', appliedAt: now } : n))
+        }
+      } catch { /* ignore */ }
+    } else if (event.type === 'steer_dismissed') {
+      try {
+        const payload = JSON.parse(event.content) as { noteId?: string }
+        if (payload.noteId) {
+          setSteerNotes(prev => prev.map(n => n.id === payload.noteId ? { ...n, status: 'dismissed' } : n))
+        }
+      } catch { /* ignore */ }
     } else if (event.type === 'permission_request') {
       // §3.1: 补发帧不重新弹确认框——执行已结束的等待方必然已 resolve（弹了是
       // 死按钮）；执行中刷新的边界：等待方在服务端仍存活，但补发无法区分
@@ -237,21 +295,35 @@ export function useChat(sessionId: string | null) {
     setPendingPermissions([])
     setThinking({})
     setToolCalls([])
+    setSteerNotes([])
     if (sessionId) {
       seqGateRef.current = createSeqGate(loadLastSeq(sessionId))
+      void loadSteerNotes()
     } else {
       seqGateRef.current = createSeqGate(0)
     }
-  }, [sessionId])
+  }, [sessionId, loadSteerNotes])
 
-  // §3.1: 重放通道——连接内断线由 EventSource 原生自动重连（带 Last-Event-ID）；
-  // 页面刷新后游标经 sessionStorage 恢复（?after=）
+  // §3.1 + 2C: 重放与后台 Runner 实时接管通道——连接内断线由 EventSource 原生自动重连
+  // （带 Last-Event-ID）；页面刷新/多标签页后游标经 sessionStorage 恢复（?after=&live=1），
+  // 当本地无活跃 POST 流时无缝接管后台 SessionRunner 的实时事件。
   useEffect(() => {
     if (!sessionId) return
-    const es = new EventSource(`/api/sessions/${sessionId}/events?after=${seqGateRef.current.current()}`)
+    const es = new EventSource(`/api/sessions/${sessionId}/events?after=${seqGateRef.current.current()}&live=1`)
     es.onmessage = (e) => {
       try {
-        applyEvent(JSON.parse(e.data) as SSEEvent)
+        const event = JSON.parse(e.data) as SSEEvent
+        // Non-sequenced live events are already delivered on the active local POST stream;
+        // only consume them over EventSource when detached (page reload, second tab, or redo).
+        if (event.seq === undefined && abortRef.current !== null) return
+        if (event.seq === undefined) {
+          if (event.type === 'text' || event.type === 'status') {
+            setLoading(true)
+          } else if (event.type === 'done' || event.type === 'error' || event.type === 'awaiting_user_input') {
+            setLoading(false)
+          }
+        }
+        applyEvent(event)
       } catch { /* 非 JSON 帧忽略 */ }
     }
     return () => es.close()
@@ -380,6 +452,70 @@ export function useChat(sessionId: string | null) {
     setPendingPermissions(prev => prev.filter(p => p.requestId !== requestId))
   }, [sessionId, pendingPermissions])
 
+  const steer = useCallback(async (content: string, targetTaskId?: string): Promise<{ ok: boolean; error?: string }> => {
+    const trimmed = content.trim()
+    if (!sessionId || !trimmed) return { ok: false, error: '插话内容不能为空' }
+    setSteering(true)
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}/steer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: trimmed, ...(targetTaskId ? { targetTaskId } : {}) }),
+      })
+      const data = await res.json().catch(() => ({})) as {
+        ok?: boolean
+        error?: string
+        message?: string
+        note?: SteerNoteItem
+        messageId?: string
+        notes?: SteerNoteItem[]
+      }
+      if (!res.ok) {
+        return { ok: false, error: data.message || data.error || `插话失败 (${res.status})` }
+      }
+      if (Array.isArray(data.notes)) {
+        setSteerNotes(data.notes)
+      } else if (data.note) {
+        const added = data.note
+        setSteerNotes(prev => prev.some(n => n.id === added.id) ? prev : [...prev, added])
+      }
+      if (data.messageId && data.note) {
+        const msgId = data.messageId
+        const noteText = data.note.content
+        const createdAt = data.note.createdAt
+        setMessages(prev => prev.some(m => m.id === msgId) ? prev : [...prev, {
+          id: msgId,
+          role: 'user',
+          rawContent: `[运行中插话] ${noteText}`,
+          createdAt: createdAt || new Date().toISOString(),
+        }])
+      }
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : '网络请求失败' }
+    } finally {
+      setSteering(false)
+    }
+  }, [sessionId])
+
+  const dismissSteer = useCallback(async (noteId: string) => {
+    if (!sessionId || !noteId) return
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}/steer?noteId=${encodeURIComponent(noteId)}`, {
+        method: 'DELETE',
+      })
+      if (!res.ok) return
+      const data = await res.json().catch(() => ({})) as { notes?: SteerNoteItem[] }
+      if (Array.isArray(data.notes)) {
+        setSteerNotes(data.notes)
+      } else {
+        setSteerNotes(prev => prev.map(n => n.id === noteId ? { ...n, status: 'dismissed' } : n))
+      }
+    } catch {
+      // Best-effort dismiss
+    }
+  }, [sessionId])
+
   // Cleanup streaming throttle timer on unmount
   useEffect(() => () => {
     if (streamTimerRef.current) {
@@ -388,5 +524,5 @@ export function useChat(sessionId: string | null) {
     }
   }, [])
 
-  return { messages, streaming, loading, send, stop, loadMessages, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls }
+  return { messages, streaming, loading, send, stop, steer, dismissSteer, steerNotes, steering, loadMessages, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls }
 }

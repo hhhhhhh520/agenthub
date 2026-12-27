@@ -1,0 +1,102 @@
+{
+  "ok": true,
+  "contractHash": "a0d2b1dcddec630cd9badb1cb8ddbef19f4a0ad9009806d7d70edbc503c31339",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "frontend/src/components/usePhoneSelection.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/CompareTray.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/StateViews.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/StateViews.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "npm test -- src/components",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 3620,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run src/components\n\n\n RUN  v2.1.8 D:/agenthub-eval-phone-pick-20261226-b3-go/workspaces/7428993e-0ecf-4d37-a387-c1c77a4b7535/tasks/d2f835aa-6299-448d-89b0-a09626e24f0c/frontend\n\n ✓ src/components/PhoneCard.test.tsx (7 tests) 275ms\n ✓ src/components/StateViews.test.tsx (8 tests) 281ms\n ✓ src/components/CompareTray.test.tsx (5 tests) 340ms\n ✓ src/components/CompareView.test.tsx (18 tests) 397ms\n\n Test Files  4 passed (4)\n      Tests  38 passed (38)\n   Start at  23:58:59\n   Duration  2.13s (transform 172ms, setup 1.35s, collect 675ms, tests 1.29s, environment 3.18s, prepare 603ms)"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-26T07:59:02.341Z"
+}

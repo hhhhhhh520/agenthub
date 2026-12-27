@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "taskId": "d2f835aa-6299-448d-89b0-a09626e24f0c",
+  "requirementIds": [
+    "req-frontend-cards",
+    "req-frontend-compare",
+    "req-frontend-states",
+    "req-frontend-tests"
+  ],
+  "intent": {
+    "goal": "【手机卡片 + 多选托盘 + 对比视图 + 状态组件】严格遵守 docs/api-contract.md 与 src/types.ts，不修改 frontend/src/api、src/test、src/chat、src/hooks。1) frontend/src/components/usePhoneSelection.ts：usePhoneSelection(max=4) 返回 {selectedIds, toggle(id), clear(), isSelected(id), canSelectMore}；超过 max 不再新增，保持选择顺序，重复点击取消。2) frontend/src/components/PhoneCard.tsx：props {phone: PhoneRecommendation, selected: boolean, onToggle: (id)=>void, disabled?: boolean}；展示 brand + name、价格「¥4299」、7 项参数（芯片、安兔兔跑分（万）、影像评分、电池 mAh、充电 W、屏幕 英寸、重量 g）、tags、summary、推荐理由 reasons 列表、综合得分；多选按钮 aria-pressed 与文案「加入对比」/「已选对比」，disabled 时不可点击；根节点 data-testid='phone-card'。3) frontend/src/components/PhoneCard.css。4) frontend/src/components/CompareTray.tsx：props {selectedPhones: Phone[], onCompare: ()=>void, onClear: ()=>void, loading: boolean}；固定底部条，显示已选数量与名称摘要，提示「至少选择 2 款，最多 4 款」，对比按钮在数量<2 或 loading 时禁用，清空按钮；无可选手机时返回 null。5) frontend/src/components/CompareView.tsx：props {status:'loading'|'success'|'error', data: CompareResponse|null, error: string|null, onClose: ()=>void, onRetry?: ()=>void}；实现为模态对话框 role='dialog' aria-modal='true'，遮罩与关闭按钮，Esc 关闭，打开时聚焦对话框；loading 显示「正在生成对比…」；error 显示中文错误与「重试」按钮；success 渲染表格：表头为各机型 name 与价格，行来自 data.rows 的 label 与 values（带 unit），单元格 best_index 对应位置加高亮类与「更优」标记；下方渲染 differences 列表；表格外层容器可横向滚动。6) frontend/src/components/CompareView.css。7) frontend/src/components/StateViews.tsx：EmptyState({title, description, actions?})、LoadingState({label})、ErrorState({message, onRetry?})。8) frontend/src/components/StateViews.css。9) frontend/src/components/PhoneCard.test.tsx：渲染名称/价格/7 项参数/标签/理由/得分；点击按钮调用 onToggle 且文案切换；disabled 不可点击。10) frontend/src/components/CompareView.test.tsx：loading/error/success 三态；表格渲染 8 行 label；best_index 对应单元格高亮（含「更优」）且其他单元格无高亮；differences 渲染；关闭按钮与 Esc 触发 onClose；error 点击重试触发 onRetry；usePhoneSelection 的 4 款上限、去重、取消、清空。验收：在 frontend 目录执行 npm test -- src/components 必须全绿。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/components/usePhoneSelection.ts",
+      "frontend/src/components/PhoneCard.tsx",
+      "frontend/src/components/PhoneCard.css",
+      "frontend/src/components/CompareTray.tsx",
+      "frontend/src/components/CompareView.tsx",
+      "frontend/src/components/CompareView.css",
+      "frontend/src/components/StateViews.tsx",
+      "frontend/src/components/StateViews.css",
+      "frontend/src/components/PhoneCard.test.tsx",
+      "frontend/src/components/CompareView.test.tsx"
+    ],
+    "allowedScopes": [
+      "frontend/src/components/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/components/usePhoneSelection.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/CompareTray.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/StateViews.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/StateViews.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test",
+          "--",
+          "src/components"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

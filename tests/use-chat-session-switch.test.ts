@@ -54,3 +54,16 @@ describe('createRequestEpoch — 迟到响应抑制', () => {
     expect(written).toEqual(['B'])
   })
 })
+
+describe('AgentPanel — 会话切换迟到回调防护', () => {
+  const source = readFileSync(join(process.cwd(), 'src/components/agent-panel.tsx'), 'utf8')
+
+  it('loadAgents 使用 AbortController/sessionId 校验防止旧会话覆盖新会话', () => {
+    expect(source).toContain('sessionIdRef')
+    expect(source).toContain('agentsAbortRef')
+  })
+
+  it('redo 后的 checkDone 轮询在切换会话或卸载时清理定时器', () => {
+    expect(source).toContain('redoTimerRef')
+  })
+})

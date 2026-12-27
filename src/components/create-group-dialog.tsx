@@ -7,7 +7,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { getAgentStyle } from '@/lib/agent-colors'
 import { resolveSessionPermissionMode } from '@/lib/permission-mode'
 import { GROUP_FLOW_GUIDE_KEY } from '@/lib/onboarding'
-import { FolderOpen, Shield, ShieldCheck, ShieldAlert } from 'lucide-react'
+import { FolderOpen, Shield, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface Agent {
@@ -48,17 +48,10 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
   const [llmUnavailable, setLlmUnavailable] = useState(false)
 
   const selectedAgents = allAgents.filter(agent => selectedIds.has(agent.id))
-  const openCodeSelected = selectedAgents.some(agent => agent.platform === 'opencode')
   const effectivePermissionMode = resolveSessionPermissionMode(
     permissionMode,
     selectedAgents.map(agent => agent.platform),
   )
-
-  useEffect(() => {
-    if (effectivePermissionMode !== permissionMode) {
-      setPermissionMode(effectivePermissionMode)
-    }
-  }, [effectivePermissionMode, permissionMode])
 
   const fetchRecentDirs = useCallback(async () => {
     try {
@@ -259,10 +252,8 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
                     permissionMode === 'default'
                       ? 'bg-blue-50 border-blue-300 text-blue-700'
                       : 'bg-white hover:bg-gray-50'
-                  } disabled:opacity-50 disabled:cursor-not-allowed`}
+                  }`}
                   onClick={() => setPermissionMode('default')}
-                  disabled={openCodeSelected}
-                  title={openCodeSelected ? '已选择 OpenCode 智能体，默认模式不可用' : undefined}
                 >
                   <div className="flex items-center justify-center gap-1">
                     <Shield className="w-4 h-4" />
@@ -285,12 +276,10 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
                   <div className="text-xs text-gray-500 mt-1">自动处理，减少打扰</div>
                 </button>
               </div>
-              <p className={`text-xs ${openCodeSelected ? 'text-amber-700' : 'text-gray-500'}`}>
-                {openCodeSelected
-                  ? '已选 OpenCode 智能体：默认模式不可用，已自动切换为自动模式。自动模式下智能体的写文件/执行命令会直接执行。'
-                  : permissionMode === 'auto'
-                    ? '自动模式：智能体的写文件/执行命令会自动执行，不再逐次确认。'
-                    : '默认模式需要逐次确认。如果下一步选中 OpenCode 智能体，会自动切换为自动模式（headless 无法逐次确认）。'}
+              <p className="text-xs text-gray-500">
+                {permissionMode === 'auto'
+                  ? '自动模式：智能体的写文件/执行命令会自动执行，不再逐次确认。'
+                  : '默认模式：智能体写文件/执行命令前需要逐次确认（Claude Code / OpenCode / Codex 均支持）。'}
               </p>
             </div>
 
@@ -327,20 +316,6 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
               <p className="text-xs text-amber-600 bg-amber-50 p-2 rounded">
                 LLM API 未配置，无法智能推荐，已默认选中全部智能体。配置 ANTHROPIC_API_KEY 后可启用智能推荐。
               </p>
-            )}
-            {openCodeSelected && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
-                <div className="flex items-center gap-1.5 font-medium">
-                  <ShieldAlert className="w-4 h-4" />
-                  已选择 OpenCode 智能体
-                </div>
-                <p className="mt-1">
-                  OpenCode 在 headless 下无法逐次确认，写文件/执行命令会被拒绝。本群聊将使用自动模式：智能体操作会自动执行，不再逐次确认。
-                </p>
-                <p className="mt-1">
-                  如果要使用默认模式，请取消选择所有 OpenCode 智能体。
-                </p>
-              </div>
             )}
             <div className="flex items-center justify-between">
               <p className="text-sm text-gray-500">

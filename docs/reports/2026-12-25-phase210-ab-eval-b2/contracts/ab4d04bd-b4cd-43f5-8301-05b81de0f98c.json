@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "taskId": "ab4d04bd-b4cd-43f5-8301-05b81de0f98c",
+  "requirementIds": [
+    "req-backend-recommend",
+    "req-backend-tests"
+  ],
+  "intent": {
+    "goal": "实现纯规则推荐引擎与可选 LLM 兜底（默认零网络依赖）。app/services/__init__.py；app/services/intent.py：parse_intent(message, phones) 解析预算上限（预算N、不超过N、N元以内/以下/块）、品牌（小米/红米/Redmi/华为/荣耀/OPPO/vivo/iQOO/一加/OnePlus/苹果/iPhone/三星/真我/realme，支持“小米或红米”）、场景（游戏/电竞/王者/原神→gaming；拍照/影像/摄影/相机/自拍→camera；续航/电池/充电/待机→battery；轻薄/轻便/手感/小屏/轻/薄→light）、数量（推荐N款，默认3，夹取1..5）、旗舰（旗舰/顶级/高端）、对比（含 对比/比较 时 query_type=compare，名称/品牌+名称/id 归一化去空格小写后最长匹配优先并标记已消费区间，收集 compare_ids）；normalize_scenario 接受中文标签或英文键。app/services/scoring.py：完整数据集 min-max 归一化（退化区间 0.5）；gaming=norm(antutu_score)、camera=norm(camera_score)、battery=0.65*norm(battery_mah)+0.35*norm(charging_w)、light=1-norm(weight_g)；多场景等权平均；无场景综合权重 gaming 0.35/camera 0.25/battery 0.25/light 0.15；排序 match_score 降序→price 升序→id 升序。app/services/recommender.py：recommend(phones, intent) 硬过滤 price<=budget_max（绝不因数量不足放宽）、brand∈brands、旗舰下限（camera≥85 / antutu≥2000000 / battery_mah≥5500 / weight_g≤190；无场景 price≥3500），打分取前 limit；生成 reason（含关键指标数字与预算内说明）、highlights、matched_scenarios；无结果时 no_match=True，text 含具体放宽数字，suggestions 为可直接发送的完整问句（按可负担最低价给新预算、去品牌限制、去旗舰要求）。app/services/llm.py：is_llm_enabled() 读 LLM_ENABLED/LLM_API_KEY/LLM_BASE_URL/LLM_MODEL/LLM_TIMEOUT_SECONDS（默认关闭，不写硬编码密钥）；generate_text(prompt, fallback_text) 返回 {text, fallback_used}，任何异常/超时/未配置返回 fallback 且不抛出。测试：tests/test_intent.py、tests/test_scoring.py、tests/test_recommender.py（预算 3000 拍照+续航前 3 全 ≤3000 且理由非空；只考虑小米或红米预算 2500 全为该两品牌；跑分/影像/续航排序方向；预算 1000 旗舰影像无结果且 suggestions 非空；limit 生效；硬预算）、tests/test_fallback.py（LLM 关闭与 monkeypatch 抛异常时返回规则文本且 fallback_used=True）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/services/__init__.py",
+      "app/services/intent.py",
+      "app/services/scoring.py",
+      "app/services/recommender.py",
+      "app/services/llm.py",
+      "tests/test_intent.py",
+      "tests/test_scoring.py",
+      "tests/test_recommender.py",
+      "tests/test_fallback.py"
+    ],
+    "allowedScopes": [
+      "app/services/**",
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/services/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/services/intent.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/services/scoring.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/services/recommender.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/services/llm.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_intent.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_scoring.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_recommender.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_fallback.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

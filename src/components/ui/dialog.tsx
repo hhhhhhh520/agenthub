@@ -5,13 +5,14 @@ import { createPortal } from 'react-dom'
 interface DialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  panelClassName?: string
   children: ReactNode
 }
 
 const DialogTitleContext = createContext<string | undefined>(undefined)
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
-export function Dialog({ open, onOpenChange, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, panelClassName = 'max-w-lg', children }: DialogProps) {
   const titleId = useId()
   const backdropRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -62,7 +63,7 @@ export function Dialog({ open, onOpenChange, children }: DialogProps) {
     <DialogTitleContext.Provider value={titleId}>
       <div
         ref={backdropRef}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px]"
         onClick={e => { if (e.target === backdropRef.current) onOpenChange(false) }}
       >
         <div
@@ -71,7 +72,7 @@ export function Dialog({ open, onOpenChange, children }: DialogProps) {
           aria-modal="true"
           aria-labelledby={titleId}
           tabIndex={-1}
-          className="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 max-h-[90vh] overflow-y-auto outline-none"
+          className={`bg-card text-card-foreground border border-border rounded-2xl shadow-2xl w-full mx-4 max-h-[90vh] overflow-y-auto outline-none ${panelClassName}`}
         >
           {children}
         </div>

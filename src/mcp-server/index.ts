@@ -2,8 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { PrismaClient } from '../generated/prisma/client'
 import { PrismaLibSql } from '@prisma/adapter-libsql'
-import { readFileSync, realpathSync } from 'fs'
-import { resolve, sep } from 'path'
+import { readFileSync, statSync } from 'fs'
+import { relative, resolve } from 'path'
 import { z } from 'zod'
 
 // 独立 Prisma 初始化（不依赖 Next.js）
@@ -12,16 +12,22 @@ const dbAdapter = new PrismaLibSql({
 })
 const prisma = new PrismaClient({ adapter: dbAdapter })
 prisma.$executeRawUnsafe('PRAGMA journal_mode=WAL').catch(() => {})
+prisma.$executeRawUnsafe('PRAGMA busy_timeout=5000').catch(() => {})
 prisma.$executeRawUnsafe('PRAGMA foreign_keys=ON').catch(() => {})
 
 const SESSION_ID = process.env.AGENTHUB_SESSION_ID || ''
 const AGENT_NAME = process.env.AGENTHUB_AGENT_NAME || ''
+const TASK_ID = process.env.AGENTHUB_TASK_ID || ''
+const WORKSPACE_ROOT = process.env.AGENTHUB_WORKSPACE_ROOT || ''
 const WORK_DIR = resolve(process.env.AGENTHUB_WORK_DIR || '.')
-const REAL_WORK_DIR = realpathSync(WORK_DIR)
 
 import { isPathSafe as _isPathSafe } from '../lib/path-safety'
 import { listProjectFiles } from '../lib/list-dir'
+import { isSensitivePath } from '../lib/services/sensitive-paths'
 import { buildChannelQuery } from './message-channel'
+import { handleSubmitTaskResultTool } from './task-result-tool'
+
+const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
 
 function isPathSafe(filePath: string): boolean {
   return _isPathSafe(filePath, WORK_DIR)
@@ -35,14 +41,25 @@ const server = new McpServer({
 // 工具 1: 读取项目目录中的文件
 server.tool(
   'read_artifact',
-  '读取项目中的文件内容。路径相对于项目根目录，各Agent子目录：frontend/(前端)、backend/(后端)、test/(测试)、architect/(架构)、product/(产品)。示例：frontend/src/App.tsx、backend/api.ts',
-  { path: z.string().describe('相对于项目根目录的文件路径，如 frontend/src/App.tsx') },
+  '读取项目中的文件内容。路径相对于项目根目录。不要读取 .env、密钥或数据库文件。示例：src/App.tsx、README.md',
+  { path: z.string().describe('相对于项目根目录的文件路径，如 src/App.tsx') },
   async ({ path: filePath }) => {
     const fullPath = resolve(WORK_DIR, filePath)
     if (!isPathSafe(fullPath)) {
       return { content: [{ type: 'text', text: '错误：路径超出项目目录' }] }
     }
+    const relPath = relative(WORK_DIR, fullPath).replace(/\\/g, '/')
+    if (isSensitivePath(filePath) || isSensitivePath(relPath)) {
+      return { content: [{ type: 'text', text: '错误：禁止读取敏感文件（如 .env、密钥或数据库文件）' }] }
+    }
     try {
+      const stat = statSync(fullPath)
+      if (!stat.isFile()) {
+        return { content: [{ type: 'text', text: '错误：目标不是普通文件' }] }
+      }
+      if (stat.size > MAX_ARTIFACT_BYTES) {
+        return { content: [{ type: 'text', text: `错误：文件过大（${stat.size} 字节，上限 ${MAX_ARTIFACT_BYTES} 字节）` }] }
+      }
       const content = readFileSync(fullPath, 'utf-8')
       return { content: [{ type: 'text', text: content }] }
     } catch (err) {
@@ -54,8 +71,8 @@ server.tool(
 // 工具 2: 列出目录中的文件
 server.tool(
   'list_files',
-  '列出项目目录中的文件。可指定子目录如 frontend/、backend/ 查看特定Agent的产出',
-  { dir: z.string().optional().describe('相对于项目根目录的目录路径，如 frontend/、backend/，默认列出根目录') },
+  '列出项目目录中的文件。可指定子目录，如 src/、docs/；默认列出根目录',
+  { dir: z.string().optional().describe('相对于项目根目录的目录路径，如 src/、docs/，默认列出根目录') },
   async ({ dir }) => {
     return { content: [{ type: 'text', text: listProjectFiles(dir, WORK_DIR) }] }
   }
@@ -130,6 +147,33 @@ server.tool(
     } catch (err) {
       return { content: [{ type: 'text', text: `读取失败: ${err}` }] }
     }
+  }
+)
+
+// 工具 6: 通过独立结构化通道提交当前任务完成/阻塞结果（解耦自然语言汇报与 Proof/2B 阻塞解析）
+server.tool(
+  'submit_task_result',
+  '提交当前任务的结构化执行结果（落盘至独立结果通道，权威用于 Proof of Done 与跨任务阻塞定向回退）。任务完成或遇到真实上游阻塞时优先调用。',
+  {
+    status: z.enum(['completed', 'blocked']).optional().describe('任务状态：completed 或 blocked（blocked 时必须填 blocked_reason）'),
+    summary: z.string().describe('一句话概括完成内容或阻塞情况'),
+    implemented_files: z.array(z.string()).optional().describe('实际创建或修改的工作区相对文件路径列表'),
+    blocked_reason: z.string().optional().describe('仅阻断当前任务自身验收的真实缺陷或外部阻塞；无阻塞必须留空字符串 ""'),
+    blocked_targets: z.array(z.object({
+      taskId: z.string().optional().describe('需要回退修复的上游任务 ID'),
+      files: z.array(z.string()).optional().describe('涉及的上游文件路径列表'),
+      reason: z.string().describe('具体失配原因与修复要求'),
+    })).optional().describe('因上游缺陷阻塞时，指定需定向回退的最小上游任务集合'),
+    verification_notes: z.string().optional().describe('已执行的验证命令与结果摘要'),
+  },
+  async (args) => {
+    const outcome = handleSubmitTaskResultTool(args, {
+      sessionId: SESSION_ID,
+      taskId: TASK_ID,
+      agentName: AGENT_NAME,
+      workspaceRoot: WORKSPACE_ROOT || undefined,
+    })
+    return { content: [{ type: 'text', text: outcome.text }] }
   }
 )
 

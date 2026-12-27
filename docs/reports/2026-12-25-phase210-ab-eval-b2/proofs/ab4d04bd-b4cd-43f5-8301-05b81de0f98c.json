@@ -1,0 +1,94 @@
+{
+  "ok": true,
+  "contractHash": "8a2b61aae215985387eb23426b78bf385a3e6dd94050b2ba0918834050eb2e76",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "app/services/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/services/intent.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/services/scoring.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/services/recommender.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/services/llm.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_intent.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_scoring.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_recommender.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_fallback.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "pytest -q",
+      "cwd": ".",
+      "exitCode": 0,
+      "durationMs": 9226,
+      "required": true,
+      "outputSummary": "........................................................................ [ 16%]\r\n........................................................................ [ 33%]\r\n........................................................................ [ 50%]\r\n........................................................................ [ 66%]\r\n........................................................................ [ 83%]\r\n......................................................................   [100%]\r\n430 passed in 5.75s\nD:\\python\\project\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:247: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes a"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-26T04:27:21.016Z"
+}

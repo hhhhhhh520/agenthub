@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "taskId": "d88d59cb-3604-4082-995f-b699f0d19ad8",
+  "requirementIds": [
+    "req-phone-cards"
+  ],
+  "intent": {
+    "goal": "手机卡片与列表组件（受控展示，不访问网络）。src/components/PhoneCard.tsx：props {phone: PhoneRecommendation, selected: boolean, onToggle(id): void}，展示名称、品牌、价格（¥ 千分位）、芯片、安兔兔跑分（万）、影像评分、电池 mAh/充电 W、屏幕/重量、tags、推荐理由 reason、highlights；右上角复选框（label 含手机名），选中时 selected 样式与「已选」标记。src/components/PhoneList.tsx：props {items, selectedIds: Set<string>, onToggle}，空数组返回空状态「暂无可推荐的手机」，否则 .phone-grid 网格。测试 src/__tests__/PhoneCard.test.tsx（字段可见、点击触发 onToggle(id)、selected 态、PhoneList 空态与多卡渲染）。验收：npm test -- src/__tests__/PhoneCard.test.tsx（cwd=frontend）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/components/PhoneCard.tsx",
+      "frontend/src/components/PhoneList.tsx",
+      "frontend/src/__tests__/PhoneCard.test.tsx"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/components/PhoneCard.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/PhoneList.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/__tests__/PhoneCard.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test",
+          "--",
+          "src/__tests__/PhoneCard.test.tsx"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

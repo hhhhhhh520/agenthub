@@ -13,7 +13,7 @@
  * 写进 declaredFiles,就不会被判越界。这是给"未声明的偷偷改"设的卡口。
  */
 
-const SENSITIVE_EXACT = new Set([
+const SENSITIVE_BASENAMES = new Set([
   'package.json',
   'package-lock.json',
   'pnpm-lock.yaml',
@@ -21,33 +21,28 @@ const SENSITIVE_EXACT = new Set([
   'bun.lockb',
   'tsconfig.json',
   '.gitignore',
-  'prisma/schema.prisma',
 ])
 
-const SENSITIVE_PREFIX = [
-  '.env',          // .env / .env.local / .env.production
-  'node_modules/', // node_modules 下任何变更
-  '.next/',        // build artifacts
-  '.git/',         // 用户自己的 git 元数据(不是影子 git)
-  '.agenthub/',    // AgentHub 私有目录(影子 git 等)
+const SENSITIVE_SUFFIX_PATHS = [
+  'prisma/schema.prisma',
 ]
 
 const SENSITIVE_PATTERNS = [
-  /^next\.config\.[a-z]+$/,        // next.config.js / next.config.mjs / next.config.ts
-  /^tsconfig\.[^.]+\.json$/,       // tsconfig.build.json 等
-  /^vite\.config\.[a-z]+$/,
-  /^vitest\.config\.[a-z]+$/,
-  /^webpack\.config\.[a-z]+$/,
-  // 任意目录层级的 .env / .env.* 都是部署边界；根目录前缀规则漏掉了 secrets/.env。
-  // Windows 文件系统不区分大小写，.ENV / .Env.Local 与 .env 是同一文件，必须同样判敏感。
-  /(^|\/)\.env(\..*)?$/i,
+  /(^|\/)(?:node_modules|\.next|\.git|\.agenthub)(\/|$)/,
+  /(^|\/)next\.config\.[a-z]+$/,        // next.config.js / next.config.mjs / next.config.ts
+  /(^|\/)tsconfig\.[^/]+\.json$/,       // tsconfig.build.json / frontend/tsconfig.app.json 等
+  /(^|\/)vite\.config\.[a-z]+$/,
+  /(^|\/)vitest\.config\.[a-z]+$/,
+  /(^|\/)webpack\.config\.[a-z]+$/,
+  // 任意目录层级的 .env / .env.* 都是部署边界（normalize 已统一小写）
+  /(^|\/)\.env(\..*)?$/,
 ]
 
 /**
- * 标准化路径用于匹配:统一斜杠、去前导 `./`、去结尾 `/`。
+ * 标准化路径用于匹配:统一斜杠、去前导 `./`、去结尾 `/`、统一小写（Windows 大小写无关）。
  */
 function normalize(p: string): string {
-  return p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '')
+  return p.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '').toLowerCase()
 }
 
 /**
@@ -57,10 +52,12 @@ function normalize(p: string): string {
  */
 export function isSensitivePath(filePath: string): boolean {
   const p = normalize(filePath)
+  if (!p) return false
 
-  if (SENSITIVE_EXACT.has(p)) return true
-  for (const prefix of SENSITIVE_PREFIX) {
-    if (p === prefix.replace(/\/$/, '') || p.startsWith(prefix)) return true
+  const base = p.includes('/') ? p.slice(p.lastIndexOf('/') + 1) : p
+  if (SENSITIVE_BASENAMES.has(base)) return true
+  for (const suffix of SENSITIVE_SUFFIX_PATHS) {
+    if (p === suffix || p.endsWith(`/${suffix}`)) return true
   }
   for (const pattern of SENSITIVE_PATTERNS) {
     if (pattern.test(p)) return true

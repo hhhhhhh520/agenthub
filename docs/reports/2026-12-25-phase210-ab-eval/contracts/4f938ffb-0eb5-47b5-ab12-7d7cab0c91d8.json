@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "taskId": "4f938ffb-0eb5-47b5-ab12-7d7cab0c91d8",
+  "requirementIds": [
+    "req-fe-chat-stream",
+    "req-fe-phone-cards",
+    "req-fe-states-responsive",
+    "req-tests-frontend"
+  ],
+  "intent": {
+    "goal": "实现中文聊天界面、流式渲染、手机卡片与空/加载/错误状态，并接入 App。落盘文件：frontend/src/hooks/useChat.ts（messages、status: idle|streaming|error、sessionId；send(text)：追加用户消息与空的助手消息、置 streaming、调用 streamChat 并按事件写入当前助手消息：session 保存 session_id、intent 保存、question 保存、phones 保存推荐列表与 relaxed、compare 保存对比数据、content 追加 delta、error 记录错误、done 结束 streaming 并更新 meta；支持 AbortController 实现 stop()；网络/HTTP 错误将助手消息置 error 态并保留 retry()；再次发送携带 sessionId；忽略 done 之后的任何事件）；frontend/src/components/ChatPanel.tsx（消息列表 + 输入区：textarea 支持 Enter 发送、Shift+Enter 换行、空白不可发送、流式期间发送按钮变「停止」、加载提示「正在分析需求…」、错误条 role=alert 带「重试」按钮、自动滚动到底部、显示 4 条示例问句点击发送）；frontend/src/components/MessageList.tsx（渲染 user 文本气泡与 assistant 气泡：question 卡片展示 text 与 options 按钮（点击即发送该 option.value）、phones 推荐网格、relaxed 空结果提示、compare 卡片「查看对比」按钮（通过 onOpenCompare 回调）、content 流式文本与光标、error 内联错误）；frontend/src/components/PhoneCard.tsx（展示 name、brand、price「¥N」、关键参数（芯片/安兔兔跑分/影像评分/电池/充电/屏幕/重量）、reasons 列表、matched tags；右上/底部勾选控件 role=checkbox、aria-checked、aria-label「选择对比 <name>」，受控 selected/onToggle，最多 4 款由父级约束并展示提示；纯展示不自行发请求）；frontend/src/components/EmptyState.tsx（无消息时显示欢迎语、能力说明与示例问句按钮）；修改 frontend/src/App.tsx 挂载 ChatPanel 并提供 compare 选择状态传递（为任务 7 预留 onOpenCompare 与 selected 接口，本任务可先传空实现）；在 frontend/src/styles.css 补充聊天布局、气泡、卡片网格 repeat(auto-fill, minmax(260px,1fr))、状态条、720px 与 480px 断点（窄屏单列、输入区吸底）。测试文件：frontend/src/components/ChatPanel.test.tsx（mock api/client 的 streamChat：发送消息→逐事件推送 session/intent/content(delta 分片)/done 验证流式文本逐步渲染与输入禁用/恢复；question 选项点击发送；phones 无结果显示 relaxed 空状态；网络错误显示 role=alert 与重试成功；EmptyState 示例问句点击发送；SSE error 事件展示）；frontend/src/components/PhoneCard.test.tsx（名称/价格/关键参数/理由渲染；勾选回调与 aria-checked；已选样式；不传理由时不崩溃）。验收：在 frontend 目录执行 npm test 与 npm run build 均通过。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/hooks/useChat.ts",
+      "frontend/src/components/ChatPanel.tsx",
+      "frontend/src/components/MessageList.tsx",
+      "frontend/src/components/PhoneCard.tsx",
+      "frontend/src/components/EmptyState.tsx",
+      "frontend/src/components/ChatPanel.test.tsx",
+      "frontend/src/components/PhoneCard.test.tsx",
+      "frontend/src/App.tsx",
+      "frontend/src/styles.css"
+    ],
+    "allowedScopes": [
+      "frontend/src/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/hooks/useChat.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/ChatPanel.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/MessageList.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/EmptyState.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/ChatPanel.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/styles.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

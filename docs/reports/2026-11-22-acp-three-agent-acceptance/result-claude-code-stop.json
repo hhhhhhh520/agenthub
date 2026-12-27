@@ -1,0 +1,186 @@
+{
+  "platform": "claude-code",
+  "behavior": "stop",
+  "sessionId": "191209c9-3f64-47dd-8682-cd4d99be028f",
+  "permissionCount": 1,
+  "fileExists": false,
+  "content": "",
+  "stopSent": true,
+  "eventTypes": [
+    "status",
+    "session",
+    "status",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "tool_use",
+    "tool_result",
+    "tool_result",
+    "permission_request",
+    "permission_cancel",
+    "error"
+  ],
+  "events": [
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": ". Skills",
+      "seq": 11
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " check — no",
+      "seq": 12
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " skill",
+      "seq": 13
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " applies meaning",
+      "seq": 14
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "fully. Just write the",
+      "seq": 15
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " file.\n\nThe identity says",
+      "seq": 16
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " I'm ",
+      "seq": 17
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "测试工程师, but the user",
+      "seq": 18
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " asked",
+      "seq": 19
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " to reply only DONE.",
+      "seq": 20
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " Follow",
+      "seq": 21
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " the",
+      "seq": 22
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " explicit",
+      "seq": 23
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " instruction.",
+      "seq": 24
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_use",
+      "content": "Preparing file…",
+      "data": {
+        "toolName": "Preparing file…",
+        "toolInput": {}
+      },
+      "seq": 25
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_result",
+      "content": "tool update",
+      "data": {
+        "toolName": "Write permission-ok.txt"
+      },
+      "seq": 26
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_result",
+      "content": "tool update",
+      "data": {
+        "toolName": "tool"
+      },
+      "seq": 27
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "permission_request",
+      "content": "",
+      "data": {
+        "requestId": "acp-d34ac1cd-e3a7-48da-ab72-26e57640434d",
+        "toolName": "Write permission-ok.txt",
+        "toolInput": {
+          "file_path": "C:\\Users\\18387\\AppData\\Local\\Temp\\opencode\\agenthub-acp-20261122\\run12\\project\\permission-ok.txt",
+          "content": "hello\n"
+        }
+      },
+      "seq": 28
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "permission_cancel",
+      "content": "会话停止",
+      "data": {
+        "requestId": "acp-d34ac1cd-e3a7-48da-ab72-26e57640434d"
+      },
+      "seq": 29
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "error",
+      "content": "执行失败: ACP prompt cancelled: session stop requested"
+    }
+  ]
+}

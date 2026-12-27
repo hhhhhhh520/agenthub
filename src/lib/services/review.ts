@@ -1,8 +1,12 @@
 import { prisma } from '@/lib/db'
-import { executeSingleAgent, runDiscussion, callLLMForAnalysis, getOrchestratorAgent } from '@/lib/orchestrator'
-import { buildMonitoringPrompt, ORCHESTRATOR_DECISION_PROMPT } from '@/lib/orchestrator/prompts'
+import { join } from 'path'
+import { tmpdir } from 'os'
+import { executeSingleAgent, runDiscussion, getOrchestratorAgent } from '@/lib/orchestrator'
+import { buildMonitoringPrompt } from '@/lib/orchestrator/prompts'
 import { MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
+import { TIMEOUT } from '@/lib/orchestrator/timeout'
 import { isSessionCancelled } from '@/lib/cancellation'
+import { extractJsonCandidates } from '@/lib/contracts/json-extract'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
 
 export type SendEvent = (data: { agentId: string; type: string; content: string; data?: { requestId?: string; toolName?: string; toolInput?: Record<string, unknown>; quality?: string } }) => void
@@ -19,17 +23,31 @@ export async function reviewResult(
     currentRetry?: number
     chatSessionId?: string
     projectDir?: string
+    onRetryResult?: (newResult: string) => void
   },
   orchSessionId?: string,
   startTime: number = Date.now()
 ): Promise<{ quality: string }> {
+  if (isSessionCancelled(sessionId)) return { quality: 'poor' }
   // 总耗时超限检查
   if (Date.now() - startTime > REVIEW_MAX_ELAPSED_MS) {
     console.error('[TIMEOUT] reviewResult 总耗时超限')
     return { quality: 'poor' }
   }
+  const ownerChatSessionId = retryContext?.chatSessionId ?? sessionId
   try {
     const monitoringPrompt = buildMonitoringPrompt(taskDescription, result, [], { declared: [], undeclared: [] }, 'single', retryContext?.projectDir)
+    let reviewSession: { projectDir: string | null } | null = null
+    if (!retryContext?.projectDir) {
+      try {
+        reviewSession = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+      } catch {
+        reviewSession = null
+      }
+    }
+    const reviewWorkDir = retryContext?.projectDir
+      || reviewSession?.projectDir?.trim()
+      || join(tmpdir(), 'agenthub-analysis')
     const orch = await getOrchestratorAgent()
     const { result: reviewOutput } = await executeSingleAgent(
       {
@@ -40,21 +58,25 @@ export async function reviewResult(
         baseUrl: orch.baseUrl || undefined,
         apiKey: orch.apiKey || undefined,
         sessionId: orchSessionId,
-        workDir: retryContext?.projectDir,
-        permissionMode: 'auto',
+        workDir: reviewWorkDir,
+        permissionMode: undefined,
         id: orch.id,
+        timeoutMs: TIMEOUT.MONITORING,
       },
       monitoringPrompt,
       '',
       () => {},
-      retryContext?.chatSessionId,
+      ownerChatSessionId,
       retryContext?.projectDir
     )
-    const cleaned = reviewOutput.replace(/```json?\s*([\s\S]*?)```/, '$1').trim()
-    const jsonMatch = cleaned.match(/\{[\s\S]*\}/)
-    if (jsonMatch) {
-      const review = JSON.parse(jsonMatch[0])
-      if (review.needsCorrection && review.correctionNote) {
+    if (isSessionCancelled(sessionId)) return { quality: 'poor' }
+    const candidates = extractJsonCandidates(reviewOutput).filter(
+      (v): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v),
+    )
+    const review = [...candidates].reverse().find(obj => 'quality' in obj || 'needsCorrection' in obj)
+      ?? candidates[candidates.length - 1]
+    if (review) {
+      if (review.needsCorrection && typeof review.correctionNote === 'string' && review.correctionNote) {
         const correctionMsg = `Orchestrator 纠偏：${review.correctionNote}`
         await prisma.message.create({ data: { role: 'orchestrator', rawContent: correctionMsg, sessionId } })
         sendEvent({ agentId: 'orchestrator', type: 'text', content: correctionMsg, data: { quality: 'poor' } })
@@ -64,7 +86,7 @@ export async function reviewResult(
         const maxRetries = MAX_CORRECTION_RETRIES
         const currentRetry = retryContext?.currentRetry ?? 0
 
-        if (retryContext?.agent && currentRetry < maxRetries && Date.now() - startTime < REVIEW_MAX_ELAPSED_MS) {
+        if (retryContext?.agent && currentRetry < maxRetries && Date.now() - startTime < REVIEW_MAX_ELAPSED_MS && !isSessionCancelled(sessionId)) {
           sendEvent({ agentId: 'orchestrator', type: 'text', content: `正在要求 Agent 改进（第 ${currentRetry + 1}/${maxRetries} 次重试）...` })
 
           const retryPrompt = `之前的结果有问题：${review.correctionNote}\n\n原始任务：${taskDescription}\n\n请重新完成任务，确保修复上述问题。`
@@ -81,10 +103,12 @@ export async function reviewResult(
                 if (chunk.type === 'status') return
                 sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data })
               },
-              retryContext.chatSessionId,
+              ownerChatSessionId,
               retryContext.projectDir,
             )
+            if (isSessionCancelled(sessionId)) return { quality: 'poor' }
 
+            retryContext.onRetryResult?.(retryResult)
             // 保存重试结果
             await prisma.message.create({
               data: { role: 'agent', rawContent: retryResult, sessionId, agentId: retryContext.agent.name },
@@ -102,9 +126,9 @@ export async function reviewResult(
           }
         }
 
-        return { quality: review.quality || 'poor' }
+        return { quality: typeof review.quality === 'string' ? review.quality : 'poor' }
       }
-      return { quality: review.quality || 'good' }
+      return { quality: typeof review.quality === 'string' ? review.quality : 'good' }
     }
   } catch (err) {
     console.warn(`[reviewResult] Monitoring failed, skipping: ${err}`)
@@ -143,7 +167,7 @@ export async function delegateToAgent(
   })
 
   const { result } = await executeSingleAgent(
-    { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', sessionId: member?.cliSessionId || undefined },
+    { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, tools: agent.tools, workDir, permissionMode: session?.permissionMode || 'default', sessionId: member?.cliSessionId || undefined },
     taskMessage,
     '',  // 不传 context，CLI 通过 session 恢复管理历史
     (agentId, chunk) => {
@@ -165,13 +189,15 @@ export async function delegateToAgent(
     data: { role: 'agent', rawContent: result, sessionId, agentId: agent.name },
   })
 
+  let finalResult = result
   const { quality } = await reviewResult(result, taskMessage, sessionId, sendEvent, {
     agent: { name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, id: agent.id, tools: agent.tools },
     currentRetry: 0,
     chatSessionId: sessionId,
     projectDir: workDir,
+    onRetryResult: (newResult) => { finalResult = newResult },
   }, orchSessionId)
-  sendEvent({ agentId: agent.name, type: 'done', content: result, data: { quality } })
+  sendEvent({ agentId: agent.name, type: 'done', content: finalResult, data: { quality } })
 }
 
 export async function runMultiAgentDiscussion(
@@ -179,7 +205,8 @@ export async function runMultiAgentDiscussion(
   topic: string,
   sessionId: string,
   agents: AgentConfig[],
-  sendEvent: SendEvent
+  sendEvent: SendEvent,
+  workDir?: string
 ) {
   const discussionAgents = agentNames
     .map(name => {
@@ -209,7 +236,8 @@ export async function runMultiAgentDiscussion(
       if (chunk.type === 'status') return
       sendEvent({ agentId: agentName, type: chunk.type, content: chunk.content, data: chunk.data })
     },
-    sessionId
+    sessionId,
+    workDir
   )
 
   if (isSessionCancelled(sessionId)) {

@@ -1,9 +1,17 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  loadTaskContract,
+  saveTaskContract,
+  type TaskContract,
+} from '@/lib/contracts/task-contract'
 
 const {
   mockTaskFindUnique, mockTaskUpdate, mockTaskFindMany, mockTaskUpdateMany,
   mockSessionFindUnique, mockSessionUpdate, mockSessionUpdateMany, mockMessageFindMany, mockAgentFindMany,
-  mockSessionMemberUpdateMany, mockHandleExecution, mockAcquireSessionLock,
+  mockSessionMemberUpdateMany, mockHandleExecution, mockAcquireSessionLock, mockRemoveTaskWorktree,
 } = vi.hoisted(() => ({
   mockTaskFindUnique: vi.fn(),
   mockTaskUpdate: vi.fn(),
@@ -17,6 +25,7 @@ const {
   mockSessionMemberUpdateMany: vi.fn().mockResolvedValue({ count: 0 }),
   mockHandleExecution: vi.fn().mockResolvedValue(undefined),
   mockAcquireSessionLock: vi.fn(),
+  mockRemoveTaskWorktree: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('@/lib/db', () => ({
@@ -40,6 +49,11 @@ vi.mock('@/lib/session-lock', () => ({
   acquireSessionLock: mockAcquireSessionLock,
 }))
 
+vi.mock('@/lib/u14/workspace', () => ({
+  readMeta: vi.fn(() => { throw new Error('no workspace') }),
+  removeTaskWorktreeStrict: mockRemoveTaskWorktree,
+}))
+
 import { POST } from '@/app/api/sessions/[id]/tasks/[taskId]/redo/route'
 
 function makeReq(body: Record<string, unknown> = {}) {
@@ -56,6 +70,10 @@ const FAKE_AGENT = {
   id: 'a1', name: '前端', systemPrompt: 'sp', platform: 'claude-code',
   model: 'm', baseUrl: '', apiKey: 'k', tools: '[]',
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -101,6 +119,52 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
     expect(res.status).toBe(400)
     const body = await res.json()
     expect(body.error).toContain('Cannot redo')
+  })
+
+  it('cleans the stale U14 worktree before resetting and re-running a failed task', async () => {
+    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+    mockTaskFindUnique
+      .mockResolvedValueOnce({
+        id: 't1', sessionId: 's1', status: 'failed', description: '验证产出物',
+        assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+        workspacePath: '/stale/worktree',
+      })
+      .mockResolvedValueOnce({ id: 't1', status: 'completed' })
+    mockTaskFindMany.mockResolvedValue([])
+    mockTaskUpdate.mockResolvedValue({})
+
+    const res = await POST(makeReq(), params)
+
+    expect(res.status).toBe(200)
+    expect(mockRemoveTaskWorktree).toHaveBeenCalledWith({
+      sessionId: 's1',
+      taskId: 't1',
+      workspaceRoot: expect.any(String),
+    })
+    expect(mockHandleExecution).toHaveBeenCalled()
+  })
+
+  it('returns 409 WORKSPACE_CLEANUP_FAILED and preserves task state when cleanup leaves residue', async () => {
+    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+    mockTaskFindUnique.mockResolvedValueOnce({
+      id: 't1', sessionId: 's1', status: 'failed', description: '验证产出物',
+      assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+      workspacePath: '/stale/worktree',
+    })
+    mockRemoveTaskWorktree.mockRejectedValueOnce(Object.assign(new Error('task 分支仍存在'), {
+      code: 'WORKSPACE_CLEANUP_FAILED',
+      state: { directoryExists: false, registrationExists: false, branchExists: true },
+    }))
+
+    const res = await POST(makeReq(), params)
+
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body.error).toBe('WORKSPACE_CLEANUP_FAILED')
+    expect(body.details).toEqual({ directoryExists: false, registrationExists: false, branchExists: true })
+    expect(mockTaskUpdate).not.toHaveBeenCalled()
+    expect(mockTaskUpdateMany).not.toHaveBeenCalled()
+    expect(mockHandleExecution).not.toHaveBeenCalled()
   })
 
   it('[❌-2] resets failed task to pending and clears cliSessionId before calling handleExecution', async () => {
@@ -374,5 +438,220 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
     expect(body.error).toContain('正忙')
     expect(mockHandleExecution).not.toHaveBeenCalled()
     expect(mockTaskUpdate).not.toHaveBeenCalled()
+  })
+
+  it('allows completed task with acceptBlockedReason=no_declared_files to redo with declaredFiles', async () => {
+    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+    const blockedTrace = JSON.stringify([
+      {
+        ts: '2026-12-06T00:00:00.000Z',
+        event: 'review',
+        status: 'pending',
+        baseSha: 'base',
+        commitSha: 'c1',
+        branch: 'task/t1',
+        files: ['src/app.ts'],
+        declaredFiles: [],
+        undeclared: ['src/app.ts'],
+        cleanedUndeclared: [],
+        acceptBlockedReason: 'no_declared_files',
+      },
+    ])
+    mockTaskFindUnique
+      .mockResolvedValueOnce({
+        id: 't1',
+        sessionId: 's1',
+        status: 'completed',
+        description: '实现入口',
+        assignedAgent: FAKE_AGENT,
+        assignedAgentId: 'a1',
+        dependencies: '[]',
+        declaredFiles: '[]',
+        trace: blockedTrace,
+        workspacePath: '/stale/wt',
+      })
+      .mockResolvedValueOnce({ id: 't1', status: 'completed' })
+    mockTaskFindMany.mockResolvedValue([
+      { id: 't1', status: 'pending', dependencies: '[]' },
+      { id: 't2', status: 'completed', dependencies: '["t1"]' },
+    ])
+    mockTaskUpdate.mockResolvedValue({})
+
+    const res = await POST(makeReq({ declaredFiles: ['src/app.ts', './src/app.ts'] }), params)
+
+    expect(res.status).toBe(200)
+    expect(mockTaskUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 't1' },
+      data: expect.objectContaining({
+        status: 'pending',
+        declaredFiles: JSON.stringify(['src/app.ts']),
+      }),
+    }))
+    // Downstream dependent t2 is invalidated for re-run
+    expect(mockTaskUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 't2' },
+      data: expect.objectContaining({ status: 'pending', workspacePath: null }),
+    }))
+    expect(mockHandleExecution).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects completed no_declared_files redo when declaredFiles is missing or contains path traversal', async () => {
+    const blockedTrace = JSON.stringify([
+      { ts: '2026-12-06T00:00:00.000Z', event: 'review', status: 'pending', acceptBlockedReason: 'no_declared_files' },
+    ])
+    mockTaskFindUnique.mockResolvedValue({
+      id: 't1', sessionId: 's1', status: 'completed', description: '实现入口',
+      assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+      declaredFiles: '[]', trace: blockedTrace,
+    })
+
+    const resEmpty = await POST(makeReq({ declaredFiles: [] }), params)
+    expect(resEmpty.status).toBe(400)
+
+    const resTraversal = await POST(makeReq({ declaredFiles: ['../secret.env'] }), params)
+    expect(resTraversal.status).toBe(400)
+    expect(mockHandleExecution).not.toHaveBeenCalled()
+  })
+
+  it('preserves stored contract acceptance.commands / requirementIds / schemaMode when redo patches declaredFiles', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'agenthub-redo-contract-'))
+    try {
+      vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+      vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', tempRoot)
+      const storedContract: TaskContract = {
+        version: 1,
+        taskId: 't1',
+        requirementIds: ['req-1'],
+        intent: { goal: '实现页面并跑测试', nonGoals: [] },
+        capabilities: {
+          requiredTools: ['Read', 'Write', 'Bash'],
+          allowedPaths: ['src/a.ts'],
+          allowedScopes: ['src/**'],
+          allowNetwork: false,
+          allowBackgroundProcesses: false,
+        },
+        deliverables: [
+          { path: 'src/a.ts', kind: 'file', required: true, mustChange: true },
+        ],
+        acceptance: {
+          commands: [{ cwd: '.', command: 'pytest', args: ['-q'], timeoutMs: 60_000, required: true }],
+          schemaMode: 'soft',
+          allowNoChange: false,
+        },
+        budget: { maxCorrections: 3, deadlineMs: 900_000 },
+        cleanup: { worktree: true, terminateProcesses: true },
+      }
+      const saved = saveTaskContract('s1', storedContract, tempRoot)
+      const trace = JSON.stringify([
+        { ts: '2026-12-25T00:00:00.000Z', event: 'contract', message: `v1 sha256:${saved.hash.slice(0, 12)}`, contract: { contractId: 't1', hash: saved.hash, version: 1, path: saved.path } },
+        { ts: '2026-12-25T00:00:01.000Z', event: 'proof', fingerprint: 'cmd:pytest:exit=5', proof: { hash: 'h', ok: false, diffState: 'changed', summary: 'FAIL' } },
+      ])
+      mockTaskFindUnique
+        .mockResolvedValueOnce({
+          id: 't1', sessionId: 's1', status: 'failed', description: '实现页面并跑测试',
+          assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+          declaredFiles: '["src/a.ts"]', outputSchema: null, trace,
+        })
+        .mockResolvedValueOnce({ id: 't1', status: 'completed' })
+      mockTaskFindMany.mockResolvedValue([])
+      mockTaskUpdate.mockResolvedValue({})
+
+      const res = await POST(makeReq({ declaredFiles: ['src/a.ts', 'src/a.test.ts'] }), params)
+      expect(res.status).toBe(200)
+
+      const updated = loadTaskContract('s1', 't1', tempRoot)
+      expect(updated).not.toBeNull()
+      expect(updated!.acceptance.commands).toEqual([
+        { cwd: '.', command: 'pytest', args: ['-q'], timeoutMs: 60_000, required: true },
+      ])
+      expect(updated!.acceptance.schemaMode).toBe('soft')
+      expect(updated!.requirementIds).toEqual(['req-1'])
+      expect(updated!.capabilities.allowedPaths).toEqual(['src/a.ts', 'src/a.test.ts'])
+      expect(updated!.capabilities.allowedScopes).toEqual(['src/**'])
+      expect(updated!.deliverables).toEqual([
+        { path: 'src/a.ts', kind: 'file', required: true, mustChange: true },
+        { path: 'src/a.test.ts', kind: 'test', required: true, mustChange: true },
+      ])
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('syncs allowNoChange=false and requiredTools += Write when no_declared_files redo adds files', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'agenthub-redo-nodeclared-'))
+    try {
+      vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
+      vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', tempRoot)
+      const storedContract: TaskContract = {
+        version: 1,
+        taskId: 't1',
+        requirementIds: ['req-1'],
+        intent: { goal: '输出交付物', nonGoals: [] },
+        capabilities: {
+          requiredTools: ['Read'],
+          allowedPaths: [],
+          allowNetwork: false,
+          allowBackgroundProcesses: false,
+        },
+        deliverables: [],
+        acceptance: {
+          commands: [{ cwd: '.', command: 'npm', args: ['test'], timeoutMs: 60_000, required: true }],
+          schemaMode: 'soft',
+          allowNoChange: true,
+        },
+        budget: { maxCorrections: 3, deadlineMs: 900_000 },
+        cleanup: { worktree: true, terminateProcesses: true },
+      }
+      const saved = saveTaskContract('s1', storedContract, tempRoot)
+      const trace = JSON.stringify([
+        { ts: '2026-12-25T00:00:00.000Z', event: 'contract', message: `v1 sha256:${saved.hash.slice(0, 12)}`, contract: { contractId: 't1', hash: saved.hash, version: 1, path: saved.path } },
+        {
+          ts: '2026-12-25T00:00:01.000Z', event: 'review', status: 'pending',
+          baseSha: 'b', commitSha: 'c', branch: 'task/t1', files: ['src/new.ts'], declaredFiles: [],
+          undeclared: [], cleanedUndeclared: [], acceptBlockedReason: 'no_declared_files',
+        },
+      ])
+      mockTaskFindUnique
+        .mockResolvedValueOnce({
+          id: 't1', sessionId: 's1', status: 'completed', description: '输出交付物',
+          assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+          declaredFiles: '[]', outputSchema: null, trace,
+        })
+        .mockResolvedValueOnce({ id: 't1', status: 'completed' })
+      mockTaskFindMany.mockResolvedValue([
+        { id: 't1', status: 'pending', dependencies: '[]' },
+        { id: 't2', status: 'completed', dependencies: '["t1"]' },
+      ])
+      mockTaskUpdate.mockResolvedValue({})
+
+      const res = await POST(makeReq({ declaredFiles: ['src/new.ts'] }), params)
+      expect(res.status).toBe(200)
+
+      const updated = loadTaskContract('s1', 't1', tempRoot)
+      expect(updated).not.toBeNull()
+      expect(updated!.acceptance.allowNoChange).toBe(false)
+      expect(updated!.acceptance.commands).toEqual([
+        { cwd: '.', command: 'npm', args: ['test'], timeoutMs: 60_000, required: true },
+      ])
+      expect(updated!.capabilities.requiredTools).toEqual(expect.arrayContaining(['Read', 'Write']))
+      expect(updated!.capabilities.allowedPaths).toEqual(['src/new.ts'])
+      expect(updated!.deliverables).toEqual([
+        { path: 'src/new.ts', kind: 'file', required: true, mustChange: true },
+      ])
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('still rejects ordinary completed task redo even when declaredFiles is provided', async () => {
+    mockTaskFindUnique.mockResolvedValueOnce({
+      id: 't1', sessionId: 's1', status: 'completed', description: '普通已完成任务',
+      assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
+      declaredFiles: '["a.ts"]', trace: '[]',
+    })
+
+    const res = await POST(makeReq({ declaredFiles: ['a.ts'] }), params)
+    expect(res.status).toBe(400)
+    expect(mockHandleExecution).not.toHaveBeenCalled()
   })
 })

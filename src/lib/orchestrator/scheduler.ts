@@ -4,8 +4,14 @@ export interface ScheduledTask {
   assignedAgent: string
   dependencies: string[]
   declaredFiles: string[]
+  /** Optional directory scopes (`dir/**`) allowed for extra non-sensitive outputs. */
+  allowedScopes?: string[]
   outputSchema?: string  // contract v1 §1.2 a: 简化版 JSON schema，架构师拆任务时声明
   batch: number
+  /** Per-task CLI/ACP resume identifier (Task.cliSessionId). */
+  sessionId?: string
+  /** Active mid-flight steer instructions queued by the user for this batch/run. */
+  steerInstructions?: string
 }
 
 export function topologicalSort(tasks: ScheduledTask[]): ScheduledTask[] {
@@ -76,16 +82,26 @@ export function groupByBatch(tasks: ScheduledTask[]): ScheduledTask[][] {
   return batches
 }
 
+function normalizeOverlapPath(file: string): string {
+  return file.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase()
+}
+
 export function enforceFileOverlap(tasks: ScheduledTask[]): ScheduledTask[] {
   if (tasks.length <= 1) return tasks
 
-  // Build file -> taskIds map
+  // Compute real topological batches first so overlap ordering follows existing DAG order
+  // instead of treating every task as batch 0.
+  topologicalSort(tasks)
+
+  // Build normalized file -> unique taskIds map
   const fileToTasks = new Map<string, string[]>()
   for (const task of tasks) {
     for (const file of task.declaredFiles) {
-      const normalized = file.replace(/\\/g, '/')
-      if (!fileToTasks.has(normalized)) fileToTasks.set(normalized, [])
-      fileToTasks.get(normalized)!.push(task.id)
+      const normalized = normalizeOverlapPath(file)
+      if (!normalized) continue
+      const list = fileToTasks.get(normalized) ?? []
+      if (!list.includes(task.id)) list.push(task.id)
+      fileToTasks.set(normalized, list)
     }
   }
 

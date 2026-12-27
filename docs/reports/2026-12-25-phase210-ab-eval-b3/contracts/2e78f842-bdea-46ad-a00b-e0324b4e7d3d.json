@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "taskId": "2e78f842-bdea-46ad-a00b-e0324b4e7d3d",
+  "requirementIds": [
+    "req-compare-ui"
+  ],
+  "intent": {
+    "goal": "对比视图与 App 对比接线。src/components/CompareView.tsx：props {table: CompareTable, onClear(): void, onClose(): void}，渲染 8 项指标行（含单位）与各手机列、best_ids 命中单元格 .best 样式并标注「最优」、按 better 提示更高/更低、extras 的 tags/summary、note；items<2 时显示提示；「清空选择」「关闭」按钮。扩展 src/App.tsx：维护 selectedIds（Set）传给 PhoneList；选中 ≥2 时对比栏显示「对比所选 (n)」按钮（<2 禁用并提示至少选择 2 款），点击调用 postCompare(ids) 设置 compareTable；聊天 compare 事件直接设置 compareTable；CompareView 在结果面板顶部渲染，onClear 清空 selectedIds 与 compareTable，onClose 仅隐藏；postCompare 失败显示错误提示。测试 CompareView.test.tsx（8 行渲染、最优高亮、extras/note、回调、空数据提示）与 AppCompare.test.tsx（mock client：选 2 张→按钮可用→点击调用 postCompare 并渲染 CompareView→清空消失；1 张禁用；拒绝显示错误）。验收：npm test 与 npm run build（cwd=frontend）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/components/CompareView.tsx",
+      "frontend/src/App.tsx",
+      "frontend/src/__tests__/CompareView.test.tsx",
+      "frontend/src/__tests__/AppCompare.test.tsx"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/components/CompareView.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/__tests__/CompareView.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/__tests__/AppCompare.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

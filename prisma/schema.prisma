@@ -96,7 +96,7 @@ model Task {
   sessionId       String
   dependencies    String   @default("[]")      // JSON 数组，依赖的 taskId 列表
   declaredFiles   String   @default("[]")      // JSON 数组，声明修改的文件列表（冲突预防）
-  workspacePath   String?                      // CLI Agent 隔离工作区路径
+  workspacePath   String?                      // @deprecated 旧隔离工作区路径；生产未使用，见 docs/design/legacy-inventory.md
   cliSessionId    String?                      // CLI Agent sessionID，用于会话恢复
   correctionCount Int      @default(0)        // 纠偏重试计数器
   trace           String   @default("[]")     // JSON 数组，执行轨迹

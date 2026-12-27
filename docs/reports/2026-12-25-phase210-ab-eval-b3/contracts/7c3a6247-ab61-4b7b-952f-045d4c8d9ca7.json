@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "taskId": "7c3a6247-ab61-4b7b-952f-045d4c8d9ca7",
+  "requirementIds": [
+    "req-acceptance-docs",
+    "req-rules",
+    "req-chat-api",
+    "req-compare-ui",
+    "req-data"
+  ],
+  "intent": {
+    "goal": "端到端验收测试与 README。tests/test_acceptance_examples.py 用 with TestClient(app) 对 4 条示例问句端到端断言：①「预算 3000，喜欢拍照和续航，推荐 3 款」→ 事件顺序、phones.items 非空且全部 price≤3000、content 含手机名与价格理由；②「只考虑小米或红米，预算 2500」→ brand 仅 ∈ {小米,红米} 且 price≤2500；③「预算 1000，想要旗舰影像」→ question(kind=no_match) 含无匹配/放宽语义且 options 非空、至少一条 options 重解析后可得到结果；④「对比小米 14 和 iPhone 15」→ compare 事件 items 含两款、rows 为 8 项；另含 GET /api/phones 与 POST /api/compare 冒烟。README.md（根目录）：简介、技术栈、目录结构、后端启动（pip install -r requirements.txt; uvicorn app.main:app --port 8000）、前端启动（cd frontend; npm install; npm run dev，/api 代理说明）、测试命令（pytest -q；cd frontend && npm test；npm run build）、数据来源与字段说明、意图解析规则、场景权重表、硬预算与无结果策略、LLM 可选增强与降级（不写密钥）、SSE 事件表、契约文件位置。验收：根目录 pytest -q；frontend npm test 与 npm run build。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "tests/test_acceptance_examples.py",
+      "README.md"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "tests/test_acceptance_examples.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "README.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

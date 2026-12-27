@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "taskId": "ece8257d-ebd7-4cf6-907d-8f979a6dc1e8",
+  "requirementIds": [
+    "req-fe-compare",
+    "req-fe-states-responsive",
+    "req-tests-frontend"
+  ],
+  "intent": {
+    "goal": "实现多选对比托盘、对比视图与 App 全流程集成。落盘文件：frontend/src/hooks/useCompare.ts（selected: {id,name,brand}[] 去重上限 4，超出时设置 notice「最多选择 4 款手机进行对比」；toggle/remove/clear；compare、status: idle|loading|success|error、error；runCompare() 校验至少 2 款否则提示「请至少选择 2 款手机」；调用 comparePhones(ids)，成功保存响应，失败记录 ApiError 消息并支持 retry；openFromMessage(compare) 直接设置 compare 与 success；reset()）；frontend/src/components/CompareTray.tsx（固定在底部/侧边的已选托盘：展示已选名称 chips、移除按钮、已选计数、清空、加载中禁用「开始对比」、未满 2 款禁用并提示；桌面横向、窄屏全宽）；frontend/src/components/CompareView.tsx（顶部「返回聊天」、对比标题与 summary；桌面用语义化 table：列为机型（名称+价格）、行为 8 个指标 key/label/values/unit/diff 并按 row.best_index 加「更优」徽标与高亮，尊重 lower_is_better 仅作展示不重算；窄屏改为每机型一列卡片或横向滚动，保证 375px 宽度可读；loading 骨架、error 状态 role=alert + 重试、空状态提示；支持移除/更换对比机型后重新对比）；修改 frontend/src/App.tsx（根据 view 渲染 ChatPanel 或 CompareView；useCompare 与 useChat 共享：消息内 compare 卡片「查看对比」→ openFromMessage 并切到 CompareView；托盘「开始对比」成功后切到 CompareView；返回聊天保留消息与已选；选中状态传给 PhoneCard/MessageList）；在 frontend/src/styles.css 补充对比表格、徽标、托盘、窄屏断点样式。测试文件：frontend/src/components/CompareView.test.tsx（mock 数据渲染 8 行指标、价格/芯片/跑分/影像/续航/充电/屏幕/重量标签、best_index 徽标位置、并列无徽标、diff 展示、返回回调、加载/错误+重试/空状态）；frontend/src/App.test.tsx（mock api/client：完整流程 发送消息→SSE 返回 phones→卡片勾选 2 款→托盘显示 2→点击开始对比→comparePhones 被以正确 ids 调用→切成 CompareView 展示对比→返回聊天消息仍在；超过 4 款提示；少于 2 款提示；对比失败显示错误并可重试；聊天 compare 事件卡片直接进入对比；空结果与网络错误路径）。验收：在 frontend 目录执行 npm test 与 npm run build 均通过。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/hooks/useCompare.ts",
+      "frontend/src/components/CompareTray.tsx",
+      "frontend/src/components/CompareView.tsx",
+      "frontend/src/components/CompareView.test.tsx",
+      "frontend/src/App.test.tsx",
+      "frontend/src/App.tsx",
+      "frontend/src/styles.css"
+    ],
+    "allowedScopes": [
+      "frontend/src/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/hooks/useCompare.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/CompareTray.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/styles.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

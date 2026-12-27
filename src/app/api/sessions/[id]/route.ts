@@ -3,10 +3,18 @@ import { prisma } from '@/lib/db'
 import { hasLoneSurrogates } from '@/lib/utils'
 import { cleanupAttachmentFiles } from '@/lib/attachment-cleanup'
 import { cleanupShadowGit } from '@/lib/services/shadow-git'
+import { existsSync } from 'fs'
+import { isU14Enabled, getWorkspaceRoot } from '@/lib/u14/config'
+import { readMeta, getWorkspacePaths } from '@/lib/u14/workspace'
+import { destroySessionWorkspace } from '@/lib/u14/lifecycle'
 import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
 import { markSessionDeleting, clearSessionDeleting, isSessionDeleting } from '@/lib/session-lifecycle'
-import { waitForSessionUnlock } from '@/lib/session-lock'
+import { acquireSessionLock, isSessionLocked, waitForSessionUnlock } from '@/lib/session-lock'
+import { isSessionRunning } from '@/lib/services/session-runner'
+import { clearEventLogSession } from '@/lib/services/event-log'
+import { sessionEventBus } from '@/lib/services/session-event-bus'
 import { isPermissionMode } from '@/lib/permission-mode'
+import { samePath } from '@/lib/u14/paths'
 
 export async function GET(
   request: Request,
@@ -35,31 +43,56 @@ export async function GET(
     return NextResponse.json({ error: 'Session not found' }, { status: 404 })
   }
 
-  // 断点续跑：重置超过 5 分钟未更新的 in_progress 任务（避免与活跃 Agent 竞态）
+  // 断点续跑：仅在会话无活跃执行锁/后台 Runner 时重置超过 5 分钟未更新的卡死任务
+  // （避免把正在执行长耗时验收命令的 reviewing/in_progress 任务误打回 pending）。
   const STUCK_THRESHOLD_MS = 5 * 60 * 1000
-  const stuckTasks = await prisma.task.findMany({
-    where: {
-      sessionId: id,
-      status: 'in_progress',
-      updatedAt: { lt: new Date(Date.now() - STUCK_THRESHOLD_MS) },
-    },
-    select: { id: true },
-  })
-  if (stuckTasks.length > 0) {
-    const stuckIds = stuckTasks.map(t => t.id)
-    await prisma.task.updateMany({
-      // §3.2: status 前置条件——findMany 与 updateMany 之间执行流可能已把任务写 completed，
-      // 无条件重置会丢结果 + 造成 DB pending / 内存 completed 漂移（审查抓出）
-      where: { id: { in: stuckIds }, status: 'in_progress' },
-      data: { status: 'pending' },
+  let recoveredCount = 0
+  if (!isSessionLocked(id) && !isSessionRunning(id)) {
+    const stuckTasks = await prisma.task.findMany({
+      where: {
+        sessionId: id,
+        status: 'in_progress',
+        updatedAt: { lt: new Date(Date.now() - STUCK_THRESHOLD_MS) },
+      },
+      select: { id: true },
     })
-    for (const task of session.tasks) {
-      if (stuckIds.includes(task.id)) task.status = 'pending'
+    if (stuckTasks.length > 0) {
+      const stuckIds = stuckTasks.map(t => t.id)
+      const inProgRes = await prisma.task.updateMany({
+        // §3.2: status 前置条件——findMany 与 updateMany 之间执行流可能已把任务写 completed，
+        // 无条件重置会丢结果 + 造成 DB pending / 内存 completed 漂移（审查抓出）
+        where: { id: { in: stuckIds }, status: 'in_progress' },
+        data: { status: 'pending' },
+      })
+      if (inProgRes.count > 0) {
+        for (const task of session.tasks) {
+          if (stuckIds.includes(task.id) && task.status === 'in_progress') task.status = 'pending'
+        }
+        recoveredCount += inProgRes.count
+      }
+    }
+
+    const stuckReviewing = (session.tasks || []).filter(t => {
+      if (t.status !== 'reviewing' || !t.updatedAt) return false
+      return new Date(t.updatedAt).getTime() < Date.now() - STUCK_THRESHOLD_MS
+    })
+    if (stuckReviewing.length > 0) {
+      const revIds = stuckReviewing.map(t => t.id)
+      const revRes = await prisma.task.updateMany({
+        where: { id: { in: revIds }, status: 'reviewing' },
+        data: { status: 'pending' },
+      })
+      if (revRes.count > 0) {
+        for (const task of session.tasks) {
+          if (revIds.includes(task.id) && task.status === 'reviewing') task.status = 'pending'
+        }
+        recoveredCount += revRes.count
+      }
     }
   }
 
   // decisionTrace 已由 findUnique omit 排除（P4 T5 审查整改: 同 class 泄漏面全收敛——GET/PUT/list 三处）
-  return NextResponse.json({ ...session, recoveredTaskCount: stuckTasks.length })
+  return NextResponse.json({ ...session, recoveredTaskCount: recoveredCount })
 }
 
 export async function PUT(
@@ -67,8 +100,62 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  const body = await request.json()
+  let body: Record<string, unknown>
+  try {
+    const parsed = await request.json()
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+    body = parsed as Record<string, unknown>
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+  }
+  const { projectDir } = body
+  if (projectDir !== undefined) {
+    if (typeof projectDir !== 'string') {
+      return NextResponse.json({ error: 'projectDir must be a string' }, { status: 400 })
+    }
+    if (hasLoneSurrogates(projectDir)) {
+      return NextResponse.json({ error: '项目目录包含无效编码，请使用 UTF-8 编码发送请求' }, { status: 400 })
+    }
+  }
+  if (body.isPinned !== undefined && typeof body.isPinned !== 'boolean') {
+    return NextResponse.json({ error: 'isPinned must be a boolean' }, { status: 400 })
+  }
+  if (body.isArchived !== undefined && typeof body.isArchived !== 'boolean') {
+    return NextResponse.json({ error: 'isArchived must be a boolean' }, { status: 400 })
+  }
+
+  // projectDir changes race with review actions; hold the same session lock.
+  let release: (() => void) | undefined
+  if (projectDir !== undefined) {
+    try {
+      release = await acquireSessionLock(id)
+    } catch {
+      return NextResponse.json({ error: 'SESSION_BUSY' }, { status: 429 })
+    }
+  }
+  try {
+    return await updateSession(id, body)
+  } finally {
+    release?.()
+  }
+}
+
+async function updateSession(id: string, body: Record<string, unknown>) {
   const { title, projectDir, permissionMode, isPinned, isArchived } = body
+  if (projectDir !== undefined && isU14Enabled()) {
+    try {
+      const meta = readMeta(id, getWorkspaceRoot())
+      const boundDir = typeof meta.operation?.projectDir === 'string' ? meta.operation.projectDir : meta.projectDir
+      if (typeof projectDir === 'string' && boundDir && !samePath(projectDir, boundDir)) {
+        return NextResponse.json({
+          error: 'PROJECT_BOUND',
+          message: `该会话的隔离工作区绑定在 ${boundDir}，只能改回该目录；如需换项目请新建会话`,
+        }, { status: 409 })
+      }
+    } catch { /* no workspace yet */ }
+  }
   if (permissionMode !== undefined && !isPermissionMode(permissionMode)) {
     return NextResponse.json({ error: 'permissionMode must be default or auto' }, { status: 400 })
   }
@@ -103,6 +190,31 @@ export async function PUT(
   return NextResponse.json(session)
 }
 
+/**
+ * Never delete a workspace that still holds an unfinished review operation or
+ * unreadable recovery metadata — that would destroy the journal and backups
+ * needed to repair project files. This check is independent of the current
+ * AGENTHUB_U14_ISOLATION value: a workspace created while the flag was on still
+ * needs its recovery data after the flag is switched off.
+ */
+function workspaceDeleteBlock(id: string) {
+  try {
+    const metaPath = getWorkspacePaths(id, getWorkspaceRoot()).metaPath
+    if (!existsSync(metaPath)) return null
+    const meta = readMeta(id, getWorkspaceRoot())
+    if (!meta.operation || meta.operation.stage === 'done') return null
+    return NextResponse.json({
+      error: 'OPERATION_PENDING',
+      message: '该会话有未完成的审查操作，请先恢复（重启服务）后再删除',
+    }, { status: 409 })
+  } catch {
+    return NextResponse.json({
+      error: 'WORKSPACE_META_UNREADABLE',
+      message: '隔离工作区元数据不可读，已拒绝删除以保留恢复现场',
+    }, { status: 409 })
+  }
+}
+
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -118,6 +230,11 @@ export async function DELETE(
     return NextResponse.json({ error: 'Session not found' }, { status: 404 })
   }
 
+  // Fast-fail before cancelling processes. The same check runs again after the
+  // execution lock is released: Accept may have been interrupted while waiting.
+  const blockedBeforeStop = workspaceDeleteBlock(id)
+  if (blockedBeforeStop) return blockedBeforeStop
+
   // 删除 = 标记 deleting → 取消 → 阻止重建 → 杀并等待真实退出 → 等业务 finally → 再删数据。
   // 任一步未确认都返回 409/500，不删 DB，避免“进程还在写、记录已消失”。
   // deleting 必须在取消前建立，并保持到 DB 删除完成；失败路径由 finally 清理以便重试。
@@ -127,6 +244,7 @@ export async function DELETE(
     return NextResponse.json({ error: '会话正在删除中，请稍后重试' }, { status: 409 })
   }
   markSessionDeleting(id)
+  let deleteLock: (() => void) | undefined
   try {
     requestSessionCancel(id)
     const { processRegistry } = await import('@/lib/adapter/process-registry')
@@ -145,6 +263,23 @@ export async function DELETE(
       )
     }
 
+    // Hold the same lock as Accept/Reject/Rollback while deleting. This closes
+    // the check-then-act window: an action that passed its deleting guard before
+    // markSessionDeleting either holds the lock (we waited above) or blocks here.
+    try {
+      deleteLock = await acquireSessionLock(id)
+    } catch {
+      return NextResponse.json({
+        error: 'SESSION_BUSY',
+        message: '会话仍在执行，未删除',
+      }, { status: 409 })
+    }
+
+    // An Accept/Reject/Rollback may have written its journal while DELETE was
+    // waiting for the lock. Check again before any irreversible cleanup.
+    const blockedAfterUnlock = workspaceDeleteBlock(id)
+    if (blockedAfterUnlock) return blockedAfterUnlock
+
     // Clean up attachment files before deleting session (cascade deletes DB records)
     const attachments = await prisma.attachment.findMany({
       where: { sessionId: id },
@@ -161,12 +296,27 @@ export async function DELETE(
       }
     }
 
+    // Remove the isolated workspace if one exists, even when the U14 flag is now
+    // off, so an old workspace is not orphaned after its session row disappears.
+    try {
+      await destroySessionWorkspace({ sessionId: id, workspaceRoot: getWorkspaceRoot(), retryDelaysMs: [] })
+    } catch (e) {
+      // A journal may have appeared after the check above, or metadata may
+      // have become unreadable. Keep the DB row so recovery remains possible.
+      const blockedDuringCleanup = workspaceDeleteBlock(id)
+      if (blockedDuringCleanup) return blockedDuringCleanup
+      console.warn(`[DELETE /sessions/${id}] destroySessionWorkspace 失败,启动时会重试:`, e)
+    }
+
     await prisma.session.delete({ where: { id } })
+    clearEventLogSession(id)
+    sessionEventBus.clearRecentTerminal(id)
     clearSessionCancel(id)
     return NextResponse.json({ success: true })
   } finally {
     // 成功时此时 DB 已删、取消标记已清；失败时保留取消标记（防止旧进程重建），
     // 但必须清 deleting，否则该会话无法重试删除、stop 也会永远认为它在删除中。
+    deleteLock?.()
     clearSessionDeleting(id)
   }
 }

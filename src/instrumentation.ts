@@ -19,6 +19,15 @@ export async function register(): Promise<void> {
     const { cleanupOrphanShadowGits } = await import('@/lib/services/shadow-git')
     const sessions = await prisma.session.findMany({ select: { id: true, projectDir: true } })
     const validIds = new Set(sessions.map(s => s.id))
+
+    // U14: clean orphan workspaces and recover interrupted Accept/Rollback operations.
+    try {
+      const { reconcileU14Workspaces } = await import('@/lib/u14/reconcile')
+      await reconcileU14Workspaces(validIds)
+    } catch {
+      // best-effort
+    }
+
     const projectDirs = [...new Set(sessions.map(s => s.projectDir).filter(Boolean))]
     for (const dir of projectDirs) {
       try {
@@ -30,9 +39,8 @@ export async function register(): Promise<void> {
         // 单 projectDir 失败（权限/占用）继续其余
       }
     }
-    // ISSUE-027：受管 claude 配置目录启动兜底出清（常规触发挂 GET /api/agents 全量视图，
-    // 用户不打开 agents 页则不出清——生命周期审查 🟡1.1）。旧目录内含明文 key，
-    // 出清与 UI 访问脱钩即凭据 at-rest 残留。
+    // ISSUE-027 历史残留出清：ACP 已不再落盘受管配置目录，仅在启动时做一次历史出清，
+    // 不再挂入每次 GET /api/agents 热路径。
     try {
       const { sweepWithCurrentConfigs } = await import('@/lib/services/claude-cfg-maintenance')
       const removed = await sweepWithCurrentConfigs()
@@ -40,7 +48,7 @@ export async function register(): Promise<void> {
         console.log(`[startup] 已出清过期受管 claude 配置目录 ${removed.length} 个`)
       }
     } catch {
-      // 数据源未就绪等情况跳过（agents 页加载路径兜底）
+      // 数据源未就绪等情况跳过
     }
   } catch {
     // 孤儿清扫是 best-effort：DB 未就绪等情况直接跳过

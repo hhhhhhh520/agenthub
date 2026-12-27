@@ -1,0 +1,68 @@
+{
+  "health": {
+    "status": "ok",
+    "phone_count": 36,
+    "llm_enabled": false
+  },
+  "phonesTotal": 36,
+  "phonesBudget3000PhotoCount": 18,
+  "compareOk": {
+    "status": 200,
+    "rowCount": 8,
+    "ids": [
+      "redmi-14c",
+      "honor-play-9t"
+    ]
+  },
+  "compare404": {
+    "status": 404,
+    "detail": "未找到以下机型：nope-1、nope-2"
+  },
+  "chat": {
+    "recommend3000": {
+      "status": 200,
+      "sse": true,
+      "eventTypes": [
+        "session",
+        "intent",
+        "phones",
+        "content",
+        "done"
+      ],
+      "phoneCount": 3,
+      "prices": [
+        1999,
+        2499,
+        2699
+      ]
+    },
+    "xiaomiRedmi2500": {
+      "status": 200,
+      "phoneCount": 3,
+      "brands": [
+        "红米"
+      ],
+      "prices": [
+        1999,
+        1999,
+        1999
+      ]
+    },
+    "noMatch1000Flagship": {
+      "status": 200,
+      "hasQuestion": true,
+      "suggestionsCount": 3
+    },
+    "chatCompare": {
+      "status": 200,
+      "prompt": "对比 Redmi 14C 和 荣耀 Play 9T",
+      "hasCompare": true,
+      "rowCount": 8
+    },
+    "sessionContinuation": {
+      "status": 200,
+      "sameSessionId": true,
+      "created": false
+    }
+  }
+}

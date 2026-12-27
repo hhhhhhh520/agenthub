@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { exec } from 'child_process'
 import { promisify } from 'util'
+import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 
 const execAsync = promisify(exec)
 
@@ -9,6 +10,7 @@ export async function GET() {
     const { stdout } = await execAsync('opencode models', {
       timeout: 5000,
       windowsHide: true,
+      env: buildSanitizedChildEnv(),
     })
 
     const models: Array<{ id: string; provider: string }> = []

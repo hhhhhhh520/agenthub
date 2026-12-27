@@ -18,7 +18,7 @@ describe('P3 #21/#23/#24/#25/#26 UI 接线守卫', () => {
     const wizard = read('src/components/setup-wizard.tsx')
     const testBlock = wizard.slice(wizard.indexOf('const testConnection'), wizard.indexOf('const handleComplete'))
     expect(testBlock).not.toContain("fetch('/api/config/orchestrator'")
-    expect(testBlock).toContain("body: JSON.stringify({ apiKey, model, baseUrl })")
+    expect(testBlock).toContain("body: JSON.stringify({ apiKey, model, baseUrl, platform: detectedPlatform })")
     expect(testBlock).toContain("headers: { 'Content-Type': 'application/json' }")
     expect(wizard).toContain("assertOkResponse(saveRes, '保存配置失败')")
     expect(wizard).toContain("assertOkResponse(completeRes, '保存完成状态失败')")
@@ -31,11 +31,12 @@ describe('P3 #21/#23/#24/#25/#26 UI 接线守卫', () => {
     expect(read('src/app/(dashboard)/agents/page.tsx')).toContain("assertOkResponse(res, '导入服务商失败')")
   })
 
-  it('#26 diff 失败可见、Dialog 有 aria/焦点管理、移动端有侧栏入口', () => {
-    const chat = read('src/components/chat-area.tsx')
+  it('#26 Dialog 有 aria/焦点管理、移动端有侧栏入口，任务级 Diff 审查由 TaskDiffDialog 承载', () => {
     const dialog = read('src/components/ui/dialog.tsx')
     const layout = read('src/app/(dashboard)/layout.tsx')
-    expect(chat).toContain('toast.error(e instanceof Error ? e.message : \'接受文件失败\')')
+    const taskDiff = read('src/components/task-diff-dialog.tsx')
+    expect(taskDiff).toContain('/tasks/${taskId}/${action}')
+    expect(taskDiff).toContain('toast.error(')
     expect(dialog).toContain('role="dialog"')
     expect(dialog).toContain('aria-modal="true"')
     expect(dialog).toContain('FOCUSABLE')
@@ -51,16 +52,17 @@ describe('P3 #21/#23/#24/#25/#26 UI 接线守卫', () => {
   })
 })
 
-describe('U5 OpenCode 权限默认接线', () => {
-  it('创建群聊强制自动模式，已有会话提示可切换', () => {
+describe('ACP OpenCode 权限接线（支持默认模式逐次确认）', () => {
+  it('创建群聊经统一权限入口且不再禁用 OpenCode 默认模式，成员变更仍同步刷新', () => {
     const dialog = read('src/components/create-group-dialog.tsx')
     const chat = read('src/components/chat-area.tsx')
     const panel = read('src/components/agent-panel.tsx')
 
     expect(dialog).toContain('resolveSessionPermissionMode')
     expect(dialog).toContain('permissionMode: effectivePermissionMode')
+    expect(dialog).not.toContain('headless 无法逐次确认')
     expect(chat).toContain("addEventListener('agenthub:members-changed'")
-    expect(chat).toContain('切换自动模式')
+    expect(chat).not.toContain('当前会话包含 OpenCode 智能体，默认模式下写文件/执行命令会被拒绝')
     expect(panel).toContain("dispatchEvent(new Event('agenthub:members-changed'))")
   })
 })
@@ -125,7 +127,7 @@ describe('U11 首次使用引导接线', () => {
   it('首次任务完成提示产物位置，且只提示一次', () => {
     const chat = read('src/components/chat-area.tsx')
     expect(chat).toContain('COMPLETION_GUIDE_KEY')
-    expect(chat).toContain('Diff 可直接 Accept/Reject')
+    expect(chat).toContain('查看 Diff')
   })
 })
 

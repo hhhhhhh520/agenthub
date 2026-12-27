@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "taskId": "7f584421-620a-428c-af60-a267705b3537",
+  "requirementIds": [
+    "req-tests-backend",
+    "req-tests-frontend",
+    "req-e2e-acceptance",
+    "req-readme"
+  ],
+  "intent": {
+    "goal": "收口验收：补充端到端后端验收测试并编写根目录 README。落盘文件：tests/test_acceptance_examples.py（通过 TestClient 对真实 app 走完整 SSE，不含 mock LLM：①「预算 3000，喜欢拍照和续航，推荐 3 款」→ 事件序列合法、phones 非空且全部 price≤3000、条数≤3、每条 reasons 非空；②「只考虑小米或红米，预算 2500」→ phones 非空且 brand 仅属于 {小米,红米} 且 price≤2500；③「预算 1000，想要旗舰影像」→ 出现 question(reason=no_match) 且 text 非空、phones 事件为空数组且 relaxed 非空、content 含“没有找到”或等价无匹配说明、done.mode=recommend、done.result_count=0；④「对比 小米 14 和 红米 K70」→ compare 事件含 2 款机型与 8 行指标（price/chipset/antutu_score/camera_score/battery_mah/charging_w/screen_size/weight_g）且 rows 顺序正确、done.mode=compare；另断言 /api/phones 与 /api/compare 与 chat 的推荐结果在相同条件下一一致、done 恒为最后事件）；README.md（中文，包含：项目简介与功能；技术栈；目录结构；环境要求与后端启动 uvicorn app.main:app --port 8000、前端启动 cd frontend && npm install && npm run dev；测试命令 pytest -q、cd frontend && npm test、npm run build；样例数据说明（24 条人工构造、字段、种子位置 app/data/phones.json 与 SQLite 生成路径、如何重新生成）；规则说明（意图解析关键词与预算语法、硬预算与品牌过滤、场景权重公式、旗舰档门槛、无结果放宽顺序与澄清策略、对比指标与最佳值规则、SSE 事件表与示例事件流）；LLM 可选增强配置（LLM_API_BASE/LLM_API_KEY/LLM_MODEL/LLM_TIMEOUT_SECONDS，说明默认关闭且失败自动兜底，不提供任何密钥）；常见问题与已知限制（“手机 A/手机 B”占位说明、场景在聊天推荐中仅参与排序等）。完成后依次执行 pytest -q、cd frontend && npm test、cd frontend && npm run build，如失败必须定位修复并重新运行直至全部通过；若失败根因位于上游任务文件，不得修改上游任务产出范围外文件，按平台规则如实上报 blocked_reason。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "README.md",
+      "tests/test_acceptance_examples.py"
+    ],
+    "allowedScopes": [
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "README.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_acceptance_examples.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

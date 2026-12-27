@@ -1,0 +1,47 @@
+import { NextResponse } from 'next/server'
+import { acquireSessionLock } from '@/lib/session-lock'
+import { isSessionDeleting } from '@/lib/session-lifecycle'
+import { isU14Enabled } from '@/lib/u14/config'
+import { acceptTask, ReviewActionError } from '@/lib/u14/actions'
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id: string; taskId: string }> }
+) {
+  if (!isU14Enabled()) {
+    return NextResponse.json({ error: 'ISOLATION_DISABLED' }, { status: 409 })
+  }
+  const { id: sessionId, taskId } = await params
+  if (isSessionDeleting(sessionId)) {
+    return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能接受任务' }, { status: 409 })
+  }
+  let release: () => void
+  try {
+    release = await acquireSessionLock(sessionId)
+  } catch {
+    return NextResponse.json({ error: 'SESSION_BUSY' }, { status: 429 })
+  }
+  try {
+    // A request can pass the fast check above and then wait behind another
+    // lock holder. DELETE may mark the session while it is queued.
+    if (isSessionDeleting(sessionId)) {
+      return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能接受任务' }, { status: 409 })
+    }
+    const body = await request.json().catch(() => ({}))
+    const result = await acceptTask(sessionId, taskId, { force: body?.force === true })
+    return NextResponse.json({ ok: true, taskId, ...result }, { status: result.recoveryPending ? 202 : 200 })
+  } catch (err) {
+    if (err instanceof ReviewActionError) {
+      const status = err.code === 'ACCEPT_CONFLICT' ? 409
+        : err.code === 'ACCEPT_FILE_LOCKED' ? 409
+        : err.code === 'MERGE_CONFLICT' ? 409
+        : err.code === 'PROJECT_MISMATCH' || err.code === 'OPERATION_PENDING' ? 409
+        : err.code === 'TASK_NOT_FOUND' ? 404
+        : 400
+      return NextResponse.json({ error: err.code, message: err.message }, { status })
+    }
+    throw err
+  } finally {
+    release()
+  }
+}

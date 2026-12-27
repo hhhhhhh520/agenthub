@@ -47,26 +47,29 @@ export async function* withTimeout<T>(
 ): AsyncIterable<T> {
   const deadline = Date.now() + timeoutMs
   const iterator = source[Symbol.asyncIterator]()
+  const cleanupCap = options?.cleanupTimeoutMs ?? CLEANUP_TIMEOUT_MS
   let timedOut = false
+  let completed = false
   let timer: ReturnType<typeof setTimeout> | undefined
+  let onTimeoutPromise: Promise<void> | undefined
+
+  const triggerOnTimeout = () => {
+    if (!options?.onTimeout || onTimeoutPromise) return
+    onTimeoutPromise = runCleanupBounded(
+      options.onTimeout,
+      cleanupCap,
+      'onTimeout cleanup',
+    ).catch((err) => {
+      console.warn('[withTimeout] onTimeout cleanup failed:', err instanceof Error ? err.message : err)
+    })
+  }
 
   try {
     while (true) {
       const remaining = deadline - Date.now()
       if (remaining <= 0) {
         timedOut = true
-        // 清理失败不能吞掉 TimeoutError：超时语义必须始终兑现（否则调用方会永久挂起）。
-        try {
-          if (options?.onTimeout) {
-            await runCleanupBounded(
-              options.onTimeout,
-              options.cleanupTimeoutMs ?? CLEANUP_TIMEOUT_MS,
-              'onTimeout cleanup',
-            )
-          }
-        } catch (err) {
-          console.warn('[withTimeout] onTimeout cleanup failed:', err instanceof Error ? err.message : err)
-        }
+        triggerOnTimeout()
         throw new TimeoutError(timeoutMs, 'withTimeout')
       }
 
@@ -75,19 +78,9 @@ export async function* withTimeout<T>(
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             timedOut = true
-            // R1/Round 5: 先不可逆地结算超时，再启动清理。清理回调的同步前缀
-            // 也可能 resolve 正在等待的 next(done)；若先跑清理，它的微任务会
-            // 排在 reject 之前赢得 race，把 TimeoutError 吞掉。
+            // R1/Round 5: 先不可逆地结算超时，再启动清理（finally 会等待其有界收敛）。
             reject(new TimeoutError(timeoutMs, 'withTimeout'))
-            if (options?.onTimeout) {
-              void runCleanupBounded(
-                options.onTimeout,
-                options.cleanupTimeoutMs ?? CLEANUP_TIMEOUT_MS,
-                'onTimeout cleanup',
-              ).catch((err) => {
-                console.warn('[withTimeout] onTimeout cleanup failed:', err instanceof Error ? err.message : err)
-              })
-            }
+            triggerOnTimeout()
           }, remaining)
         }),
       ])
@@ -95,21 +88,26 @@ export async function* withTimeout<T>(
       // 正常完成时清除定时器，避免泄漏
       if (timer) { clearTimeout(timer); timer = undefined }
 
-      if (result.done) return
+      if (result.done) {
+        completed = true
+        return
+      }
       yield result.value
     }
   } finally {
     if (timer) clearTimeout(timer)
-    // 超时时调用 iterator.return() 让子 generator 的 finally 触发
-    // （readRound/readNdjsonRound 的 finally 会移除 stdout listener）。
-    // P2-01: 非合作 generator 的 return() 可能永不 settle；必须与 onTimeout 一样有界。
-    // wrapper 只能保证自身有界返回，不能强制停掉底层 generator——超时后它迟到的
-    // 写入不会再被 yield，也不会覆盖已经抛出的 TimeoutError。
-    if (timedOut && iterator.return) {
+    // Wait for onTimeout cleanup before returning so callers' finally (adapter.close /
+    // worktree removal) never race an in-flight gracefulKillEntry.
+    if (timedOut && onTimeoutPromise) {
+      await onTimeoutPromise
+    }
+    // Always invoke bounded iterator.return() on any early/error/timeout exit so
+    // underlying generators run their finally and release stdout listeners.
+    if (!completed && iterator.return) {
       try {
         await runCleanupBounded(
           async () => { await iterator.return!() },
-          options?.cleanupTimeoutMs ?? CLEANUP_TIMEOUT_MS,
+          cleanupCap,
           'iterator.return cleanup',
         )
       } catch (err) {
@@ -124,7 +122,7 @@ export const TIMEOUT = {
   /** 快速 LLM 调用：场景分析、Orchestrator 决策、角色生成、任务拆解 */
   LLM_CALL: 2 * 60 * 1000,
   /** 单个 Agent 任务执行（代码生成、文件编辑） */
-  AGENT_TASK: 15 * 60 * 1000,
+  AGENT_TASK: Number(process.env.AGENTHUB_AGENT_TASK_TIMEOUT_MS) || 15 * 60 * 1000,
   /** 讨论每轮每 Agent */
   DISCUSSION: 3 * 60 * 1000,
   /** 监控/审查调用 */

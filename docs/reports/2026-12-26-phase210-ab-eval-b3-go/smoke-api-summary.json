@@ -1,0 +1,345 @@
+{
+  "base": "http://127.0.0.1:15173",
+  "checks": {
+    "health": {
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "phone_count": 24,
+        "llm_enabled": false
+      }
+    },
+    "phones": {
+      "status": 200,
+      "total": 24,
+      "items": 24
+    },
+    "phones_budget_brand_scenario": {
+      "status": 200,
+      "total": 0,
+      "count": 0,
+      "brands": [],
+      "max_price": null,
+      "over_budget": [],
+      "non_xiaomi": []
+    },
+    "compare": {
+      "status": 200,
+      "keys": [
+        "ids",
+        "items",
+        "rows",
+        "differences"
+      ],
+      "rows": 8,
+      "row_keys": [
+        "price",
+        "chipset",
+        "antutu_score",
+        "camera_score",
+        "battery_mah",
+        "charging_w",
+        "screen_size",
+        "weight_g"
+      ],
+      "best_ids": null,
+      "differences": 7
+    },
+    "compare_invalid": {
+      "status": 404,
+      "body": "{\"detail\":\"未找到手机: nope-1, nope-2\"}"
+    }
+  },
+  "chat": {
+    "recommend_3000_camera_battery": {
+      "http": 200,
+      "content_type": "text/event-stream; charset=utf-8",
+      "elapsed_ms": 3,
+      "bytes": 5166,
+      "event_types": [
+        "session",
+        "intent",
+        "phones",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "done"
+      ],
+      "event_counts": {
+        "content": 17,
+        "done": 1,
+        "intent": 1,
+        "phones": 1,
+        "session": 1
+      },
+      "phone_count": 3,
+      "phone_prices": [
+        2499,
+        1999,
+        2199
+      ],
+      "phone_brands": [
+        "iQOO",
+        "红米"
+      ],
+      "over_budget": [],
+      "question": [],
+      "content_head": "",
+      "done": [
+        {
+          "type": "done",
+          "session_id": "a039a90bb2614182821b7f27d013de14",
+          "llm_used": false,
+          "content": "根据你的需求（预算 ≤ 3000 元、场景 拍照+续航），从 24 款手机中筛选出 3 款（符合条件共 11 款），按拍照、续航综合得分排序：\n1. 红米 K80（2499 元，综合得分 80.2）：价格 2499 元，在 3000 元预算内；影像评分 80，拍照表现优秀；6550mAh 电池 + 90W 快充，续航持久；安兔兔跑分 2150000，性能强劲\n2. 红米 Turbo 4（1999 元，综合得分 75.4）：价格 1999 元，在 3000 元预算内；影像评分 78，拍照表现优秀；6550mAh 电池 + 90W 快充，续航持久；90W 快充，补能迅速\n3. iQOO Z9 Turbo+（2199 元，综合得分 73.1）：价格 2199 元，在 3000 元预算内；影像评分 76，拍照表现优秀；6400mAh 电池 + 80W 快充，续航持久；安兔兔跑分 2050000，性能强劲\n另有 8 款符合条件的手机未展示。\n权重：安兔兔跑分 10%、影像 32.5%、电池 32.5%、充电 17.5%、重量 7.5%。\n想进一步对比，可以说“对比 小米 15 和 华为 Mate 70”。"
+        }
+      ],
+      "content_has_reason": false
+    },
+    "xiaomi_budget_2500": {
+      "http": 200,
+      "content_type": "text/event-stream; charset=utf-8",
+      "elapsed_ms": 3,
+      "bytes": 4433,
+      "event_types": [
+        "session",
+        "intent",
+        "phones",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "done"
+      ],
+      "event_counts": {
+        "content": 14,
+        "done": 1,
+        "intent": 1,
+        "phones": 1,
+        "session": 1
+      },
+      "phone_count": 3,
+      "phone_prices": [
+        2499,
+        1999,
+        1499
+      ],
+      "phone_brands": [
+        "红米"
+      ],
+      "over_budget": [],
+      "question": [],
+      "content_head": "",
+      "done": [
+        {
+          "type": "done",
+          "session_id": "a039a90bb2614182821b7f27d013de14",
+          "llm_used": false,
+          "content": "根据你的需求（预算 ≤ 2500 元、品牌 小米/红米），从 24 款手机中筛选出 3 款（符合条件共 4 款），按综合得分排序：\n1. 红米 K80（2499 元，综合得分 82.7）：价格 2499 元，在 2500 元预算内；安兔兔跑分 2150000，游戏性能强劲；6550mAh 大电池，续航持久；90W 快充，补能迅速\n2. 红米 Turbo 4（1999 元，综合得分 74.8）：价格 1999 元，在 2500 元预算内；6550mAh 电池 + 90W 快充，续航持久；90W 快充，补能迅速\n3. 红米 Note 14 Pro（1499 元，综合得分 55.5）：价格 1499 元，在 2500 元预算内\n另有 1 款符合条件的手机未展示。\n权重：安兔兔跑分 25%、影像 25%、电池 25%、充电 10%、重量 15%。\n想进一步对比，可以说“对比 小米 15 和 华为 Mate 70”。"
+        }
+      ],
+      "content_has_reason": false
+    },
+    "no_match_1000_flagship": {
+      "http": 200,
+      "content_type": "text/event-stream; charset=utf-8",
+      "elapsed_ms": 3,
+      "bytes": 1533,
+      "event_types": [
+        "session",
+        "intent",
+        "question",
+        "content",
+        "content",
+        "content",
+        "done"
+      ],
+      "event_counts": {
+        "content": 3,
+        "done": 1,
+        "intent": 1,
+        "question": 1,
+        "session": 1
+      },
+      "phone_count": 0,
+      "phone_prices": [],
+      "phone_brands": [],
+      "over_budget": [],
+      "question": [
+        "{'type': 'question', 'reason': 'no_match', 'question': '没有找到完全符合条件的手机（预算 ≤ 1000 元、旗舰门槛：影像评分 ≥ 85 且安兔兔跑分 ≥ 1500000）。可以尝试提高预算、放宽品牌或取消旗舰要求。', 'suggestions': [{'label': '预算提高到 3499 元', 'message': '预算 3499，喜欢拍照，想要旗舰，推荐 3 款'}, {'label': '取消旗舰要求',"
+      ],
+      "content_head": "",
+      "done": [
+        {
+          "type": "done",
+          "session_id": "a039a90bb2614182821b7f27d013de14",
+          "llm_used": false,
+          "content": "没有找到完全符合条件的手机（预算 ≤ 1000 元、旗舰门槛：影像评分 ≥ 85 且安兔兔跑分 ≥ 1500000）。可以尝试提高预算、放宽品牌或取消旗舰要求。"
+        }
+      ],
+      "content_has_reason": false
+    },
+    "clarify_generic": {
+      "http": 200,
+      "content_type": "text/event-stream; charset=utf-8",
+      "elapsed_ms": 2,
+      "bytes": 4377,
+      "event_types": [
+        "session",
+        "intent",
+        "phones",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "done"
+      ],
+      "event_counts": {
+        "content": 13,
+        "done": 1,
+        "intent": 1,
+        "phones": 1,
+        "session": 1
+      },
+      "phone_count": 3,
+      "phone_prices": [
+        4699,
+        4499,
+        4299
+      ],
+      "phone_brands": [
+        "vivo",
+        "小米",
+        "荣耀"
+      ],
+      "over_budget": [
+        "vivo X200 Pro mini",
+        "荣耀 Magic 7",
+        "小米 15"
+      ],
+      "question": [],
+      "content_head": "",
+      "done": [
+        {
+          "type": "done",
+          "session_id": "a039a90bb2614182821b7f27d013de14",
+          "llm_used": false,
+          "content": "根据你的需求（暂无明确条件），从 24 款手机中筛选出 3 款（符合条件共 24 款），按综合得分排序：\n1. vivo X200 Pro mini（4699 元，综合得分 81.0）：影像评分 94，拍照表现优秀；安兔兔跑分 2500000，性能强劲；90W 快充，补能迅速\n2. 荣耀 Magic 7（4499 元，综合得分 79.7）：影像评分 94，拍照表现优秀；安兔兔跑分 2600000，性能强劲；100W 快充，补能迅速\n3. 小米 15（4299 元，综合得分 77.8）：影像评分 92，拍照表现优秀；安兔兔跑分 2650000，性能强劲；90W 快充，补能迅速\n另有 21 款符合条件的手机未展示。\n权重：安兔兔跑分 25%、影像 25%、电池 25%、充电 10%、重量 15%。\n想进一步对比，可以说“对比 小米 15 和 华为 Mate 70”。"
+        }
+      ],
+      "content_has_reason": false
+    },
+    "compare_in_chat": {
+      "message": "对比 vivo X200 Pro mini 和 荣耀 Magic 7",
+      "http": 200,
+      "elapsed_ms": 3,
+      "event_types": [
+        "session",
+        "intent",
+        "compare",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "done"
+      ],
+      "event_counts": {
+        "compare": 1,
+        "content": 19,
+        "done": 1,
+        "intent": 1,
+        "session": 1
+      },
+      "compare_present": true,
+      "compare_head": "[{'type': 'compare', 'compare': {'ids': ['vivo-x200-pro-mini', 'honor-magic-7'], 'items': [{'id': 'vivo-x200-pro-mini', 'brand': 'vivo', 'name': 'vivo X200 Pro mini', 'price': 4699, 'chipset': '天玑 940",
+      "done": [
+        {
+          "type": "done",
+          "session_id": "a039a90bb2614182821b7f27d013de14",
+          "llm_used": false,
+          "content": "已为你对比 2 款手机：vivo X200 Pro mini、荣耀 Magic 7。\n主要差异：\n- 价格：vivo X200 Pro mini 4699元，荣耀 Magic 7 4499元；最优为 荣耀 Magic 7（4499元）\n- 芯片：vivo X200 Pro mini 天玑 9400，荣耀 Magic 7 骁龙 8 至尊版\n- 安兔兔跑分：vivo X200 Pro mini 2500000分，荣耀 Magic 7 2600000分；最优为 荣耀 Magic 7（2600000分）\n- 电池容量：vivo X200 Pro mini 5700mAh，荣耀 Magic 7 5650mAh；最优为 vivo X200 Pro mini（5700mAh）\n- 充电功率：vivo X200 Pro mini 90W，荣耀 Magic 7 100W；最优为 荣耀 Magic 7（100W）\n- 屏幕尺寸：vivo X200 Pro mini 6.31英寸，荣耀 Magic 7 6.78英寸；最优为 荣耀 Magic 7（6.78英寸）\n- 重量：vivo X200 Pro mini 187g，荣耀 Magic 7 199g；最优为 vivo X200 Pro mini（187g）"
+        }
+      ],
+      "content_head": ""
+    },
+    "session_continuity": {
+      "sent_session_id": "a039a90bb2614182821b7f27d013de14",
+      "session_events": [
+        {
+          "type": "session",
+          "session_id": "a039a90bb2614182821b7f27d013de14",
+          "created": false
+        }
+      ],
+      "http": 200,
+      "event_types": [
+        "session",
+        "intent",
+        "phones",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "content",
+        "done"
+      ]
+    }
+  }
+}

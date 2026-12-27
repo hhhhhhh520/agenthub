@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "taskId": "4fe966f8-6597-4b27-91de-70e94b373e8b",
+  "requirementIds": [
+    "req-chat-api"
+  ],
+  "intent": {
+    "goal": "聊天 SSE 与 App 装配。app/sse.py：format_sse(event, data, seq)->str（event/id/data 帧，json ensure_ascii=False）；app/api/__init__.py；app/api/chat.py 实现 POST /api/chat：校验 ChatRequest（message 1–500），解析/新建 session（resumed 标记），保存用户消息；按顺序产出 SSE：session→intent→（question）→（phones）→（compare，当 compare_request 存在时按 id/名称包含/品牌+关键词解析并调用 build_comparison，完全解析不到则 question(kind=clarify)）→content×n（优先 get_llm_enhancer().enhance，返回 None 或异常则 render_content，source 标注 rule/llm）→done；全程 try/except 兜底，任何内部错误输出规则 content 与 done，绝不 5xx；会话白名单更新并保存 assistant 消息；通过模块级 get_llm_enhancer 间接调用便于 monkeypatch。app/main.py：FastAPI app、lifespan 调用 db.init_db、CORSMiddleware、挂载 chat 路由（不引用尚不存在的 phones/compare 路由）。测试 test_chat_sse.py（200、text/event-stream、事件顺序、预算 3000 场景全部 ≤3000 且 content 含理由、无结果出现 question、LLM 抛异常仍 200 且 source=rule）与 test_chat_session.py（生成 sess_ 前缀、第二轮继承预算、放宽/排除修正）。验收：pytest -q tests/test_chat_sse.py tests/test_chat_session.py。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/sse.py",
+      "app/api/__init__.py",
+      "app/api/chat.py",
+      "app/main.py",
+      "tests/test_chat_sse.py",
+      "tests/test_chat_session.py"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/sse.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/chat.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_chat_sse.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_chat_session.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q",
+          "tests/test_chat_sse.py",
+          "tests/test_chat_session.py"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

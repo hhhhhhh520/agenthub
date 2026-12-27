@@ -1,0 +1,70 @@
+{
+  "ok": true,
+  "contractHash": "bc332eeda83a1b3b4f6996df22a02835e87d897bb2b8ae788ad9d7598501d129",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "app/sse.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/llm.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/routers/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/routers/chat.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "tests/test_chat_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "pytest -q tests/test_chat_api.py tests/test_data_layer.py tests/test_intent.py tests/test_recommender.py tests/test_compare_service.py",
+      "cwd": ".",
+      "exitCode": 0,
+      "durationMs": 2814,
+      "required": true,
+      "outputSummary": "........................................................................ [ 29%]\r\n........................................................................ [ 58%]\r\n........................................................................ [ 87%]\r\n..............................                                           [100%]\r\n246 passed in 0.87s\nD:\\python\\project\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:247: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\"\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-26T07:58:52.553Z"
+}

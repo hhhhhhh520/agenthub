@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "taskId": "b152b6d7-fa46-401f-a97c-15e13ed20575",
+  "requirementIds": [
+    "req-chat-sse",
+    "req-llm-fallback",
+    "req-tests-backend"
+  ],
+  "intent": {
+    "goal": "实现 POST /api/chat 的 SSE 流、会话存储与 LLM 可选增强/规则兜底。落盘文件：app/llm.py（LLMClient 协议 + NullLLM（未配置时不发任何请求）+ OpenAI 兼容 HTTP 客户端：仅当 LLM_API_BASE、LLM_API_KEY、LLM_MODEL 齐全才启用，POST {base}/chat/completions，超时 LLM_TIMEOUT_SECONDS 默认 8，任何异常/非 200/空响应均吞掉并返回 None；get_llm() 可被测试 monkeypatch）；app/chat_service.py（async generator handle_chat(message, session_id, repo, llm) -> AsyncIterator[tuple[str, BaseModel]]：会话内存字典 session_id→{last_intent,history}，TTL 30 分钟、上限 500、未知/缺省生成 s_<12位uuid>、命中旧会话 resumed=true；流程：session → intent → 按 mode 分支：recommend 命中则 phones+content；recommend 无结果则 question(no_match)+phones(空,relaxed 文案)+content（必须含“没有找到”+原因+编号建议）；clarify 则 question(missing_slots)+content（无 phones）；compare 则 compare 事件+content；compare 但目标<2 则 question(compare_ambiguous)+content 并给出候选对比句；content 文案优先尝试 llm（配合规则生成或校验预算结果不改），llm 返回 None 时用规则文案并标记 fallback=true；流内异常时先发 error 事件再保证发 done；done 恒为最后且仅一次，字段 session_id/mode/result_count/fallback/elapsed_ms 齐全；result_count 对无结果/澄清/对比不明为 0，对比为机型数；绝不抛 503）；app/routes_chat.py（validate ChatRequest（message trim 后 1–500，否则 422 JSON）；返回 StreamingResponse(media_type=\"text/event-stream; charset=utf-8\", headers Cache-Control: no-cache、X-Accel-Buffering: no)，帧格式 event: <type>\\ndata: <单行 JSON ensure_ascii=False>\\n\\n；使用 app.state/dependency 获取 repo 与 llm）；在 app/main.py 注册 chat router 并初始化 repo/llm 状态（保持现有接口不变）。测试文件：tests/test_chat_api.py（逐事件解析 SSE，断言事件集合、顺序矩阵各分支（推荐命中/无结果/澄清/对比/对比不明）、每个事件 data 字段与类型、session 首事件与 resumed、done 最后且一次、4 条示例问句的端到端断言：①预算 3000 拍照+续航 ≤3000 且给理由 ②只考虑小米或红米预算 2500 不出现其他品牌 ③预算 1000 想要旗舰影像 出现 question(no_match)+空 phones+relaxed 属优化项说明 ④对比 小米 14 和 红米 K70 返回 8 行对比；message 为空/超长 422）；tests/test_fallback.py（不配置任何 LLM 环境变量时请求 /api/chat 返回 200 SSE 且 done.fallback=true；monkeypatch 注入抛异常/超时/返回非 200/返回 None 的 LLM，断言仍返回 200 SSE、结果与纯规则一致、done.fallback=true；注入正常返回文本的假 LLM 时 content 使用该文本且 done.fallback=false；断言 llama 路径不影响 phones/compare 数据）。不使用真实网络与真实密钥。验收：根目录 pytest -q 全部通过。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/llm.py",
+      "app/chat_service.py",
+      "app/routes_chat.py",
+      "app/main.py",
+      "tests/test_chat_api.py",
+      "tests/test_fallback.py"
+    ],
+    "allowedScopes": [
+      "app/**",
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/llm.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/chat_service.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/routes_chat.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_chat_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_fallback.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

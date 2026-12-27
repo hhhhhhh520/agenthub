@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react"
 import Link from "next/link"
-import { Plus, Search, Download } from "lucide-react"
+import { Plus, Search, Download, Users } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { CreateAgentDialog } from "@/components/create-agent-dialog"
 import { ProviderImportDialog } from "@/components/provider-import-dialog"
 import { assertOkResponse } from "@/lib/http-error"
+import { platformLabel } from "@/lib/adapter/transport"
 import type { AgentPresenceSummary } from "@/lib/agent-presence"
 
 interface Agent extends AgentPresenceSummary {
@@ -57,6 +58,11 @@ export default function AgentsPage() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Link href="/team">
+            <Button size="sm" variant="outline" className="gap-1">
+              <Users className="h-4 w-4" /> 团队模板
+            </Button>
+          </Link>
           <Button size="sm" variant="outline" className="gap-1" onClick={() => setShowImport(true)}>
             <Download className="h-4 w-4" /> 导入服务商
           </Button>
@@ -144,7 +150,7 @@ export default function AgentsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="text-xs text-muted-foreground">{agent.platform === 'opencode' ? 'OpenCode' : 'Claude Code'}</span>
+                    <span className="text-xs text-muted-foreground">{platformLabel(agent.platform)}</span>
                   </td>
                 </tr>
               )

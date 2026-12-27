@@ -1,0 +1,17 @@
+[
+  {
+    "platform": "opencode",
+    "originalName": "前端工程师",
+    "renamedName": "前端工程师-改名后",
+    "before": {
+      "status": "completed",
+      "mentionsOriginal": true,
+      "resultTail": "我的名字是「前端工程师」，擅长使用 React、TypeScript 和 TailwindCSS 实现页面、组件、响应式布局及交互动效。"
+    },
+    "after": {
+      "status": "completed",
+      "mentionsRenamed": true,
+      "resultTail": "我是「前端工程师-改名后」。"
+    }
+  }
+]

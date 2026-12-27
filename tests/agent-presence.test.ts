@@ -2,17 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
-  sweep: vi.fn(),
 }))
 
 vi.mock('@/lib/db', () => ({
   prisma: {
     agent: { findMany: mocks.findMany },
   },
-}))
-
-vi.mock('@/lib/services/claude-cfg-maintenance', () => ({
-  sweepWithCurrentConfigs: mocks.sweep,
 }))
 
 import { GET, SELECTED_FIELDS } from '@/app/api/agents/route'
@@ -24,7 +19,6 @@ function membership(status: string, id: string, title: string, updatedAt: string
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.sweep.mockResolvedValue(undefined)
 })
 
 describe('summarizeAgentPresence', () => {
@@ -96,6 +90,7 @@ describe('GET /api/agents presence projection', () => {
     const data = await res.json() as Array<Record<string, unknown>>
 
     expect(res.status).toBe(200)
+    expect(mocks.findMany).toHaveBeenCalledTimes(1)
     expect(SELECTED_FIELDS).not.toContain('status')
     expect(mocks.findMany.mock.calls[0][0].select.status).toBeUndefined()
     expect(mocks.findMany.mock.calls[0][0].select.memberships.select.status).toBe(true)

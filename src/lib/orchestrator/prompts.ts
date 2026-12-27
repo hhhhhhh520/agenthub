@@ -86,43 +86,43 @@ export const PM_CONFIRMATION_PROMPT = `你是产品经理。用户提出了以�
 export const TASK_DECOMPOSITION_PROMPT = `你是一个架构师。根据确认后的需求，给出技术方案并拆解任务。
 每个子任务需要：
 - id: 序号（从 1 开始）
-- description: 任务描述（一句话，明确产出物）
-- assignedAgent: 负责的 Agent 名称
+- requirementIds: 覆盖的需求项 ID 数组
+- description: 任务描述（明确产出物与验收要求）
+- assignedAgent: 负责的 Agent 名称（必须匹配其允许工具集：只读角色禁止分配写文件或跑命令任务）
 - dependencies: 依赖的任务序号数组
-- declared_files: 预期修改的文件路径列表（用于冲突预防 + 后续硬校验，必须完整）
+- declared_files: 预期创建或修改的文件路径列表（必须完整；只读角色任务必须为 []）
 - output_schema: 该任务交付物的字段约定（数组，每个元素是 "字段名:类型 - 一句话说明"）
+- acceptance_commands: 单次退出型验收命令数组（如 pytest -q / npm test / npm run build，禁止常驻进程）
 
 规则：
-- 一个任务 = 一个 Agent = 一个明确的产出
-- 无依赖的任务可并行执行
-- 有重叠文件的任务必须设为串行依赖
-- declared_files 要尽可能完整，下游会按此校验，越界视为失败
-- techStack 必须明确技术栈并贯穿始终，确保设计文档与 declared_files 技术栈一致：
-  techStack 声明什么（如 Node.js+TypeScript），declared_files 就用什么后缀（.ts/.tsx），
-  架构设计描述也不得写成其他技术栈（如 Python）。配置文件（package.json/Dockerfile 等）不受后缀约束。
-  设计文档与实现不一致会让后续 Agent 困惑。
-- assignedAgent 必须与任务内容匹配：
-  - 前端/UI/CSS/组件/页面/按钮/样式 → 前端工程师
-  - 后端/API/数据库/脚本/Python/接口 → 后端工程师
-  - 架构/设计/方案 → 架构师
-  - 测试/验证/test → 测试工程师
-  - 产品/需求/PRD → 产品经理
-  - 简单文件操作（创建/删除/重命名） → Orchestrator 自己执行（self action）
-- output_schema 描述下游能从这个任务的交付物里读出哪些字段。下游 Agent 会基于这个字段约定消费上游产出。
-  类型用简单字符串即可：string / number / boolean / string[] / object。
-  例如：["component_path:string - 组件文件路径", "exports:string[] - 导出的符号名"]
+- 一个任务 = 一个 Agent = 一个明确可验证的产出
+- 无依赖的任务可并行执行；有重叠文件的任务必须设为串行依赖
+- declared_files 要尽可能完整，下游会按此做 Proof of Done 真实落盘与边界校验
+- techStack 必须明确技术栈（全栈项目需同时写清前后端技术栈；什么技术栈，declared_files 就用什么后缀），保持技术栈一致，与验收命令匹配
+- 只读角色（仅 Read/Glob/Grep，无 Write 工具）严禁分配任何 declared_files 非空的任务；文档落盘必须分配给具备 Write 权限的角色
+- assignedAgent 必须与任务内容及工具能力匹配：
+  - 前端/UI/CSS/组件/页面 → 前端工程师
+  - 后端/API/数据库/Python/Node → 后端工程师
+  - 测试/集成验证 → 测试工程师
 
 返回 JSON，不要包含其他文字：
 {
   "techStack": "技术方案概述（必须明确技术栈，且与各任务 declared_files 的文件后缀一致）",
+  "requirements": [
+    { "id": "req-1", "summary": "核心需求项", "kind": "general" }
+  ],
   "tasks": [
     {
       "id": 1,
+      "requirementIds": ["req-1"],
       "description": "...",
       "assignedAgent": "...",
       "dependencies": [],
       "declared_files": ["src/..."],
-      "output_schema": ["field_a:string - 含义", "field_b:string[] - 含义"]
+      "output_schema": ["field_a:string - 含义", "blocked_reason:string - 阻塞原因（无则空串）"],
+      "acceptance_commands": [
+        { "cwd": ".", "command": "npm", "args": ["test"], "timeoutMs": 120000, "required": true }
+      ]
     }
   ]
 }`
@@ -156,18 +156,21 @@ export function buildMonitoringPrompt(
   declaredFiles: string[],
   auditResult: { declared: string[]; undeclared: string[] },
   mode: 'batch' | 'single' = 'batch',
-  projectDir?: string
+  projectDir?: string,
+  workspaceKind: 'project' | 'worktree' = 'project'
 ): string {
   const fileInfo = mode === 'batch'
     ? `声明修改的文件：${declaredFiles.join(', ') || '无'}
 实际修改的声明文件：${auditResult.declared.join(', ') || '无'}
 越界修改的文件：${auditResult.undeclared.join(', ') || '无'}`
     : ''
-  // projectDir 语义锚点：monitor 曾把会话 workDir 误判为"临时目录"——审查 LLM
-  // 看不到执行上下文，临时目录味的路径（opencode 凭据配置/影子 git）会带偏判断。
-  // 有 projectDir 才追加（可选参，旧调用行为不变）。
+  // projectDir 语义锚点：legacy 模式防止把真实项目目录误判为临时目录；
+  // U14 worktree 模式如实声明是在隔离工作树中执行，避免引用已不存在的 shadow-git。
   const dirAnchor = projectDir && projectDir.trim()
-    ? `
+    ? workspaceKind === 'worktree'
+      ? `
+工作目录说明：任务在 U14 隔离工作树目录（${projectDir.trim()}）中执行，审查时只看该工作树内与任务声明相关的文件变更。`
+      : `
 工作目录说明：任务在会话的真实项目目录（${projectDir.trim()}）中执行，这是正式项目目录，不是临时目录；系统临时目录下的 agenthub-oc-*（opencode 凭据配置）与项目内的 .agenthub/shadow-git（影子 git 快照）是平台基础设施，不是任务产出，审查时忽略，只看项目目录内的文件变更。`
     : ''
 
@@ -186,10 +189,10 @@ ${dirAnchor}
 如果一切正常，返回 {"completed": true, "quality": "good", "needsCorrection": false, "correctionNote": ""}`
 }
 
-export function buildDiscussionPrompt(round: number, maxRounds: number, previousOpinions: string, agentName: string): string {
+export function buildDiscussionPrompt(round: number, maxRounds: number, previousOpinions: string, agentName: string, topic = ''): string {
   return `你是讨论参与者 ${agentName}。
 当前是第 ${round}/${maxRounds} 轮讨论。
-${previousOpinions ? `以下是其他参与者的发言：\n${previousOpinions}` : '你是第一个发言的。'}
+${topic ? `本轮议题：${topic}\n` : ''}${previousOpinions ? `以下是其他参与者的发言：\n${previousOpinions}` : '你是第一个发言的。'}
 请给出你的看法，可以同意、反对或补充。控制在 200 字以内。
 注意：讨论阶段只做观点交流，禁止使用任何工具（不要读取文件、执行命令、查询数据），直接输出你的发言内容。`
 }

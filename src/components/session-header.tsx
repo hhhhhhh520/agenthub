@@ -138,42 +138,43 @@ export function SessionHeader({
   const hasPendingPermission = pendingPermissionCount > 0
   const active = loading || phase === 'alignment' || phase === 'execution'
   const dir = projectDir?.trim()
+  const shortDir = dir ? (dir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || dir) : '默认目录'
   const detail = currentDetail(phase, phaseStep, currentTask, taskCounts)
 
   return (
-    <div className="border-b bg-white dark:bg-gray-800 dark:border-gray-700">
+    <div className="border-b border-border bg-card/85 backdrop-blur-sm">
       <div className="px-4 py-2 flex items-center gap-2 flex-wrap min-w-0">
         {sessionType && (
-          <span className="px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300 shrink-0">
+          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-secondary text-secondary-foreground shrink-0">
             {SESSION_TYPE_LABELS[sessionType] || sessionType}
           </span>
         )}
 
-        <div className="flex items-center gap-1.5 shrink-0" aria-label="会话阶段">
+        <div className="flex items-center gap-1 shrink-0" aria-label="会话阶段">
           {STEPS.map((label, i) => (
-            <div key={label} className="flex items-center gap-1.5">
-              <span
-                className={
-                  i < activeIndex
-                    ? 'h-1.5 w-1.5 rounded-full bg-emerald-500'
-                    : i === activeIndex
-                      ? 'h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse'
-                      : 'h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600'
-                }
-              />
+            <div key={label} className="flex items-center gap-1">
               <span
                 className={
                   i === activeIndex
-                    ? 'text-xs font-medium text-blue-600 dark:text-blue-400'
+                    ? 'inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-foreground'
                     : i < activeIndex
-                      ? 'text-xs text-gray-500 dark:text-gray-400'
-                      : 'text-xs text-gray-400 dark:text-gray-500'
+                      ? 'inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground'
+                      : 'inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground/60'
                 }
               >
+                <span
+                  className={
+                    i < activeIndex
+                      ? 'h-1.5 w-1.5 rounded-full bg-emerald-500'
+                      : i === activeIndex
+                        ? 'h-1.5 w-1.5 rounded-full bg-primary animate-pulse'
+                        : 'h-1.5 w-1.5 rounded-full bg-muted-foreground/35'
+                  }
+                />
                 {label}
               </span>
               {i < STEPS.length - 1 && (
-                <span className="h-px w-3 bg-gray-200 dark:bg-gray-700" />
+                <span className="text-xs text-muted-foreground/40 select-none">›</span>
               )}
             </div>
           ))}
@@ -185,10 +186,10 @@ export function SessionHeader({
             onClick={onCopyProjectDir}
             title={dir || '未指定项目目录，使用应用工作目录'}
             aria-label="复制项目目录"
-            className="flex items-center gap-1 max-w-[220px] text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 min-w-0"
+            className="inline-flex items-center gap-1 max-w-[170px] rounded-full bg-secondary/70 hover:bg-secondary px-2.5 py-0.5 text-xs text-muted-foreground hover:text-foreground transition-colors min-w-0"
           >
             <Folder className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{dir || '默认目录'}</span>
+            <span className="truncate">{shortDir}</span>
           </button>
 
           <span
@@ -199,10 +200,10 @@ export function SessionHeader({
             }
             className={
               hasPendingPermission
-                ? 'flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400 shrink-0'
+                ? 'inline-flex items-center gap-1 rounded-full bg-amber-100/80 dark:bg-amber-950/60 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300 shrink-0'
                 : isAuto
-                  ? 'flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 shrink-0'
-                  : 'flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400 shrink-0'
+                  ? 'inline-flex items-center gap-1 rounded-full bg-emerald-100/75 dark:bg-emerald-950/55 px-2.5 py-0.5 text-xs text-emerald-700 dark:text-emerald-300 shrink-0'
+                  : 'inline-flex items-center gap-1 rounded-full bg-amber-100/75 dark:bg-amber-950/55 px-2.5 py-0.5 text-xs text-amber-700 dark:text-amber-300 shrink-0'
             }
           >
             {isAuto ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
@@ -214,7 +215,7 @@ export function SessionHeader({
             <button
               type="button"
               onClick={onOpenSystemEvents}
-              className="flex items-center gap-1 text-xs font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 shrink-0"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-950/70 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300 transition-colors shrink-0"
               title="查看告警、审计、校验与纠偏记录"
             >
               <AlertTriangle className="w-3.5 h-3.5" />
@@ -223,7 +224,7 @@ export function SessionHeader({
           )}
 
           {active && (
-            <Button size="xs" variant="outline" onClick={onStop} className="shrink-0">
+            <Button size="xs" variant="outline" onClick={onStop} className="shrink-0 rounded-full">
               <Square className="w-3 h-3 mr-1" />
               停止
             </Button>
@@ -231,16 +232,16 @@ export function SessionHeader({
         </div>
       </div>
 
-      <div className="px-4 pb-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 min-w-0">
+      <div className="px-4 pb-1.5 flex items-center gap-2 text-xs text-muted-foreground min-w-0">
         <span
           className={
             phase === 'execution'
               ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0'
               : phase === 'done'
-                ? 'h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0'
+                ? 'h-1.5 w-1.5 rounded-full bg-primary shrink-0'
                 : phase === 'alignment'
                   ? 'h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0'
-                  : 'h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600 shrink-0'
+                  : 'h-1.5 w-1.5 rounded-full bg-muted-foreground/35 shrink-0'
           }
         />
         {waitingReason && (
@@ -256,14 +257,14 @@ export function SessionHeader({
         <span className="truncate" title={detail}>{detail}</span>
         {currentTask?.startedAt && phase === 'execution' && (
           <span className="flex items-center gap-1 shrink-0">
-            <Timer className="w-3 h-3 text-gray-400" />
+            <Timer className="w-3 h-3 opacity-70" />
             <LiveDuration start={currentTask.startedAt} />
           </span>
         )}
 
-        <span className="ml-auto flex items-center gap-2 shrink-0 whitespace-nowrap">
+        <span className="ml-auto flex items-center gap-2.5 shrink-0 whitespace-nowrap text-muted-foreground/80">
           {sessionStartedAt && (
-            <span className="flex items-center gap-1 text-gray-400 dark:text-gray-500" title="会话已用时间">
+            <span className="flex items-center gap-1" title="会话已用时间">
               <Timer className="w-3 h-3" />
               会话 <LiveDuration start={sessionStartedAt} />
             </span>
@@ -274,11 +275,11 @@ export function SessionHeader({
           {(taskCounts.system ?? 0) > 0 && (
             <span>系统校验 {taskCounts.system}</span>
           )}
-          {taskCounts.failed > 0 && <span className="text-red-500">失败 {taskCounts.failed}</span>}
+          {taskCounts.failed > 0 && <span className="text-destructive font-medium">失败 {taskCounts.failed}</span>}
           {phase === 'execution' && (
             <span
               title="每批任务后执行影子 git diff；敏感路径越界整批失败，普通越界只告警"
-              className="hidden sm:flex items-center gap-1 text-gray-400 dark:text-gray-500"
+              className="hidden sm:flex items-center gap-1"
             >
               <ShieldCheck className="w-3 h-3" />
               每批审计

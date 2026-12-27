@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "taskId": "20b98253-45da-4f3f-ad79-9d13d989f8e8",
+  "requirementIds": [
+    "req-frontend-chat",
+    "req-frontend-tests"
+  ],
+  "intent": {
+    "goal": "实现聊天面板与 SSE 流式渲染。frontend/src/chat/useChat.ts：useChat(callbacks) 管理 messages（id/role/text/status streaming|done|error + question/intent/phones/compare/error）、sessionId、isStreaming、error；sendMessage(text) 调 streamChat：收到 content 用 payload.text 覆盖当前助手消息（打字机效果），phones/compare/question/intent 同时写入消息并回调上层；error 事件或网络/HTTP 异常把消息标记 error 并暴露 retry()（重发上一条用户输入）；AbortController 在卸载时中止；reset() 清空会话。frontend/src/chat/MessageList.tsx：用户气泡、助手文本（streaming 显示光标）、内联 question 卡片（text + suggestions 芯片，点击即 sendMessage 该问句）、内联推荐机型名列表、错误条含“重试”。frontend/src/chat/ChatPanel.tsx：props { onIntent?, onPhones?, onQuestion?, onCompare? }；标题“手机选购助手”、初始空态显示规格中 4 条示例问句快捷芯片、输入框 + 发送按钮（Enter 发送、Shift+Enter 换行、流式期间禁用）。chat.css：气泡、流式光标、问题卡片、快捷芯片、窄屏友好。测试：chat/__tests__/useChat.test.tsx（mock fetch 分段 ReadableStream SSE：session 保存、content 逐帧累积、phones 回调、done 结束、错误分支 error 与 retry 成功）；chat/__tests__/ChatPanel.test.tsx（输入发送→用户气泡→流式文本完整→onPhones 被调用→建议芯片点击再次请求→网络错误显示重试）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/chat/useChat.ts",
+      "frontend/src/chat/ChatPanel.tsx",
+      "frontend/src/chat/MessageList.tsx",
+      "frontend/src/chat/chat.css",
+      "frontend/src/chat/__tests__/useChat.test.tsx",
+      "frontend/src/chat/__tests__/ChatPanel.test.tsx"
+    ],
+    "allowedScopes": [
+      "frontend/src/chat/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/chat/useChat.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/ChatPanel.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/MessageList.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/chat.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/__tests__/useChat.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/chat/__tests__/ChatPanel.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

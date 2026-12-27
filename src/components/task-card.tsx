@@ -18,6 +18,7 @@ import { stripProtocolMarkers } from '@/lib/message-parser'
 const TASK_STATUS_ICONS: Record<string, string> = {
   pending: '⬜',
   in_progress: '🔄',
+  reviewing: '🔍',
   completed: '✅',
   failed: '❌',
   blocked: '⏸',
@@ -26,6 +27,7 @@ const TASK_STATUS_ICONS: Record<string, string> = {
 const TASK_STATUS_LABELS: Record<string, string> = {
   pending: '待执行',
   in_progress: '执行中',
+  reviewing: '验收中',
   completed: '已完成',
   failed: '失败',
   blocked: '阻塞',
@@ -34,6 +36,7 @@ const TASK_STATUS_LABELS: Record<string, string> = {
 const STATUS_TONE: Record<string, string> = {
   pending: 'text-gray-400',
   in_progress: 'text-blue-500',
+  reviewing: 'text-violet-500',
   completed: 'text-emerald-600',
   failed: 'text-red-500',
   blocked: 'text-amber-600',
@@ -44,7 +47,7 @@ function shortId(id: string): string {
 }
 
 function TaskDuration({ task }: { task: TaskBoardTask }) {
-  const live = task.status === 'in_progress'
+  const live = task.status === 'in_progress' || task.status === 'reviewing'
   const start = getTaskStartedAt(task)
   const [now, setNow] = useState<number | null>(null)
 
@@ -80,6 +83,8 @@ export interface TaskCardProps {
   onToggle: () => void
   onOpenTrace: () => void
   onRedo?: () => void
+  reviewStatus?: string
+  onOpenDiff?: () => void
 }
 
 export function TaskCard({
@@ -90,12 +95,16 @@ export function TaskCard({
   onToggle,
   onOpenTrace,
   onRedo,
+  reviewStatus,
+  onOpenDiff,
 }: TaskCardProps) {
-  const system = isSystemTask(task.description)
+  const system = isSystemTask(task.description, task.id)
   const title = system ? systemTaskTitle(task.description) : taskDisplayTitle(task.description)
   const files = parseDeclaredFiles(task.declaredFiles)
   const deps = parseTaskDependencies(task.dependencies)
-  const canRedo = !system && (task.status === 'failed' || task.status === 'blocked') && !!onRedo
+  // System verification can fail; it must remain retryable like any other
+  // failed task. Completed system checks still do not expose redo.
+  const canRedo = (task.status === 'failed' || task.status === 'blocked') && !!onRedo
 
   return (
     <div
@@ -126,6 +135,11 @@ export function TaskCard({
             <span className={STATUS_TONE[task.status] || 'text-gray-400'}>
               {TASK_STATUS_LABELS[task.status] || task.status}
             </span>
+            {reviewStatus && reviewStatus !== 'not_applicable' && reviewStatus !== 'invalidated' && (reviewStatus !== 'pending' || (!system && task.status === 'completed')) && (
+              <span className="text-indigo-600 dark:text-indigo-400">
+                {reviewStatus === 'pending' ? '待合入' : reviewStatus === 'accepted' ? '已合入' : reviewStatus === 'rejected' ? '已拒绝' : '已回滚'}
+              </span>
+            )}
             {agentName && <span>{agentName}</span>}
             <TaskDuration task={task} />
             {files.length > 0 && <span>{files.length} 个文件</span>}
@@ -141,6 +155,15 @@ export function TaskCard({
               className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
             >
               轨迹 {traceCount}
+            </button>
+          )}
+          {onOpenDiff && (reviewStatus === 'pending' || reviewStatus === 'accepted') && (
+            <button
+              type="button"
+              onClick={onOpenDiff}
+              className="text-xs text-indigo-500 hover:underline whitespace-nowrap"
+            >
+              Diff
             </button>
           )}
           {canRedo && (

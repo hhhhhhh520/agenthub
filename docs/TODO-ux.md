@@ -2,6 +2,7 @@
 
 > 创建时间: 2026-11-03 | 状态: 🟢 完成（U1–U13）| 范围: 体验层，不含架构重构
 > 来源: 本地 dev server 实测 30 个会话 + 1 个 14 条消息 / 3 个任务的真实执行会话 + 创建群聊与智能体页走查
+> 下一阶段见 [TODO-NEXT](TODO-NEXT.md)：U14 已默认开启（`off` 可回退），固定输入真实 CLI 3/3 PASS；ACP 三助手是唯一接法，旧 CLI adapter 已删除。
 
 ## 0. 使用原则
 
@@ -526,9 +527,9 @@ warning / audit / schema / correction 和用户任务、Agent 交付物是同样
 
 **验证**
 
-- `npm test`：**161 files / 1689 passed / 3 skipped**
+- `npm test`：**162 files / 1687 passed / 3 skipped**
 - `npm run build`：通过（既有 Turbopack NFT warning，数量随构建波动）
-- 改动文件 ESLint：**0 error / 16 warning**
+- 改动文件 ESLint：**0 error / 5 warning**
 - 未改 Prisma schema；未改任何 `Message.rawContent`
 - 本机 Agent 配置切换为本地 CLI：opencode 用 `opencode-go/mimo-v2.6-flash`，claude-code 用本机 `~/.claude`；原 tokenrhythm 凭据余额不足，未保留备份，恢复时从 CC-Switch/原 provider 重新取
 

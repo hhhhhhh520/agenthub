@@ -1,0 +1,71 @@
+{
+  "ok": true,
+  "contractHash": "605d396d967a2ff3217bdec8c91480d218318b1e7c2da93ca323e7fa72ca5158",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/CompareTray.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/styles.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/test/compare.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 8440,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run\n\n\n\u001b[1m\u001b[7m\u001b[36m RUN \u001b[39m\u001b[27m\u001b[22m \u001b[36mv2.1.9 \u001b[39m\u001b[90mD:/agenthub-eval-phone-pick-20261226-b4-go/workspaces/d34daf07-0284-4340-914a-7c15930f4c85/tasks/51b9b9a4-9d87-4392-af7b-e6cb96a66267/frontend\u001b[39m\n\n \u001b[32m✓\u001b[39m src/hooks/useCompareSelection.test.ts \u001b[2m(\u001b[22m\u001b[2m7 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[90m 26\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m✓\u001b[39m src/api.test.ts \u001b[2m(\u001b[22m\u001b[2m17 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[90m 20\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m✓\u001b[39m src/lib/sse.test.ts \u001b[2m(\u001b[22m\u001b[2m27 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[90m 62\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m✓\u001b[39m src/test/compare.test.tsx \u001b[2m(\u001b[22m\u001b[2m10 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 2944\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m 多选对比托盘\u001b[2m > \u001b[22m选中 1 款不显示托盘；选中第 2 款后 .compare-tray 出现并展示 chips、清空与开始对比 \u001b[33m315\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m 多选对比托盘\u001b[2m > \u001b[22m点击『开始对比』：以 /api/compare 与已选顺序 ids 发起请求；模态窗渲染 8 行、最优高亮与 summary；关闭后消失；清空后托盘消失 \u001b[33m550\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m✓\u001b[22m\u001b[39m 多选对比托盘\u001b[2m > \u001b[22m支持 Escape 与点击遮罩关闭；点击模态窗内部不关闭 \u001b[33m435\u001b["
+    },
+    {
+      "command": "npm run build",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 4778,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 build\n> tsc --noEmit && vite build\n\n\u001b[36mvite v5.4.21 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m✓\u001b[39m 41 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mdist/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  1.39 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  0.79 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[35massets/index-BWJIohu3.css  \u001b[39m\u001b[1m\u001b[2m 23.98 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  4.99 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[36massets/index-RXwEaY-X.js   \u001b[39m\u001b[1m\u001b[2m162.49 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 53.14 kB\u001b[22m\n\u001b[32m✓ built in 550ms\u001b[39m"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "resultChannel": "mcp",
+  "verifiedAt": "2026-12-26T17:27:38.845Z"
+}

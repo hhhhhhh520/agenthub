@@ -164,4 +164,19 @@ describe('collectSystemEvents', () => {
     const events = collectSystemEvents([], [{ id: 't1', trace: 'not-json' }])
     expect(events).toEqual([])
   })
+
+  it('recognizes Phase 2.9 proof/contract/cleanup traces and current loop-limit copy', () => {
+    const loopErr = classifySystemMessage(message({ rawContent: '执行循环超过安全上限，已终止' }))
+    expect(loopErr).toMatchObject({ kind: 'error', title: '执行循环超限' })
+
+    const events = collectSystemEvents([], [{
+      id: 't2',
+      trace: JSON.stringify([
+        { ts: '2026-12-07T10:00:00.000Z', event: 'contract', message: 'contract saved' },
+        { ts: '2026-12-07T10:00:05.000Z', event: 'proof', message: 'PASS (changed, deliverables=2)' },
+        { ts: '2026-12-07T10:00:10.000Z', event: 'cleanup', message: 'cleanup_pending' },
+      ]),
+    }])
+    expect(events.map(e => e.title)).toEqual(['任务契约', '交付证明', '工作区清理'])
+  })
 })

@@ -1,5 +1,6 @@
 'use client'
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { Activity, BookOpen, GitBranch, List, Maximize2, Network, PanelRightClose } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -7,13 +8,19 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
-import { getAgentStyle, STATUS_COLORS } from '@/lib/agent-colors'
+import { getAgentStyle } from '@/lib/agent-colors'
 import { createTaskPoller } from '@/lib/task-poller'
 import { assertOkResponse } from '@/lib/http-error'
 import { CreateAgentDialog } from '@/components/create-agent-dialog'
 import { ProviderImportDialog } from '@/components/provider-import-dialog'
 import { TaskCard } from '@/components/task-card'
 import { TaskTraceDialog, type TraceEntry } from '@/components/task-trace-dialog'
+import { TaskDiffDialog } from '@/components/task-diff-dialog'
+import { TaskDagDialog, TaskDagGraph } from '@/components/task-dag-graph'
+import { AcceptAllDialog } from '@/components/accept-all-dialog'
+import { SessionRunsDrawer, type SessionRunsPayload } from '@/components/session-runs-drawer'
+import { ProjectMemoryDrawer, type SessionMemoryPayload } from '@/components/project-memory-drawer'
+import { parseReviewState } from '@/lib/u14/review'
 import { EmptyState } from '@/components/empty-state'
 import {
   isSystemTask,
@@ -35,7 +42,6 @@ interface Agent {
   model?: string
   baseUrl?: string
   apiKey?: string
-  status?: string
   accentColor: string
   capabilities: string
   parsedCapabilities: string[]
@@ -56,13 +62,36 @@ const parseCaps = (caps: string): string[] => {
   try { return JSON.parse(caps) } catch { return [] }
 }
 
-export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | null; onPrivateChat?: (agentId: string, agentName: string) => void }) {
+export function AgentPanel({
+  sessionId,
+  width,
+  onCollapse,
+  onPrivateChat,
+}: {
+  sessionId: string | null
+  width?: number
+  onCollapse?: () => void
+  onPrivateChat?: (agentId: string, agentName: string) => void
+}) {
   const [agents, setAgents] = useState<Agent[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [agentsLoading, setAgentsLoading] = useState(true)
   const [tasksLoading, setTasksLoading] = useState(true)
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(new Set())
   const [traceTask, setTraceTask] = useState<Task | null>(null)
+  const [diffTask, setDiffTask] = useState<Task | null>(null)
+  const [acceptAllOpen, setAcceptAllOpen] = useState(false)
+  const [taskViewMode, setTaskViewMode] = useState<'list' | 'dag'>('list')
+  const [dagDialogOpen, setDagDialogOpen] = useState(false)
+  const [runsDrawerOpen, setRunsDrawerOpen] = useState(false)
+  const [memoryDrawerOpen, setMemoryDrawerOpen] = useState(false)
+  const [runsBadge, setRunsBadge] = useState<{ attempts: number; resumable: boolean; budgetExceeded: boolean }>({
+    attempts: 0,
+    resumable: false,
+    budgetExceeded: false,
+  })
+  const [memoryCount, setMemoryCount] = useState(0)
+  const [memoryRefreshTick, setMemoryRefreshTick] = useState(0)
   const [tab, setTab] = useState<'agents' | 'tasks'>('tasks')
   const [showCreate, setShowCreate] = useState(false)
   const [showImport, setShowImport] = useState(false)
@@ -71,33 +100,67 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   const [redoDescription, setRedoDescription] = useState('')
   const [redoLoading, setRedoLoading] = useState(false)
   const [redoPollFast, setRedoPollFast] = useState(false)
+  const sessionIdRef = useRef<string | null>(sessionId)
+  const agentsAbortRef = useRef<AbortController | null>(null)
+  const redoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    sessionIdRef.current = sessionId
+    setRedoPollFast(false)
+    setAcceptAllOpen(false)
+    setDagDialogOpen(false)
+    setRunsDrawerOpen(false)
+    setMemoryDrawerOpen(false)
+    setRunsBadge({ attempts: 0, resumable: false, budgetExceeded: false })
+    setMemoryCount(0)
+    if (redoTimerRef.current) {
+      clearTimeout(redoTimerRef.current)
+      redoTimerRef.current = null
+    }
+    return () => {
+      if (redoTimerRef.current) {
+        clearTimeout(redoTimerRef.current)
+        redoTimerRef.current = null
+      }
+    }
+  }, [sessionId])
 
   const loadAgents = useCallback(async () => {
+    agentsAbortRef.current?.abort()
     if (!sessionId) { setAgentsLoading(false); return }
+    const controller = new AbortController()
+    agentsAbortRef.current = controller
+    const targetSessionId = sessionId
     setAgentsLoading(true)
     try {
-      const res = await fetch(`/api/sessions/${sessionId}/agents`)
+      const res = await fetch(`/api/sessions/${targetSessionId}/agents`, { signal: controller.signal })
       if (!res.ok) throw new Error(`${res.status}`)
       const sessionAgents = await res.json()
+      if (controller.signal.aborted || sessionIdRef.current !== targetSessionId) return
       if (Array.isArray(sessionAgents) && sessionAgents.length > 0) {
         setAgents(sessionAgents.map((a: Agent) => ({ ...a, parsedCapabilities: parseCaps(a.capabilities) })))
       } else {
         // Session has no agent members — fall back to global agent list
-        const globalRes = await fetch('/api/agents')
+        const globalRes = await fetch('/api/agents', { signal: controller.signal })
         if (!globalRes.ok) throw new Error(`${globalRes.status}`)
         const globalAgents = await globalRes.json()
+        if (controller.signal.aborted || sessionIdRef.current !== targetSessionId) return
         setAgents(globalAgents.map((a: Agent) => ({ ...a, parsedCapabilities: parseCaps(a.capabilities) })))
       }
     } catch (err) {
+      if (controller.signal.aborted || sessionIdRef.current !== targetSessionId) return
       console.error('Failed to load agents:', err)
       toast.error('加载智能体列表失败')
     } finally {
-      setAgentsLoading(false)
+      if (agentsAbortRef.current === controller) {
+        setAgentsLoading(false)
+      }
     }
   }, [sessionId])
 
   useEffect(() => {
     loadAgents()
+    return () => { agentsAbortRef.current?.abort() }
   }, [loadAgents])
 
   useEffect(() => {
@@ -115,6 +178,41 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
     return () => poller.stop()
   }, [sessionId, redoPollFast])
 
+  useEffect(() => {
+    if (!sessionId) return
+    const controller = new AbortController()
+    const targetId = sessionId
+    fetch(`/api/sessions/${targetId}/runs`, { signal: controller.signal, cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((payload: SessionRunsPayload | null) => {
+        if (controller.signal.aborted || sessionIdRef.current !== targetId || !payload) return
+        setRunsBadge({
+          attempts: payload.summary?.totalAttempts ?? 0,
+          resumable: Boolean(payload.resumable),
+          budgetExceeded: payload.budget ? !payload.budget.ok : false,
+        })
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [sessionId, tasks.length, runsDrawerOpen])
+
+  useEffect(() => {
+    if (!sessionId) return
+    const controller = new AbortController()
+    const targetId = sessionId
+    fetch(`/api/sessions/${targetId}/memory`, { signal: controller.signal, cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((payload: SessionMemoryPayload | null) => {
+        if (controller.signal.aborted || sessionIdRef.current !== targetId || !payload) return
+        const count = (payload.memoryContent?.trim() ? 1 : 0)
+          + (payload.skills?.length ?? 0)
+          + (payload.lessons?.length ?? 0)
+        setMemoryCount(count)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [sessionId, memoryRefreshTick, memoryDrawerOpen])
+
   // Memoize parsed traces to avoid JSON.parse on every render
   const parsedTraces = useMemo(() => {
     const map = new Map<string, TraceEntry[]>()
@@ -129,12 +227,45 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
     return map
   }, [tasks])
 
+  const reviewStatuses = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const task of tasks) {
+      map.set(task.id, parseReviewState(task.trace, { hasWorkspace: !!task.trace?.includes('review') })?.status || '')
+    }
+    return map
+  }, [tasks])
+
+  const pendingAcceptCount = useMemo(
+    () => tasks.filter(t => t.status === 'completed' && reviewStatuses.get(t.id) === 'pending').length,
+    [tasks, reviewStatuses],
+  )
+
   const { batches, systemTasks } = useMemo(() => splitTaskBoard(tasks), [tasks])
   const boardSummary = useMemo(() => summarizeTaskBoard(tasks), [tasks])
   const agentNameById = useMemo(
     () => new Map(agents.map(agent => [agent.id, agent.name])),
     [agents],
   )
+
+  const taskById = useMemo(
+    () => new Map(tasks.map(t => [t.id, t])),
+    [tasks],
+  )
+  const handleDagOpenDiff = useCallback((taskId: string) => {
+    const t = taskById.get(taskId)
+    if (t) setDiffTask(t)
+  }, [taskById])
+  const handleDagOpenTrace = useCallback((taskId: string) => {
+    const t = taskById.get(taskId)
+    if (t) setTraceTask(t)
+  }, [taskById])
+  const handleDagRedo = useCallback((taskId: string) => {
+    const t = taskById.get(taskId)
+    if (t) {
+      setRedoTask(t)
+      setRedoDescription(t.description)
+    }
+  }, [taskById])
 
   const toggleTask = (id: string) => {
     setExpandedTasks(prev => {
@@ -146,26 +277,40 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   }
 
   const traceTaskTitle = traceTask
-    ? (isSystemTask(traceTask.description)
+    ? (isSystemTask(traceTask.description, traceTask.id)
         ? systemTaskTitle(traceTask.description)
         : taskDisplayTitle(traceTask.description))
     : ''
 
   return (
-    <div className="w-72 border-l bg-gray-50 dark:bg-gray-900 dark:border-gray-700 flex flex-col min-h-0 overflow-hidden">
-      <div className="flex border-b dark:border-gray-700">
+    <div
+      style={width ? { width: `${width}px` } : undefined}
+      className={`${width ? 'shrink-0' : 'w-80 shrink-0'} bg-sidebar/80 flex flex-col min-h-0 overflow-hidden`}
+    >
+      <div className="flex items-center border-b border-border bg-card/70">
         <button
-          className={`flex-1 p-2 text-sm font-medium ${tab === 'agents' ? 'border-b-2 border-blue-500' : ''}`}
+          className={`flex-1 p-2.5 text-sm font-medium transition-colors ${tab === 'agents' ? 'border-b-2 border-primary text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
           onClick={() => setTab('agents')}
         >
           智能体 ({agents.length})
         </button>
         <button
-          className={`flex-1 p-2 text-sm font-medium ${tab === 'tasks' ? 'border-b-2 border-blue-500' : ''}`}
+          className={`flex-1 p-2.5 text-sm font-medium transition-colors ${tab === 'tasks' ? 'border-b-2 border-primary text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
           onClick={() => setTab('tasks')}
         >
           任务 ({tasks.length})
         </button>
+        {onCollapse && (
+          <button
+            type="button"
+            onClick={onCollapse}
+            title="收起右侧任务面板"
+            aria-label="收起右侧任务面板"
+            className="px-2 py-2 text-muted-foreground hover:text-foreground transition-colors shrink-0"
+          >
+            <PanelRightClose className="h-4 w-4" />
+          </button>
+        )}
       </div>
       <ScrollArea className="flex-1 min-h-0 overflow-hidden">
         <div className="p-3 space-y-2">
@@ -223,9 +368,6 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                           私聊
                         </button>
                       )}
-                      {agent.status && (
-                        <span className={`w-2 h-2 rounded-full ${STATUS_COLORS[agent.status] || 'bg-gray-400'}`} />
-                      )}
                     </div>
                     <div className="text-xs text-gray-500 mt-1 ml-9">{agent.expertise}</div>
                     {caps.length > 0 && (
@@ -242,27 +384,125 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
             </>
           )}
           {tab === 'tasks' && (
-            tasksLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="p-2 bg-white dark:bg-gray-800 rounded border dark:border-gray-700 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <Skeleton className="h-4 w-4" />
-                      <Skeleton className="h-4 flex-1" />
+            <>
+              {sessionId && (
+                <div className="flex gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 h-8 text-xs gap-1 justify-center"
+                    onClick={() => setRunsDrawerOpen(true)}
+                  >
+                    <Activity className={`h-3.5 w-3.5 ${runsBadge.budgetExceeded ? 'text-red-500' : runsBadge.resumable ? 'text-amber-500' : 'text-blue-500'}`} />
+                    <span>运行账本</span>
+                    {runsBadge.resumable ? (
+                      <Badge variant="secondary" className="text-xs px-1 py-0 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                        可续跑
+                      </Badge>
+                    ) : runsBadge.budgetExceeded ? (
+                      <Badge variant="secondary" className="text-xs px-1 py-0 bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                        超预算
+                      </Badge>
+                    ) : runsBadge.attempts > 0 ? (
+                      <span className="text-xs text-muted-foreground">({runsBadge.attempts})</span>
+                    ) : null}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1 h-8 text-xs gap-1 justify-center"
+                    onClick={() => setMemoryDrawerOpen(true)}
+                  >
+                    <BookOpen className="h-3.5 w-3.5 text-violet-500" />
+                    <span>项目记忆</span>
+                    {memoryCount > 0 && (
+                      <span className="text-xs text-muted-foreground">({memoryCount})</span>
+                    )}
+                  </Button>
+                </div>
+              )}
+              {tasksLoading ? (
+                <div className="space-y-2">
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <div key={i} className="p-2 bg-white dark:bg-gray-800 rounded border dark:border-gray-700 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Skeleton className="h-4 w-4" />
+                        <Skeleton className="h-4 flex-1" />
+                      </div>
                     </div>
+                  ))}
+                </div>
+              ) : tasks.length === 0 ? (
+                <EmptyState
+                  compact
+                  title="暂无任务"
+                  description="发出第一条需求后，这里会显示拆解结果与执行进度。"
+                />
+              ) : (
+                <>
+                  <TaskProgress summary={boardSummary} />
+                  <div className="flex items-center gap-1">
+                    <div className="flex flex-1 rounded-md border bg-white dark:bg-gray-800 dark:border-gray-700 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setTaskViewMode('list')}
+                        className={`flex-1 inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
+                          taskViewMode === 'list'
+                            ? 'bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100'
+                            : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                        }`}
+                      >
+                        <List className="h-3.5 w-3.5" />
+                        列表
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTaskViewMode('dag')}
+                        className={`flex-1 inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
+                          taskViewMode === 'dag'
+                            ? 'bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100'
+                            : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                        }`}
+                      >
+                        <Network className="h-3.5 w-3.5" />
+                        流程图
+                      </button>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 w-7 p-0 shrink-0"
+                      onClick={() => setDagDialogOpen(true)}
+                      title="在大窗口查看任务依赖全景图"
+                      aria-label="放大查看任务依赖流程图"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    </Button>
                   </div>
-                ))}
-              </div>
-            ) : tasks.length === 0 ? (
-              <EmptyState
-                compact
-                title="暂无任务"
-                description="发出第一条需求后，这里会显示拆解结果与执行进度。"
-              />
-            ) : (
-              <>
-                <TaskProgress summary={boardSummary} />
+                  {sessionId && pendingAcceptCount > 0 && (
+                    <Button
+                      variant="default"
+                      size="sm"
+                      className="w-full h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                      onClick={() => setAcceptAllOpen(true)}
+                    >
+                      <GitBranch className="h-3.5 w-3.5" />
+                      一键合入全部 ({pendingAcceptCount})
+                    </Button>
+                  )}
 
+                  {taskViewMode === 'dag' ? (
+                    <TaskDagGraph
+                      tasks={tasks}
+                      agentNameById={agentNameById}
+                      reviewStatusById={reviewStatuses}
+                      orientation="vertical"
+                      onOpenDiff={handleDagOpenDiff}
+                      onOpenTrace={handleDagOpenTrace}
+                      onRedo={handleDagRedo}
+                    />
+                  ) : (
+                  <>
                 {batches.map(({ batch, tasks: batchTasks }) => {
                   const batchSummary = summarizeTasks(batchTasks)
                   return (
@@ -285,6 +525,8 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                           expanded={expandedTasks.has(task.id)}
                           onToggle={() => toggleTask(task.id)}
                           onOpenTrace={() => setTraceTask(task)}
+                          reviewStatus={reviewStatuses.get(task.id)}
+                          onOpenDiff={() => setDiffTask(task)}
                           onRedo={() => {
                             setRedoTask(task)
                             setRedoDescription(task.description)
@@ -312,12 +554,20 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                         expanded={expandedTasks.has(task.id)}
                         onToggle={() => toggleTask(task.id)}
                         onOpenTrace={() => setTraceTask(task)}
+                        reviewStatus={reviewStatuses.get(task.id)}
+                        onRedo={() => {
+                          setRedoTask(task)
+                          setRedoDescription(task.description)
+                        }}
                       />
                     ))}
                   </div>
                 )}
+                  </>
+                  )}
               </>
-            )
+            )}
+            </>
           )}
         </div>
       </ScrollArea>
@@ -417,8 +667,10 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                     setRedoLoading(false)
                   }
                   // Check task status until terminal, then restore slow polling
+                  const redoSessionId = sessionId
                   let checkRetries = 0
                   const checkDone = async () => {
+                    if (sessionIdRef.current !== redoSessionId) return
                     checkRetries++
                     if (checkRetries > 30) {
                       setRedoPollFast(false)
@@ -426,19 +678,23 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                       return
                     }
                     try {
-                      const res = await fetch(`/api/sessions/${sessionId}/tasks`)
+                      const res = await fetch(`/api/sessions/${redoSessionId}/tasks`)
                       const tasks = await res.json()
+                      if (sessionIdRef.current !== redoSessionId) return
                       const t = tasks.find((t: Task) => t.id === taskToRedo.id)
                       if (t && (t.status === 'completed' || t.status === 'failed' || t.status === 'blocked')) {
                         setRedoPollFast(false)
                       } else {
-                        setTimeout(checkDone, 1000)
+                        redoTimerRef.current = setTimeout(checkDone, 1000)
                       }
                     } catch {
-                      setTimeout(checkDone, 1000)
+                      if (sessionIdRef.current === redoSessionId) {
+                        redoTimerRef.current = setTimeout(checkDone, 1000)
+                      }
                     }
                   }
-                  setTimeout(checkDone, 1000)
+                  if (redoTimerRef.current) clearTimeout(redoTimerRef.current)
+                  redoTimerRef.current = setTimeout(checkDone, 1000)
                 }}
               >
                 确认重做
@@ -454,6 +710,46 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
         title={traceTaskTitle}
         entries={traceTask ? (parsedTraces.get(traceTask.id) || []) : []}
         raw={traceTask?.trace || ''}
+      />
+      <TaskDiffDialog
+        open={!!diffTask}
+        onOpenChange={(open) => { if (!open) setDiffTask(null) }}
+        sessionId={sessionId || ''}
+        taskId={diffTask?.id || null}
+        onReviewed={() => setRedoPollFast(v => !v)}
+      />
+      <AcceptAllDialog
+        open={acceptAllOpen}
+        onOpenChange={setAcceptAllOpen}
+        sessionId={sessionId || ''}
+        onAccepted={() => setRedoPollFast(v => !v)}
+      />
+      <TaskDagDialog
+        open={dagDialogOpen}
+        onOpenChange={setDagDialogOpen}
+        tasks={tasks}
+        agentNameById={agentNameById}
+        reviewStatusById={reviewStatuses}
+        onOpenDiff={handleDagOpenDiff}
+        onOpenTrace={handleDagOpenTrace}
+        onRedo={handleDagRedo}
+      />
+      <SessionRunsDrawer
+        open={runsDrawerOpen}
+        onOpenChange={setRunsDrawerOpen}
+        sessionId={sessionId}
+        onResume={() => {
+          if (!sessionId) return
+          window.dispatchEvent(new CustomEvent('agenthub:quick-send', {
+            detail: { sessionId, message: '继续执行' },
+          }))
+        }}
+      />
+      <ProjectMemoryDrawer
+        open={memoryDrawerOpen}
+        onOpenChange={setMemoryDrawerOpen}
+        sessionId={sessionId}
+        onChanged={() => setMemoryRefreshTick(t => t + 1)}
       />
     </div>
   )

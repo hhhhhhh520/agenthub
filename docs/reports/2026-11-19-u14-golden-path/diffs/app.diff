@@ -1,0 +1,96 @@
+diff --git a/app.js b/app.js
+new file mode 100644
+index 0000000..2060060
+--- /dev/null
++++ b/app.js
+@@ -0,0 +1,90 @@
++// 任务清单交互逻辑：添加、勾选完成、删除，localStorage 持久化
++const STORAGE_KEY = 'task-list';
++
++const input = document.getElementById('task-input');
++const addButton = document.getElementById('add-btn');
++const taskList = document.getElementById('task-list');
++
++// 读取持久化任务，数据异常时回退为空数组
++function loadTasks() {
++  try {
++    const raw = localStorage.getItem(STORAGE_KEY);
++    const tasks = raw ? JSON.parse(raw) : [];
++    return Array.isArray(tasks) ? tasks : [];
++  } catch (e) {
++    return [];
++  }
++}
++
++function saveTasks(tasks) {
++  localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
++}
++
++let tasks = loadTasks();
++
++// 单调递增 id：Date.now() 在同毫秒内会重复，导致删除误伤同批任务
++let nextId = tasks.reduce((max, task) => Math.max(max, Number(task.id) || 0), 0) + 1;
++
++function render() {
++  taskList.innerHTML = '';
++
++  tasks.forEach((task) => {
++    const item = document.createElement('li');
++
++    const checkbox = document.createElement('input');
++    checkbox.type = 'checkbox';
++    checkbox.checked = task.done;
++    checkbox.addEventListener('change', () => toggleTask(task.id));
++
++    const label = document.createElement('span');
++    label.textContent = task.text;
++    if (task.done) {
++      label.style.textDecoration = 'line-through';
++      label.style.color = '#9ca3af';
++    }
++
++    const deleteButton = document.createElement('button');
++    deleteButton.type = 'button';
++    deleteButton.textContent = '删除';
++    deleteButton.style.marginLeft = '8px';
++    deleteButton.addEventListener('click', () => deleteTask(task.id));
++
++    item.appendChild(checkbox);
++    item.appendChild(label);
++    item.appendChild(deleteButton);
++    taskList.appendChild(item);
++  });
++}
++
++function addTask() {
++  const text = input.value.trim();
++  if (!text) return;
++
++  tasks.push({ id: nextId++, text: text, done: false });
++  saveTasks(tasks);
++  render();
++
++  input.value = '';
++  input.focus();
++}
++
++function toggleTask(id) {
++  tasks = tasks.map((task) =>
++    task.id === id ? { ...task, done: !task.done } : task
++  );
++  saveTasks(tasks);
++  render();
++}
++
++function deleteTask(id) {
++  tasks = tasks.filter((task) => task.id !== id);
++  saveTasks(tasks);
++  render();
++}
++
++addButton.addEventListener('click', addTask);
++input.addEventListener('keydown', (event) => {
++  if (event.key === 'Enter') addTask();
++});
++
++render();

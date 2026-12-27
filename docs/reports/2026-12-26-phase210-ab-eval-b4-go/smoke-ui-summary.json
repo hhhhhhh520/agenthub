@@ -1,0 +1,121 @@
+{
+  "desktop": {
+    "name": "desktop",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "hasFaviconLink": true,
+    "initialOverflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "finalOverflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "cardToggleCount": 3,
+    "trayBox": {
+      "vw": 1440,
+      "vh": 900,
+      "tray": {
+        "left": 340,
+        "right": 1100,
+        "top": 818,
+        "bottom": 884,
+        "width": 760
+      },
+      "startBtn": {
+        "left": 995,
+        "right": 1085,
+        "top": 831,
+        "bottom": 871,
+        "inViewport": true
+      }
+    },
+    "modalInfo": {
+      "found": true,
+      "rows": 9,
+      "inViewport": true
+    },
+    "clarificationOk": {
+      "suggestionCount": 3,
+      "clickedTriggered": true
+    },
+    "consoleErrors": [],
+    "pageErrors": [],
+    "httpErrors": []
+  },
+  "mobile": {
+    "name": "mobile",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "hasFaviconLink": true,
+    "initialOverflow": {
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "finalOverflow": {
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "cardToggleCount": 3,
+    "trayBox": {
+      "vw": 390,
+      "vh": 844,
+      "tray": {
+        "left": 12,
+        "right": 378,
+        "top": 686,
+        "bottom": 828,
+        "width": 366
+      },
+      "startBtn": {
+        "left": 95,
+        "right": 365,
+        "top": 777,
+        "bottom": 817,
+        "inViewport": true
+      }
+    },
+    "modalInfo": {
+      "found": true,
+      "rows": 9,
+      "inViewport": true
+    },
+    "clarificationOk": null,
+    "consoleErrors": [],
+    "pageErrors": [],
+    "httpErrors": []
+  },
+  "browserSmokeReport": {
+    "ok": true,
+    "target": "http://127.0.0.1:9268/",
+    "browser": "playwright-chromium",
+    "viewports": [
+      {
+        "viewport": {
+          "name": "desktop",
+          "width": 1440,
+          "height": 900
+        },
+        "scrollWidth": 1440,
+        "innerWidth": 1440,
+        "checkedElements": 8
+      },
+      {
+        "viewport": {
+          "name": "mobile",
+          "width": 390,
+          "height": 844
+        },
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "checkedElements": 8
+      }
+    ],
+    "findings": []
+  }
+}

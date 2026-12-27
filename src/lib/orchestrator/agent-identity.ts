@@ -22,12 +22,24 @@ OpenCode/Claude Code 等只是运行环境，不是你的身份。第一次发�
 </identity>`
 }
 
+/**
+ * Phase 2.10 P0: existing DBs may still carry preset role prompts that hard-code
+ * an unrelated stack (Node/Express/Prisma or TailwindCSS). Normalize them at
+ * runtime so the role follows the project spec / task contract tech stack.
+ */
+export function sanitizeLegacyPresetPrompt(text?: string): string {
+  if (!text) return ''
+  return text
+    .replace(/使用\s*React\s*\+\s*TypeScript\s*\+\s*TailwindCSS\s*技术栈。?/g, '严格遵循项目规格与任务契约指定的技术栈。')
+    .replace(/使用\s*Node\.js\s*\+\s*Express\s*\+\s*Prisma\s*技术栈。?/g, '严格遵循项目规格与任务契约指定的技术栈。')
+}
+
 export function buildAgentSystemPrompt(
   agentName: string,
   behaviorRules: string,
   agentSystemPrompt?: string,
 ): string {
-  return [buildAgentIdentity(agentName), behaviorRules, agentSystemPrompt]
+  return [buildAgentIdentity(agentName), behaviorRules, sanitizeLegacyPresetPrompt(agentSystemPrompt)]
     .filter((part): part is string => !!part && part.trim().length > 0)
     .join('\n\n')
 }

@@ -1,0 +1,126 @@
+{
+  "ok": true,
+  "contractHash": "c1927e75c0c5db1cf2ea0953bc7c3d25ce9586c24c20d28fa7848ab8f6407f20",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "frontend/package.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/vite.config.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/tsconfig.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/index.html",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/main.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/vite-env.d.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/types.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/api/sse.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/api/client.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/test/setup.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/api/__tests__/sse.test.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/api/__tests__/client.test.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 5453,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run\n\n\n RUN  v2.1.9 D:/agenthub-eval-phone-pick-20261225-b2/workspaces/ce8150bf-35a4-47fb-9a6c-28b09d62a14d/tasks/ad3e8014-f648-441c-8e4b-5d84c714f5f6/frontend\n\n ✓ src/test/env.test.ts (2 tests) 6ms\n ✓ src/api/__tests__/sse.test.ts (18 tests) 25ms\n ✓ src/api/__tests__/client.test.ts (23 tests) 37ms\n ✓ src/test/smoke.test.tsx (1 test) 133ms\n\n Test Files  4 passed (4)\n      Tests  44 passed (44)\n   Start at  20:27:02\n   Duration  3.07s (transform 205ms, setup 1.93s, collect 507ms, tests 201ms, environment 5.26s, prepare 1.65s)"
+    },
+    {
+      "command": "npm run build",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 4556,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 build\n> tsc --noEmit && vite build\n\nvite v5.4.21 building for production...\ntransforming...\n✓ 29 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                  0.41 kB │ gzip:  0.38 kB\ndist/assets/index-Xf59iANh.js  142.88 kB │ gzip: 46.09 kB\n✓ built in 629ms"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-26T04:27:11.065Z"
+}

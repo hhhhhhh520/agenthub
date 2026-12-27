@@ -1,9 +1,25 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { maskApiKey } from '@/lib/utils'
+import { maskWebhookUrl } from '@/lib/contracts/webhook-notifier'
 
 // Use raw SQL because Prisma 7 LibSQL adapter may not expose new model delegates
 // until dev server restart. Raw queries work regardless.
+
+function maskConfigValue(key: string, value: string): string {
+  if (
+    key.endsWith('_apiKey')
+    || key.endsWith('_api_key')
+    || key.endsWith('_secret')
+    || key.endsWith('_token')
+  ) {
+    return maskApiKey(value)
+  }
+  if (key === 'team_webhook_url') {
+    return maskWebhookUrl(value)
+  }
+  return value
+}
 
 export async function GET(request: Request) {
   try {
@@ -14,17 +30,14 @@ export async function GET(request: Request) {
       const rows = await prisma.$queryRaw<Array<{ key: string; value: string; updatedAt: Date }>>
         `SELECT key, value, updatedAt FROM AppConfig WHERE key = ${key}`
       const value = rows[0]?.value || ''
-      const masked = key.endsWith('_apiKey') || key.endsWith('_api_key') ? maskApiKey(value) : value
-      return NextResponse.json({ key, value: masked })
+      return NextResponse.json({ key, value: maskConfigValue(key, value) })
     }
 
     const all = await prisma.$queryRaw<Array<{ key: string; value: string; updatedAt: Date }>>
       `SELECT key, value, updatedAt FROM AppConfig`
     const config: Record<string, string> = {}
     for (const row of all) {
-      config[row.key] = row.key.endsWith('_apiKey') || row.key.endsWith('_api_key')
-        ? maskApiKey(row.value)
-        : row.value
+      config[row.key] = maskConfigValue(row.key, row.value)
     }
     return NextResponse.json(config)
   } catch (e) {

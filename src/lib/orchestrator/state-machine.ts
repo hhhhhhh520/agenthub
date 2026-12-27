@@ -22,23 +22,21 @@
 
 import { prisma } from '@/lib/db'
 import { appendDecisionTrace, type DecisionTraceEntry } from './decision-trace'
+import {
+  NON_TRANSITIONING,
+  MAX_CORRECTION_RETRIES,
+  TRANSITIONS,
+  type State,
+  type Action,
+} from '@/lib/contracts/state-machine-spec'
 
-/** 复合状态 = phase × phaseStep（§5.1 状态集） */
-export type State = 'idle' | 'align_pm' | 'align_arch' | 'align_qa' | 'exec' | 'done'
-
-/** LLM 可提议的 9 种 action（escalate 为代码触发，不经转移表） */
-export type Action = 'self' | 'delegate' | 'discuss' | 'align_confirm' | 'align_decompose' | 'align_qa' | 'execute' | 'verify' | 'done'
-
-/** 不转 phase 的旁路 action：合法于任何状态，nextState = 当前态（side interaction） */
-export const NON_TRANSITIONING: ReadonlySet<Action> = new Set(['self', 'delegate', 'discuss', 'verify'])
-
-/**
- * correction 统一重试上限（P2 合一：review.ts 委派路径与 execution.ts batch 路径共用；
- * 上限数字合一，cliSessionId 失效等生命周期语义仍分路径，属既有设计）。
- * 消费点：execution.ts 纠偏点（retryCount < MAX）与 review.ts 委派内层重试。
- * 取宽 max 3（已拍板决定，见规划文档附录第 4 条）。
- */
-export const MAX_CORRECTION_RETRIES = 3
+export {
+  NON_TRANSITIONING,
+  MAX_CORRECTION_RETRIES,
+  TRANSITIONS,
+  type State,
+  type Action,
+}
 
 /** State -> DB (phase, phaseStep) 映射 */
 export const STATE_PHASE: Record<State, { phase: string; phaseStep: string }> = {
@@ -48,42 +46,6 @@ export const STATE_PHASE: Record<State, { phase: string; phaseStep: string }> = 
   align_qa: { phase: 'alignment', phaseStep: 'agent_qa' },
   exec: { phase: 'execution', phaseStep: '' },
   done: { phase: 'done', phaseStep: '' },
-}
-
-/** 转移表（仅转 phase 的 action）：TRANSITIONS[from][action] = to。
- *  P3 checkConformance 消费：校验实际转移是否落表内（同时服务 A"是否走非法转移"与 B 流程挖掘）。 */
-export const TRANSITIONS: Record<State, Partial<Record<Action, State>>> = {
-  idle: {
-    align_confirm: 'align_pm',
-    align_decompose: 'align_arch',
-    execute: 'exec',
-    done: 'done',
-  },
-  align_pm: {
-    align_decompose: 'align_arch',
-    align_confirm: 'align_pm', // 容错：重复确认
-  },
-  align_arch: {
-    align_qa: 'align_qa',
-    execute: 'exec',
-    align_decompose: 'align_arch', // 容错：重复拆解
-  },
-  align_qa: {
-    execute: 'exec',
-    align_qa: 'align_qa', // 容错：再问一轮
-    align_decompose: 'align_arch', // back-edge：任务为空时补拆（transitionToExecution fallback）
-  },
-  exec: {
-    done: 'done',
-    execute: 'exec', // 自环：已执行中再次提议 execute（no-op）
-    align_decompose: 'align_arch', // back-edge：任务为空时补拆（transitionToExecution fallback）
-  },
-  done: {
-    align_confirm: 'align_pm', // 新对话轮
-    align_decompose: 'align_arch',
-    execute: 'exec',
-    done: 'done', // 容错
-  },
 }
 
 /**

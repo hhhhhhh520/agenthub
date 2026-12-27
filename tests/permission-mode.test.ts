@@ -21,21 +21,21 @@ describe('permission-mode', () => {
     expect(isOpenCodePlatform(undefined)).toBe(false)
   })
 
-  it('forces auto when any selected agent is OpenCode', () => {
-    expect(requiresAutoForOpenCode(['claude-code', 'opencode'])).toBe(true)
+  it('does not force auto for OpenCode under ACP interactive permissions', () => {
+    expect(requiresAutoForOpenCode(['claude-code', 'opencode'])).toBe(false)
     expect(requiresAutoForOpenCode(['claude-code'])).toBe(false)
     expect(requiresAutoForOpenCode([])).toBe(false)
   })
 
-  it('overrides requested default mode for OpenCode', () => {
-    expect(resolveSessionPermissionMode('default', ['opencode'])).toBe('auto')
+  it('preserves requested default and auto modes for OpenCode and other platforms', () => {
+    expect(resolveSessionPermissionMode('default', ['opencode'])).toBe('default')
     expect(resolveSessionPermissionMode('default', ['claude-code'])).toBe('default')
     expect(resolveSessionPermissionMode('auto', ['claude-code'])).toBe('auto')
     expect(resolveSessionPermissionMode('auto', ['opencode'])).toBe('auto')
   })
 
-  it('warns only for existing default-mode sessions with OpenCode', () => {
-    expect(needsOpenCodePermissionWarning('default', ['opencode'])).toBe(true)
+  it('does not show legacy headless rejection warning for OpenCode default mode', () => {
+    expect(needsOpenCodePermissionWarning('default', ['opencode'])).toBe(false)
     expect(needsOpenCodePermissionWarning('default', ['claude-code'])).toBe(false)
     expect(needsOpenCodePermissionWarning('auto', ['opencode'])).toBe(false)
   })

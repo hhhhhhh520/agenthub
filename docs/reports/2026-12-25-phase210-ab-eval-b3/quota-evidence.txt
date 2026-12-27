@@ -1,0 +1,22 @@
+OpenCode free-model quota blocker evidence (2026-12-26)
+=======================================================
+
+[1] Task trace error (AgentHub DB, task 3d3b4ae6-e6f9-4249-a8e4-af5fd88563ea, ts 2026-12-26T06:52:38.835Z):
+    Internal error: OpenCode Go is active. Switch to an OpenCode Go model to keep going.
+
+[2] OpenCode server log (truncated):
+    timestamp=2026-12-26T06:52:36.980Z level=ERROR run=677c3de8 message="Failed to drain Session" cause="AI.Error: Free usage limit reached. This workspace has OpenCode Go: switch to an OpenCode Go model to keep going (in OpenCode, /connect → OpenCode Go, then /models). Details: https://opencode.ai/console/wrk_01KZ8ZHXHTDXRH3FCHWQAHVYHZ/go\n    at u8H (B:/~BUN/root/chunk-tvttn86q.js:6:7069)\n    at <anonymous> (B:/~BUN/root/chunk-tvttn86q.js:6:6786)\n    at SessionStep.attempt (B:/~BUN/root/chunk-vdehyz29.js:357:14096)\n    at SessionStep.attempt (definition) (B:/~BUN/root/chunk-vdehyz29.js:357:294)\n    at SessionRunner.runStep (B:/~BUN/root/chunk-vdehyz29.js:357:11911)\n    at SessionRunner.runStep (definition) (B:/~BUN/root/chunk-vdehyz29.js:357:12781)\n    at SessionRunner.drain (B:/~BUN/root/chunk-vdehyz29.js:358:2938)\n    at SessionRunner.drain (definition) (B:/~BUN/root/chunk-vdehyz2
+
+[3] Direct probe of a DIFFERENT free model after the failure (temp dir, no AgentHub):
+    command: opencode run -m opencode/hy4-flash-free --auto "Reply with exactly OK"
+    output : Error: OpenCode Go is active. Switch to an OpenCode Go model to keep going.
+    log ts : 2026-12-26T06:53:48.129Z (Free usage limit reached)
+
+[4] Free-model quota hits in opencode.log (timestamps):
+    2026-12-10T09:54:37.653Z
+    2026-12-12T08:25:01.274Z
+    2026-12-26T06:52:36.980Z
+    2026-12-26T06:53:48.129Z
+
+Interpretation: workspace-level free usage limit. The same workspace has OpenCode Go active,
+so OpenCode rejects all opencode/*-free models until the free window resets and points to opencode-go/*.

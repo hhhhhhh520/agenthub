@@ -49,72 +49,74 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  /* Quiet Studio — Warm Paper Light Theme */
+  --background: oklch(0.973 0.006 85);
+  --foreground: oklch(0.185 0.01 75);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.185 0.01 75);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.185 0.01 75);
+  --primary: oklch(0.46 0.165 262);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
+  --secondary: oklch(0.946 0.008 85);
+  --secondary-foreground: oklch(0.24 0.012 75);
+  --muted: oklch(0.946 0.008 85);
+  --muted-foreground: oklch(0.49 0.012 75);
+  --accent: oklch(0.938 0.018 258);
+  --accent-foreground: oklch(0.32 0.09 262);
+  --destructive: oklch(0.56 0.22 25);
+  --border: oklch(0.902 0.01 85);
+  --input: oklch(0.89 0.01 85);
+  --ring: oklch(0.52 0.15 262);
+  --chart-1: oklch(0.55 0.15 262);
+  --chart-2: oklch(0.58 0.13 172);
+  --chart-3: oklch(0.62 0.14 70);
+  --chart-4: oklch(0.54 0.12 220);
+  --chart-5: oklch(0.58 0.16 25);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.958 0.008 85);
+  --sidebar-foreground: oklch(0.2 0.01 75);
+  --sidebar-primary: oklch(0.46 0.165 262);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-accent: oklch(0.928 0.014 85);
+  --sidebar-accent-foreground: oklch(0.185 0.01 75);
+  --sidebar-border: oklch(0.895 0.01 85);
+  --sidebar-ring: oklch(0.52 0.15 262);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
+  /* Quiet Studio — Deep Quiet Slate Dark Theme */
+  --background: oklch(0.155 0.012 258);
+  --foreground: oklch(0.955 0.006 250);
+  --card: oklch(0.205 0.014 258);
+  --card-foreground: oklch(0.955 0.006 250);
+  --popover: oklch(0.205 0.014 258);
+  --popover-foreground: oklch(0.955 0.006 250);
+  --primary: oklch(0.68 0.145 256);
+  --primary-foreground: oklch(0.14 0.018 258);
+  --secondary: oklch(0.255 0.015 258);
+  --secondary-foreground: oklch(0.94 0.006 250);
+  --muted: oklch(0.245 0.014 258);
+  --muted-foreground: oklch(0.7 0.012 255);
+  --accent: oklch(0.27 0.032 258);
+  --accent-foreground: oklch(0.92 0.03 255);
+  --destructive: oklch(0.68 0.18 22);
+  --border: oklch(1 0 0 / 11%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --ring: oklch(0.65 0.14 256);
+  --chart-1: oklch(0.68 0.145 256);
+  --chart-2: oklch(0.68 0.13 172);
+  --chart-3: oklch(0.74 0.14 75);
+  --chart-4: oklch(0.66 0.12 220);
+  --chart-5: oklch(0.68 0.16 25);
+  --sidebar: oklch(0.178 0.013 258);
+  --sidebar-foreground: oklch(0.94 0.006 250);
+  --sidebar-primary: oklch(0.68 0.145 256);
+  --sidebar-primary-foreground: oklch(0.14 0.018 258);
+  --sidebar-accent: oklch(0.245 0.018 258);
+  --sidebar-accent-foreground: oklch(0.955 0.006 250);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar-ring: oklch(0.65 0.14 256);
 }
 
 @layer base {
@@ -133,7 +135,7 @@
    只作用于聊天里的 Markdown 文本；代码块/artifact 仍走各自组件。 */
 .md-body {
   font-size: inherit;
-  line-height: 1.65;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 .md-body > :first-child { margin-top: 0; }

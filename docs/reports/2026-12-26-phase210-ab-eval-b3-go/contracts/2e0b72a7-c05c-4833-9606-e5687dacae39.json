@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "taskId": "2e0b72a7-c05c-4833-9606-e5687dacae39",
+  "requirementIds": [
+    "req-docs",
+    "req-acceptance",
+    "req-backend-tests",
+    "req-frontend-tests"
+  ],
+  "intent": {
+    "goal": "【全栈端到端验收测试 + README】不要修改 tests/conftest.py 与现有测试逻辑，不得写入密钥。1) tests/test_acceptance.py（使用 conftest 的 client fixture 与 tests.sse_utils.parse_sse，所需辅助函数在本文件内定义）：按 EVAL_SPEC 示例验收问句做端到端断言——① POST /api/chat「预算 3000，喜欢拍照和续航，推荐 3 款」：事件含 session/intent/phones/content/done 且顺序正确，phones 数量为 3 且全部 price≤3000，每款 reasons 非空，content 拼接文本包含推荐机型名；②「只考虑小米或红米，预算 2500」：phones 非空且 brand 全在 {小米, 红米}；③「预算 1000，想要旗舰影像」：无 phones 事件、有 question 且 reason='no_match'、suggestions 非空，且至少一条 suggestion.message 重新 POST /api/chat 后得到非空 phones；④ POST /api/compare 用两个真实存在的 id：返回 8 行 rows（key 顺序固定）与 items 顺序正确；另断言 GET /api/phones?budget=3000&brand=小米&scenario=拍照 的返回 phones 均满足条件且与 chat 同样本对比解释一致；断言设置 PHONEPICK_LLM_API_KEY 并 monkeypatch app.llm.maybe_polish 抛异常时 POST /api/chat 仍为 200 且 done.llm_used=false；断言 POST /api/chat 响应头 content-type 含 text/event-stream；断言 GET /api/health 返回 status='ok' 且 phone_count 在 20–30。2) README.md（中文，根目录）：项目简介与功能列表；技术栈；目录结构；环境要求（Python 3.10+、Node 18+）；后端启动（pip install -r requirements.txt；uvicorn app.main:app --port 8000）；前端启动（cd frontend；npm install；npm run dev；访问 http://localhost:5173，/api 已代理到 8000）；测试命令（pytest -q；cd frontend 后 npm test 与 npm run build）；样例数据说明（24 条、SQLite 自动建表与 seed、PHONEPICK_DB_PATH 可覆盖、数据为演示用途）；推荐规则说明（预算硬过滤、品牌别名、四场景权重表、旗舰门槛、无结果澄清与放宽建议、会话行为、对比规则、GET /api/phones 与 POST /api/compare 用法）；SSE 事件概览并指向 docs/api-contract.md；LLM 可选增强（说明环境变量名 PHONEPICK_LLM_API_KEY 等，未配置即规则兜底，不写任何真实密钥）。验收：根目录 pytest -q、frontend 目录 npm test、frontend 目录 npm run build 三条命令全部通过。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "README.md",
+      "tests/test_acceptance.py"
+    ],
+    "allowedScopes": [
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "README.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_acceptance.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

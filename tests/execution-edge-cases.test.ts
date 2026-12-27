@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+// Legacy execution path: this file asserts the pre-U14 pipeline.
+beforeEach(() => { vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off') })
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -870,7 +872,7 @@ describe('Execution — git diff boundary detection', () => {
       results: new Map([['task-1', { result: 'done', sessionId: 'cli-sess-new' }]]),
       failedTaskIds: [],
     })
-    mocks.mockGetChangedFiles.mockReturnValue(['.env'])  // 敏感越界
+    mocks.mockGetChangedFiles.mockReturnValueOnce(['.env'])  // 敏感越界
 
     const sendEvent = vi.fn()
     await handleExecution('test', 'sess-1', AGENTS, sendEvent)
@@ -1026,7 +1028,7 @@ describe('Execution — git diff boundary detection', () => {
       results: new Map([['task-1', { result: 'done', sessionId: 'new' }]]),
       failedTaskIds: [],
     })
-    mocks.mockGetChangedFiles.mockReturnValue(['.env'])  // 触发敏感越界
+    mocks.mockGetChangedFiles.mockReturnValueOnce(['.env'])  // 触发敏感越界
 
     // 拦截 $transaction:验证传入的 ops 数组包含 task.update + sessionMember.updateMany
     // (普通 prisma.task.update 调用走的不是这条路径,只有事务内的才能拦到 ops 结构)

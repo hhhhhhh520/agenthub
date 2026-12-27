@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "contractHash": "804a7abb08ecb73d6a7f1585748d8460abc8a6c1d2beb1e9fd30d4423d916136",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "docs/api-contract.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "python -c import pathlib,sys; p=pathlib.Path('docs/api-contract.md'); sys.exit(0 if p.exists() and p.stat().st_size>800 else 1)",
+      "cwd": ".",
+      "exitCode": 0,
+      "durationMs": 594,
+      "required": true,
+      "outputSummary": ""
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-26T03:33:00.386Z"
+}

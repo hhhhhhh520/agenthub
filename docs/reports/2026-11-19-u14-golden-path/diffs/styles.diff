@@ -1,0 +1,198 @@
+diff --git a/styles.css b/styles.css
+new file mode 100644
+index 0000000..bdb4ec7
+--- /dev/null
++++ b/styles.css
+@@ -0,0 +1,192 @@
++/* ===== 基础重置与页面容器 ===== */
++* {
++  box-sizing: border-box;
++  margin: 0;
++  padding: 0;
++}
++
++:root {
++  --color-bg: #f5f6f8;
++  --color-surface: #ffffff;
++  --color-primary: #4f6ef7;
++  --color-primary-hover: #3d5bf5;
++  --color-text: #1f2430;
++  --color-text-muted: #8a90a0;
++  --color-border: #e4e6ec;
++  --color-danger: #ef4444;
++  --radius: 10px;
++  --shadow: 0 4px 16px rgba(20, 24, 40, 0.06);
++}
++
++body {
++  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
++    "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
++  background-color: var(--color-bg);
++  color: var(--color-text);
++  line-height: 1.5;
++  min-height: 100vh;
++  padding: 24px 16px;
++  -webkit-font-smoothing: antialiased;
++}
++
++.container {
++  width: 100%;
++  max-width: 560px;
++  margin: 0 auto;
++}
++
++/* ===== 标题 ===== */
++h1 {
++  font-size: 1.75rem;
++  font-weight: 700;
++  text-align: center;
++  margin-bottom: 20px;
++  letter-spacing: 0.5px;
++}
++
++/* ===== 输入区 ===== */
++.input-row {
++  display: flex;
++  gap: 10px;
++  margin-bottom: 20px;
++}
++
++#task-input {
++  flex: 1;
++  min-width: 0;
++  padding: 12px 14px;
++  font-size: 1rem;
++  color: var(--color-text);
++  background-color: var(--color-surface);
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius);
++  outline: none;
++  transition: border-color 0.2s ease, box-shadow 0.2s ease;
++}
++
++#task-input::placeholder {
++  color: var(--color-text-muted);
++}
++
++#task-input:focus {
++  border-color: var(--color-primary);
++  box-shadow: 0 0 0 3px rgba(79, 110, 247, 0.15);
++}
++
++#add-btn {
++  padding: 12px 22px;
++  font-size: 1rem;
++  font-weight: 600;
++  color: #ffffff;
++  background-color: var(--color-primary);
++  border: none;
++  border-radius: var(--radius);
++  cursor: pointer;
++  white-space: nowrap;
++  transition: background-color 0.2s ease, transform 0.1s ease;
++}
++
++#add-btn:hover {
++  background-color: var(--color-primary-hover);
++}
++
++#add-btn:active {
++  transform: scale(0.97);
++}
++
++/* ===== 任务列表 ===== */
++#task-list {
++  list-style: none;
++  background-color: var(--color-surface);
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius);
++  box-shadow: var(--shadow);
++  overflow: hidden;
++}
++
++.task-item {
++  display: flex;
++  align-items: center;
++  gap: 12px;
++  padding: 14px 16px;
++  border-bottom: 1px solid var(--color-border);
++}
++
++.task-item:last-child {
++  border-bottom: none;
++}
++
++.task-item input[type="checkbox"] {
++  width: 18px;
++  height: 18px;
++  flex-shrink: 0;
++  accent-color: var(--color-primary);
++  cursor: pointer;
++}
++
++.task-text {
++  flex: 1;
++  min-width: 0;
++  font-size: 1rem;
++  word-break: break-word;
++  transition: color 0.2s ease;
++}
++
++/* 完成态 */
++.task-item.completed .task-text {
++  color: var(--color-text-muted);
++  text-decoration: line-through;
++}
++
++.delete-btn {
++  flex-shrink: 0;
++  padding: 6px 12px;
++  font-size: 0.875rem;
++  color: var(--color-danger);
++  background-color: transparent;
++  border: 1px solid transparent;
++  border-radius: 8px;
++  cursor: pointer;
++  transition: background-color 0.2s ease, border-color 0.2s ease;
++}
++
++.delete-btn:hover {
++  background-color: rgba(239, 68, 68, 0.08);
++  border-color: rgba(239, 68, 68, 0.3);
++}
++
++/* ===== 移动端适配 ===== */
++@media (max-width: 600px) {
++  body {
++    padding: 16px 12px;
++  }
++
++  h1 {
++    font-size: 1.4rem;
++    margin-bottom: 16px;
++  }
++
++  .input-row {
++    flex-direction: column;
++    gap: 8px;
++    margin-bottom: 16px;
++  }
++
++  #add-btn {
++    width: 100%;
++    padding: 13px;
++  }
++
++  .task-item {
++    padding: 12px;
++    gap: 10px;
++  }
++
++  .task-text {
++    font-size: 0.95rem;
++  }
++
++  .delete-btn {
++    padding: 8px 10px;
++  }
++}

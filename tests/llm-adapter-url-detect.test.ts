@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectUseAnthropic } from '@/lib/adapter/llm-adapter'
+import { detectUseAnthropic } from '@/lib/llm-connection'
 
 describe('LLM adapter URL format detection', () => {
   describe('baseUrl 包含 /anthropic → Anthropic 格式', () => {

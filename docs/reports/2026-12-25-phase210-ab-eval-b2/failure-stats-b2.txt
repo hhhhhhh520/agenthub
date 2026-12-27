@@ -1,0 +1,23 @@
+================================================================================
+SESSION ce8150bf 手机选购助手 · Phase 2.10 B2 实测 2026-12-25 phase= execution
+TASK 486cac64 status=completed agent=后端工程师 starts=1 proofs=1 proofFails=0 corrections=0 errs=0 spanMin=3.2 desc=编写共享接口契约 docs/api-contract.md（Schema-First 前置，前后端共
+TASK 013fa1c4 status=completed agent=后端工程师 starts=1 proofs=1 proofFails=0 corrections=0 errs=0 spanMin=9.3 desc=搭建 FastAPI + SQLite 后端骨架与样例数据。交付：requirements.txt（
+TASK ad3e8014 status=completed agent=前端工程师 starts=2 proofs=2 proofFails=0 corrections=1 errs=0 spanMin=57.4 desc=创建 React + Vite + TypeScript 前端工程骨架、类型与 API/SSE 客户
+TASK ab4d04bd status=completed agent=后端工程师 starts=2 proofs=1 proofFails=0 corrections=1 errs=0 spanMin=57.6 desc=实现纯规则推荐引擎与可选 LLM 兜底（默认零网络依赖）。app/services/__init__
+TASK 20b98253 status=completed agent=前端工程师 starts=2 proofs=2 proofFails=1 corrections=1 errs=0 spanMin=75.4 desc=实现聊天面板与 SSE 流式渲染。frontend/src/chat/useChat.ts：useC
+   FAIL: FAIL: 验收命令失败 [npm test] (exit=1) — > phonepick-frontend@0.1.0 test > vitest run RUN v2.1.9 D:/agenthub-eval-phone-pick-20261225-b2/workspaces/ce8150bf-35a4-47fb-9a6c-28b09d62a14d/tasks/20b98253-45da-4
+TASK 06e79c8c status=completed agent=前端工程师 starts=2 proofs=2 proofFails=1 corrections=1 errs=0 spanMin=75.6 desc=实现手机卡片、结果网格、状态组件与对比选择条（纯展示，不依赖 App）。frontend/src/p
+   FAIL: FAIL: Agent 报告任务阻塞（blocked_reason 非空）: 平台 shell 预置 NODE_ENV=production，React 加载生产构建，@testing-library/react 的 act() 抛出 'act(...) is not supported in production builds of React'，按字面执行验收命令 `npm test` 时本任
+TASK 4b21521f status=completed agent=后端工程师 starts=1 proofs=1 proofFails=0 corrections=0 errs=0 spanMin=75.9 desc=实现 POST /api/chat 的 SSE 流式接口。app/services/session.
+TASK 21cc1197 status=failed agent=前端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=1 spanMin=75.9 desc=实现对比视图、筛选栏、App 全量集成与响应式布局。frontend/src/compare/use
+   ERR: 隔离工作区创建失败：Command failed: git -C D:\agenthub-eval-phone-pick-20261225-b2\workspaces\ce8150bf-35a4-47fb-9a6c-28b09d62a14d\tasks\21cc1197-d289-4101-97b0-03482e062
+TASK dec561f4 status=failed agent=后端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=1 spanMin=75.9 desc=实现查询与对比 REST 接口。app/services/compare.py（在 T4 版本上补全
+   ERR: 隔离工作区创建失败：Command failed: git -C D:\agenthub-eval-phone-pick-20261225-b2\workspaces\ce8150bf-35a4-47fb-9a6c-28b09d62a14d\tasks\21cc1197-d289-4101-97b0-03482e062
+TASK 6aa10e04 status=pending agent=测试工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=端到端验收测试与 README 交付。tests/test_acceptance_e2e.py（Te
+TASK verify-8 status=pending agent=测试工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正
+--- correction/system msgs: 5 ---
+   2026-12-26T03:30:23.156+00:00 system [PLAN_APPROVED]plan-98c18e604beb101d
+   2026-12-26T04:09:27.559+00:00 orchestrator Orchestrator 纠偏（增量续跑）：任务 "实现纯规则推荐引擎与可选 LLM 兜底（默认零网络依赖）。app/services/__init__.py；app/services/intent.py：parse_intent(message, phones) 解析预算上限（预算N、不超过N、N元以内/以下/块）、品牌（小米/红米/Redmi/华为/荣耀
+   2026-12-26T04:09:38.720+00:00 orchestrator Orchestrator 纠偏（增量修复）：任务 "实现聊天面板与 SSE 流式渲染。frontend/src/chat/useChat.ts：useChat(callbacks) 管理 messages（id/role/text/status streaming|done|error + question/intent/phones/compare/err
+   2026-12-26T04:10:02.646+00:00 orchestrator 任务 "实现手机卡片、结果网格、状态组件与对比选择条（纯展示，不依赖 App）。frontend/src/phones/StatusViews.tsx：EmptyState({title, description, actions?})、LoadingState({label?, variant?:'cards'|'table'}) 骨架屏、ErrorBan
+   2026-12-26T04:28:48.246+00:00 system [PLAN_APPROVED]plan-98c18e604beb101d

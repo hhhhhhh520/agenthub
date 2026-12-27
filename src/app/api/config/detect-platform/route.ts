@@ -3,7 +3,8 @@ import { execSync } from 'child_process'
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { homedir } from 'os'
-import { detectCLIPlatform } from '@/lib/cli-detect'
+import { detectCLIPlatform, detectCLIPlatforms } from '@/lib/cli-detect'
+import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 
 function detectDefaultModel(): string {
   // 1. 从 ~/.claude/settings.json 读取 ANTHROPIC_MODEL
@@ -17,7 +18,12 @@ function detectDefaultModel(): string {
 
   // 2. 从 claude config get model 获取
   try {
-    const model = execSync('claude config get model', { timeout: 3000, stdio: 'pipe' }).toString().trim()
+    const model = execSync('claude config get model', {
+      timeout: 3000,
+      stdio: 'pipe',
+      windowsHide: true,
+      env: buildSanitizedChildEnv(),
+    }).toString().trim()
     if (model && !model.includes('not set')) return model.replace(/\[.*?\]/g, '')
   } catch {}
 
@@ -26,18 +32,21 @@ function detectDefaultModel(): string {
 
 export async function POST() {
   try {
+    const platforms = detectCLIPlatforms()
     const platform = detectCLIPlatform()
     const defaultModel = platform === 'claude-code' ? detectDefaultModel() : ''
     return NextResponse.json({
       platform: platform || 'claude-code',
       cliAvailable: platform !== null,
       defaultModel,
+      platforms,
     })
   } catch (e) {
     return NextResponse.json({
       platform: 'claude-code',
       cliAvailable: false,
       defaultModel: '',
+      platforms: [],
       error: e instanceof Error ? e.message : String(e),
     })
   }

@@ -1,7 +1,8 @@
-import { exec } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
+import { terminateProcessTree } from '@/lib/adapter/process-tree'
 
 /** ── §3.4 S3：preflight 命令红绿灯——纯层（2026-09-22 用户拍板 1A/2A/3A）──────────
  *
@@ -73,15 +74,93 @@ export async function detectVerifyCommands(projectDir: string): Promise<VerifySc
   return VERIFY_SCRIPT_KEYS.filter(k => typeof record[k] === 'string' && (record[k] as string).length > 0)
 }
 
-const execAsync = promisify(exec) as (cmd: string, opts: { cwd: string; timeout: number; maxBuffer: number }) => Promise<{ stdout: string; stderr: string }>
-
-/** exec 默认 maxBuffer=1MB——大输出套件（jest/vitest 全量）会以 ERR_CHILD_PROCESS_STDIO_MAXBUFFER
- *  reject（code 为字符串），被 outcome 映射误记成 error 污染采数（审查 🟡4a）。提至 10MB。 */
+/** 输出缓冲区硬上限 10MB（防大套件输出触发假 error，同时防内存暴涨）。 */
 export const VERIFY_MAX_BUFFER = 10 * 1024 * 1024
 
-/** 真 exec 执行器（可注入替代用于单测）。已知限制（审查 🟡4b）：timeout 杀的是直接子 shell，
- *  npm→node→runner 孙进程树可能残留（无 taskkill /T 整树语义）——实验臂知悉，转正前需收口。 */
-export const defaultRunner: VerifyRunner = (cmd, cwd, timeoutMs) => execAsync(cmd, { cwd, timeout: timeoutMs, maxBuffer: VERIFY_MAX_BUFFER })
+/**
+ * 真执行器（可注入替代用于单测）。
+ * 使用 spawn + terminateProcessTree 保证超时时连同 npm→node→vitest 整棵孙进程树
+ * 一并清理，且销毁 stdio 避免继承句柄导致 Promise 永久挂起。
+ */
+export const defaultRunner: VerifyRunner = (cmd, cwd, timeoutMs) => new Promise((resolve, reject) => {
+  const isWin = process.platform === 'win32'
+  const shellBin = isWin ? (process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe') : '/bin/sh'
+  const shellArgs = isWin ? ['/d', '/s', '/c', `"${cmd}"`] : ['-c', cmd]
+
+  const child = spawn(shellBin, shellArgs, {
+    cwd,
+    shell: false,
+    windowsHide: true,
+    ...(isWin ? { windowsVerbatimArguments: true } : {}),
+    env: buildSanitizedChildEnv(),
+  })
+
+  let stdout = ''
+  let stderr = ''
+  let totalBytes = 0
+  let timedOut = false
+  let settled = false
+  let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+
+  const done = (err?: Error) => {
+    if (settled) return
+    settled = true
+    clearTimeout(timer)
+    if (fallbackTimer) clearTimeout(fallbackTimer)
+    if (err) reject(err)
+    else resolve({ stdout, stderr })
+  }
+
+  const appendLimited = (chunk: Buffer | string, target: 'stdout' | 'stderr') => {
+    const str = chunk.toString()
+    totalBytes += Buffer.byteLength(str)
+    if (totalBytes > VERIFY_MAX_BUFFER) {
+      if (child.pid) void terminateProcessTree(child.pid)
+      try { child.kill('SIGKILL') } catch { /* ignore */ }
+      done(Object.assign(new Error('stdout maxBuffer length exceeded'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }))
+      return
+    }
+    if (target === 'stdout') stdout += str
+    else stderr += str
+  }
+
+  child.stdout?.on('data', chunk => appendLimited(chunk, 'stdout'))
+  child.stderr?.on('data', chunk => appendLimited(chunk, 'stderr'))
+
+  const timer = setTimeout(() => {
+    timedOut = true
+    try { child.stdout?.destroy() } catch { /* ignore */ }
+    try { child.stderr?.destroy() } catch { /* ignore */ }
+    fallbackTimer = setTimeout(() => {
+      done(Object.assign(new Error(`Command timed out after ${timeoutMs}ms: ${cmd}`), { killed: true }))
+    }, 3_000)
+    if (child.pid) {
+      void terminateProcessTree(child.pid).finally(() => {
+        try { child.kill('SIGKILL') } catch { /* ignore */ }
+      })
+    } else {
+      try { child.kill('SIGKILL') } catch { /* ignore */ }
+    }
+  }, timeoutMs)
+
+  child.once('error', err => done(err))
+  child.once('close', (code, signal) => {
+    const finish = () => {
+      if (timedOut) {
+        done(Object.assign(new Error(`Command timed out after ${timeoutMs}ms: ${cmd}`), { killed: true, signal }))
+      } else if (code === 0) {
+        done()
+      } else {
+        done(Object.assign(new Error(`Command failed (${code ?? signal}): ${cmd}`), { code, signal, killed: false }))
+      }
+    }
+    if (child.pid) {
+      void terminateProcessTree(child.pid).finally(finish)
+    } else {
+      finish()
+    }
+  })
+})
 
 /** 执行全部验证键，逐键产出 outcome（前键红不阻断后键）。
  *  🔴 每键先过 assertVerifyKey（非白名单 → throw，runner 零调用——防线双保险）。

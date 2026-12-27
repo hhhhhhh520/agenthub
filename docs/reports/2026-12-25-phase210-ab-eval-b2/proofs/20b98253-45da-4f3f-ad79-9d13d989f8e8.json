@@ -1,0 +1,78 @@
+{
+  "ok": true,
+  "contractHash": "1a3ee77d7e259c92ad7e23704acdb5c3b43a8475d76306de56b4a54c140c9d5a",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "frontend/src/chat/useChat.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/ChatPanel.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/MessageList.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/chat.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/__tests__/useChat.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/__tests__/ChatPanel.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 5892,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@0.1.0 test\n> vitest run\n\n\n RUN  v2.1.9 D:/agenthub-eval-phone-pick-20261225-b2/workspaces/ce8150bf-35a4-47fb-9a6c-28b09d62a14d/tasks/20b98253-45da-4f3f-ad79-9d13d989f8e8/frontend\n\n ✓ src/api/__tests__/sse.test.ts (29 tests) 60ms\n ✓ src/api/__tests__/client.test.ts (27 tests) 58ms\n ✓ src/chat/__tests__/useChat.test.tsx (12 tests) 1216ms\n ✓ src/chat/__tests__/ChatPanel.test.tsx (9 tests) 1213ms\n\n Test Files  4 passed (4)\n      Tests  77 passed (77)\n   Start at  20:44:59\n   Duration  3.67s (transform 434ms, setup 1.67s, collect 748ms, tests 2.55s, environment 3.77s, prepare 927ms)"
+    },
+    {
+      "command": "npm run build",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 4930,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@0.1.0 build\n> tsc --noEmit && vite build\n\nvite v5.4.21 building for production...\ntransforming...\n✓ 29 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                  0.40 kB │ gzip:  0.36 kB\ndist/assets/index-o1phRhf-.js  142.83 kB │ gzip: 46.05 kB\n✓ built in 716ms"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-26T04:45:09.648Z"
+}

@@ -1,0 +1,16 @@
+================================================================================
+SESSION 61d59a97 手机选购助手 · Phase 2.10 A/B 实测 2026-12-25 phase= execution
+TASK 55f855d3 status=completed agent=后端工程师 starts=1 proofs=1 proofFails=0 corrections=0 errs=0 spanMin=13.1 desc=按架构设计稿将跨端契约落盘为 docs/api-contract.md（唯一契约源，前后端共同依赖）
+TASK ea65735f status=completed agent=后端工程师 starts=1 proofs=1 proofFails=0 corrections=0 errs=0 spanMin=22.3 desc=搭建后端工程骨架与数据层（Python 3 + FastAPI + SQLite，全部依赖见 req
+TASK bf519042 status=completed agent=前端工程师 starts=1 proofs=1 proofFails=0 corrections=0 errs=0 spanMin=22.4 desc=搭建前端工程骨架、契约类型与 API 客户端（React 18 + Vite 5 + TypeScr
+TASK a438e55b status=failed agent=后端工程师 starts=1 proofs=0 proofFails=0 corrections=0 errs=1 spanMin=52.4 desc=实现纯规则引擎与查询/对比 API（不涉及 SSE 与 LLM）。落盘文件：app/intent.p
+   ERR: ACP 无输出超过 180000ms
+TASK 4f938ffb status=failed agent=前端工程师 starts=1 proofs=0 proofFails=0 corrections=0 errs=1 spanMin=52.4 desc=实现中文聊天界面、流式渲染、手机卡片与空/加载/错误状态，并接入 App。落盘文件：frontend
+   ERR: [withTimeout] 超时 1800s
+TASK b152b6d7 status=pending agent=后端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=实现 POST /api/chat 的 SSE 流、会话存储与 LLM 可选增强/规则兜底。落盘文件
+TASK ece8257d status=pending agent=前端工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=实现多选对比托盘、对比视图与 App 全流程集成。落盘文件：frontend/src/hooks/u
+TASK 7f584421 status=pending agent=测试工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=收口验收：补充端到端后端验收测试并编写根目录 README。落盘文件：tests/test_acce
+TASK verify-5 status=pending agent=测试工程师 starts=0 proofs=0 proofFails=0 corrections=0 errs=0 spanMin=0.0 desc=[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正
+--- correction/system msgs: 2 ---
+   2026-12-25T17:09:52.330+00:00 system [PLAN_APPROVED]plan-b1b0bbb4c71008e3
+   2026-12-25T18:04:55.699+00:00 system [PLAN_APPROVED]plan-b1b0bbb4c71008e3

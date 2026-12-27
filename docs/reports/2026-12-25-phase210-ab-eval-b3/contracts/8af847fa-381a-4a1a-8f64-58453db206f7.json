@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "taskId": "8af847fa-381a-4a1a-8f64-58453db206f7",
+  "requirementIds": [
+    "req-data"
+  ],
+  "intent": {
+    "goal": "后端骨架与数据层：requirements.txt（fastapi、uvicorn[standard]、pydantic>=2、pytest、httpx）与 pytest.ini（pythonpath=.、testpaths=tests）；app/config.py 读取 PHONEPICK_DB_PATH（默认 data/phonepick.db）与 seed 路径；app/models.py 按 docs/api-contract.md 一次写全全部 Pydantic 模型（后续任务不修改）；app/db.py 实现 init_db()（幂等建 phones/sessions/messages 表）与从 JSON seed（phones 空表时插入）；app/repository.py 实现 list_phones/get_phones_by_ids/get_session/create_or_get_session/update_session/save_message，session id 为 sess_+uuid；app/seed/phones.json 写入契约中的 26 条数据并满足全部数据约束；tests/conftest.py 提供 autouse fixture 将 PHONEPICK_DB_PATH 指向 tmp_path 并调用 init_db。测试 test_data.py（26 条、14 字段、id 唯一、品牌/tag 合法、场景覆盖、3000 内拍照前三 camera≥82、weight 171–218）与 test_repository.py（init_db 幂等、seed 26、按 id 查询、会话读写）。验收：pytest -q tests/test_data.py tests/test_repository.py。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "requirements.txt",
+      "pytest.ini",
+      "app/__init__.py",
+      "app/config.py",
+      "app/models.py",
+      "app/db.py",
+      "app/repository.py",
+      "app/seed/phones.json",
+      "tests/conftest.py",
+      "tests/test_data.py",
+      "tests/test_repository.py"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "requirements.txt",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "pytest.ini",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/config.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/models.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/db.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/repository.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/seed/phones.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/conftest.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_data.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_repository.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q",
+          "tests/test_data.py",
+          "tests/test_repository.py"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

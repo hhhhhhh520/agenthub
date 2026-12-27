@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "taskId": "a438e55b-b39a-4768-9a2a-5c41df1e357d",
+  "requirementIds": [
+    "req-query-api",
+    "req-compare-api",
+    "req-intent-rules",
+    "req-recommend-rules",
+    "req-tests-backend"
+  ],
+  "intent": {
+    "goal": "实现纯规则引擎与查询/对比 API（不涉及 SSE 与 LLM）。落盘文件：app/intent.py（纯函数 parse_intent(message: str) -> Intent，严格按契约：预算解析覆盖 预算N/N元/N元以内/以下/左右/上下/不超过N/最多N/¥N/Nk/N千/区间取上限，排除 N 款/个/台/英寸/g/mAh/万；品牌词表与别名 Redmi→红米、HONOR→荣耀、iPhone/Apple→苹果、OnePlus→一加、realme→真我、OPPO/vivo/iQOO 大小写不敏感；场景关键词映射到 游戏/拍照/续航/轻薄；旗舰档 quality_tier=flagship；数量 N 款 clamp 1–6 默认 3；对比词检测与最长匹配且区间不重叠的机型识别；mode 判定与 missing 槽位）；app/recommender.py（纯函数：hard_filter 按 品牌→price≤budget_max→旗舰档（tags 含旗舰 + 场景技术下限）顺序硬过滤；场景评分公式与多场景等权平均、无场景取四场景平均；排序 score 降序→price 升序→id 升序并截断 limit；build_reasons 生成 2–4 条含具体数值的中文理由；recommend_phones(phones, intent/filters) 统一入口；no_match_options 按契约放宽顺序生成 ≤3 条 {label,value} 与 relaxed 文案；clarify_question 生成缺失槽位问题与 2–4 个示例选项；compare_rows(phones) 生成固定 8 行及 best_index 并列规则与 diff；summarize_compare 生成确定性中文摘要）；app/routes_phones.py（GET /api/phones：参数解析与别名归一、非法 scenario 422、sort=default 在给定 scenario 时 score_desc 否则 price_asc；POST /api/compare：2–4 个互异 id 校验、未知 id 返回 404 {\"detail\":\"未找到手机: ...\"}；错误体均为 {\"detail\": ...}）；在 app/main.py 注册上述 router（保持 /api/health 与现有行为不变）。测试文件：tests/test_intent.py（四类预算、各品牌别名、四场景、旗舰、数量、对比解析、clarify 判定、四条示例问句的意图结果）；tests/test_recommender.py（预算硬过滤不返回超预算、品牌过滤、游戏看 antutu、拍照看 camera_score、续航看 battery_mah 与 charging_w 加权、轻薄看 weight_g、多场景等权、旗舰档、无结果澄清与放宽选项顺序、对比行数值与 best_index 并列、理由含数值）；tests/test_phones_compare_api.py（/api/phones 的 budget/brand/scenario/limit/sort 组合与 422；/api/compare 正常、3–4 款、不足 2 个 422、重复 id 422、未知 404、8 行字段完整）。验收：根目录 pytest -q 全部通过。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/intent.py",
+      "app/recommender.py",
+      "app/routes_phones.py",
+      "app/main.py",
+      "tests/test_intent.py",
+      "tests/test_recommender.py",
+      "tests/test_phones_compare_api.py"
+    ],
+    "allowedScopes": [
+      "app/**",
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/intent.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/recommender.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/routes_phones.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_intent.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_recommender.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_phones_compare_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

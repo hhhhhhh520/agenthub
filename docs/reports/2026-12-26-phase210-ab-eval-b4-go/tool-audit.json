@@ -1,0 +1,21 @@
+{
+  "toolCounts": {
+    "agenthub_list_files": 1,
+    "agenthub_read_artifact": 1,
+    "read": 115,
+    "agenthub_list_tasks": 1,
+    "agenthub_read_messages": 1,
+    "shell": 163,
+    "write": 68,
+    "execute": 22,
+    "grep": 3,
+    "edit": 53,
+    "glob": 2
+  },
+  "forbiddenHits": {
+    "browse": 0,
+    "exa": 0,
+    "mcpDoubleUnderscore": 0
+  },
+  "npmInstallTasks": []
+}

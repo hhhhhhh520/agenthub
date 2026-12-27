@@ -18,37 +18,32 @@ function createFakeProcess() {
   return proc
 }
 
-let targetProcs: any[] = []
 let taskkillProcs: any[] = []
+let psScanCallbacks: Array<(err: Error | null, stdout: string) => void> = []
 
 const mockSpawn = vi.fn((command: string) => {
   const proc = createFakeProcess()
   if (command === 'taskkill') {
     taskkillProcs.push(proc)
-  } else {
-    targetProcs.push(proc)
   }
   return proc
 })
 
+const mockExecFile = vi.fn((_file: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
+  psScanCallbacks.push(cb)
+})
+
 vi.mock('child_process', () => ({
   spawn: (...args: any[]) => mockSpawn(...args),
-}))
-
-vi.mock('fs', () => ({
-  existsSync: vi.fn(() => true),
-  mkdirSync: vi.fn(),
-  writeFileSync: vi.fn(),
-  unlinkSync: vi.fn(),
-  rmSync: vi.fn(),
+  execFile: (...args: any[]) => mockExecFile(...(args as [string, string[], unknown, (err: Error | null, stdout: string) => void])),
 }))
 
 let processRegistry: any
 
 beforeEach(async () => {
   vi.clearAllMocks()
-  targetProcs = []
   taskkillProcs = []
+  psScanCallbacks = []
   delete (globalThis as any).__processRegistry
   delete (globalThis as any).__processRegistryCleanupTimer
   delete (globalThis as any).__processRegistryShutdownRegistered
@@ -61,8 +56,11 @@ afterEach(() => {
   try { processRegistry.killAll() } catch {}
 })
 
-function config(chatSessionId: string, workDir: string) {
-  return { workDir, chatSessionId, command: 'claude', args: [] }
+function registerFake(key: string, chatSessionId: string, workDir: string) {
+  const proc = createFakeProcess()
+  processRegistry.registerExternal(key, proc, { workDir, chatSessionId })
+  const entry = (globalThis as any).__processRegistry.get(key)
+  return { proc, entry }
 }
 
 async function waitForTaskkill(count: number): Promise<void> {
@@ -70,6 +68,13 @@ async function waitForTaskkill(count: number): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 1))
   }
   expect(taskkillProcs.length).toBeGreaterThanOrEqual(count)
+}
+
+async function waitForPsScan(count: number): Promise<void> {
+  for (let i = 0; i < 200 && psScanCallbacks.length < count; i++) {
+    await new Promise(resolve => setTimeout(resolve, 1))
+  }
+  expect(psScanCallbacks.length).toBeGreaterThanOrEqual(count)
 }
 
 function releaseTaskkill(index: number, code: number): void {
@@ -82,23 +87,20 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
   it.skipIf(process.platform !== 'win32')(
     '并发取消共享在途终止：第二次不能在第一轮树确认前报告成功',
     async () => {
-      processRegistry.getOrCreate('round6-overlap', config('s1', '/tmp/round6-overlap'))
-      const parent = targetProcs[0]
+      const { proc: parent } = registerFake('round6-overlap', 's1', '/tmp/round6-overlap')
 
-      const firstOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
+      // grace 10ms 后进入 force 阶段启动 taskkill /T /F
+      const firstOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 10, forceMs: 1000 })
       await waitForTaskkill(1)
 
-      // 第一轮 taskkill /T 已启动但尚未回执；父进程此时退出。
+      // 第一轮 taskkill /T /F 已启动但尚未回执；父进程此时退出。
       parent.exitCode = 0
       parent.emit('exit', 0)
 
-      const secondOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
-      // 让第二次调用有机会走死父分支；当前实现会在这里提前 resolve。
+      const secondOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 10, forceMs: 1000 })
       await new Promise(resolve => setTimeout(resolve, 10))
 
       releaseTaskkill(0, 1)
-      await waitForTaskkill(2)
-      releaseTaskkill(1, 1)
       const [first, second] = await Promise.all([firstOperation, secondOperation])
 
       expect(first.unconfirmed).toHaveLength(1)
@@ -109,18 +111,18 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
   it.skipIf(process.platform !== 'win32')(
     '容量驱逐不能删除未确认树记录',
     async () => {
-      processRegistry.getOrCreate('round6-capacity-target', config('s1', '/tmp/round6-capacity'))
-      const parent = targetProcs[0]
+      const { proc: parent } = registerFake('round6-capacity-target', 's1', '/tmp/round6-capacity')
       setTimeout(() => {
         parent.exitCode = 0
         parent.emit('exit', 0)
       }, 1)
 
       const firstOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
-      await waitForTaskkill(1)
-      releaseTaskkill(0, 1)
-      await waitForTaskkill(2)
-      releaseTaskkill(1, 1)
+      // Parent exited during grace -> triggers orphan descendant scan; fail both grace & follow-up check.
+      await waitForPsScan(1)
+      psScanCallbacks[0](new Error('cim unavailable'), '')
+      await waitForPsScan(2)
+      psScanCallbacks[1](new Error('cim unavailable'), '')
       const first = await firstOperation
       expect(first.unconfirmed).toHaveLength(1)
 
@@ -131,9 +133,10 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
       target.lastActive = stamp - 60_000
 
       for (let i = 0; i < 10; i++) {
-        const other = processRegistry.getOrCreate(
+        const { entry: other } = registerFake(
           `round6-capacity-other-${i}`,
-          config('s2', `/tmp/round6-capacity-other-${i}`),
+          's2',
+          `/tmp/round6-capacity-other-${i}`,
         )
         other.lastActive = stamp + 10_000 + i
       }
@@ -146,8 +149,8 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
       const secondOperation = processRegistry.cancelByOwnerSession('s1', { graceMs: 1000, forceMs: 1000 })
 
       if (targetStillPresent) {
-        await waitForTaskkill(3)
-        releaseTaskkill(2, 1)
+        await waitForPsScan(3)
+        psScanCallbacks[2](new Error('cim still unavailable'), '')
       }
 
       const second = await secondOperation

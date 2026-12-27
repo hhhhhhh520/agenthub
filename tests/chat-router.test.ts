@@ -115,7 +115,13 @@ describe('handleOrchestratorDecision', () => {
   it('action=discuss → calls runMultiAgentDiscussion', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'discuss', targets: ['PM', '架构师'], message: 'discuss', reason: 'r' }, sessionId: 'orch-ses' })
     await handleOrchestratorDecision('hello', 's1', agents, sendEvent, idle)
-    expect(mockRunMultiAgentDiscussion).toHaveBeenCalledWith(['PM', '架构师'], 'discuss', 's1', agents, sendEvent)
+    expect(mockRunMultiAgentDiscussion).toHaveBeenCalledWith(['PM', '架构师'], 'discuss', 's1', agents, sendEvent, undefined)
+  })
+
+  it('action=discuss passes the session workDir to ACP-capable discussion', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'discuss', targets: ['PM', '架构师'], message: 'discuss', reason: 'r' }, sessionId: 'orch-ses' })
+    await handleOrchestratorDecision('hello', 's1', agents, sendEvent, idle, undefined, '/project')
+    expect(mockRunMultiAgentDiscussion).toHaveBeenCalledWith(['PM', '架构师'], 'discuss', 's1', agents, sendEvent, '/project')
   })
 
   it('action=align_confirm → calls handlePMConfirm', async () => {
@@ -300,26 +306,39 @@ describe('handleOrchestratorDecision', () => {
   it('P2 回归守卫 T2: exec + done + verify 任务 blocked → 不关闭会话,redirect execute', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '', reason: 'r' }, sessionId: 'orch-ses' })
     mockTaskCount.mockResolvedValueOnce(0) // blocked 计入 allDone,unfinished=0
-    mockTaskFindFirst.mockResolvedValueOnce({ status: 'blocked' }) // verify 被 blocked
+    mockTaskFindMany.mockResolvedValueOnce([{ id: 'verify-1', description: '[系统验证任务] 验证', status: 'blocked', result: null }])
     await handleOrchestratorDecision('hello', 's1', agents, sendEvent, exec)
-    // 旧代码: blocked 不在 unfinished → 直接 done;新代码: verify 未 completed → redirect execute
+    // 旧代码: blocked 不在 unfinished → 直接 done;新代码: verify 未完成 → redirect execute
     expect(mockTransitionToExecution).toHaveBeenCalled()
     // P3 起 session.update 会被 decisionTrace 写入调用——只断言"没写 done phase"（trace 写是设计内行为）
     expect(mockSessionUpdateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: { phase: 'done', phaseStep: '' } })) // §3.2: 快照条件写
     // P3 声明vs实现审查 F5: verify-blocked 变体的 corrections 内容断言
     const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
     expect(JSON.parse(traceCall![0].data.decisionTrace)[0].corrections)
-      .toEqual([{ from: 'done', to: 'execute', reason: '验证任务未完成（blocked），继续执行' }])
+      .toEqual([{ from: 'done', to: 'execute', reason: '系统验证任务尚未执行（等待上游任务）' }])
   })
 
-  it('P2 done-verify 放行: verify 已 completed → 正常 done', async () => {
+  it('P2 done-verify 放行: verify 已 completed + 合法 PASS → 正常 done', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '', reason: 'r' }, sessionId: 'orch-ses' })
     mockTaskCount.mockResolvedValueOnce(0)
-    mockTaskFindFirst.mockResolvedValueOnce({ status: 'completed' })
+    mockTaskFindMany.mockResolvedValueOnce([{ id: 'verify-1', description: '[系统验证任务] 验证', status: 'completed', result: '检查完成\nVERIFY_RESULT: PASS' }])
     mockSessionFindUnique.mockResolvedValueOnce({ phase: 'execution', phaseStep: '' })
     await handleOrchestratorDecision('hello', 's1', agents, sendEvent, exec)
     expect(mockTransitionToExecution).not.toHaveBeenCalled()
     expect(mockSessionUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 's1' }), data: { phase: 'done', phaseStep: '' } })) // §3.2: 快照条件写
+  })
+
+  it('P2 done-verify 守卫: completed 但缺少 VERIFY_RESULT 标记 → 不写 done,redirect execute', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '', reason: 'r' }, sessionId: 'orch-ses' })
+    mockTaskCount.mockResolvedValueOnce(0)
+    mockTaskFindMany.mockResolvedValueOnce([{ id: 'verify-1', description: '[系统验证任务] 验证', status: 'completed', result: '最终结论：验证通过' }])
+    mockSessionFindUnique.mockResolvedValueOnce({ phase: 'execution', phaseStep: '' })
+    await handleOrchestratorDecision('hello', 's1', agents, sendEvent, exec)
+    expect(mockTransitionToExecution).toHaveBeenCalled()
+    expect(mockSessionUpdateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: { phase: 'done', phaseStep: '' } }))
+    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
+    expect(JSON.parse(traceCall![0].data.decisionTrace)[0].corrections)
+      .toEqual([{ from: 'done', to: 'execute', reason: '系统验证未通过或缺少合法的 VERIFY_RESULT 标记' }])
   })
 
   // ── P3 新增:决策输入 trace 回归守卫（§5.6 六字段,回退 trace 钩子必红）──
@@ -407,6 +426,13 @@ describe('isCreateAgentIntent', () => {
     // "Hello AgentHub" 的 Agent 是产品名的一部分，不是独立 agent 关键词
     expect(isCreateAgentIntent('在当前目录创建一个 hello.txt，内容写入 Hello AgentHub')).toBe(false)
     expect(isCreateAgentIntent('创建 helloAgent.txt 文件')).toBe(false)
+  })
+
+  it('Phase 2.9 回归守卫：“创建可运行代码 + 助手”及开发“XX助手”应用不误判为创建 Agent', () => {
+    expect(isCreateAgentIntent('从零实现一个中文“手机选购助手”Web 应用。实际创建可运行代码，不只输出设计文档')).toBe(false)
+    expect(isCreateAgentIntent('请阅读 EVAL_SPEC.md，创建可运行代码实现手机选购助手')).toBe(false)
+    expect(isCreateAgentIntent('创建一个手机选购助手 Web 应用（FastAPI + React）')).toBe(false)
+    expect(isCreateAgentIntent('帮我创建一个语音助手项目，包含前端和后端接口')).toBe(false)
   })
 
   it('缺创建动词或缺 agent 关键词 → false', () => {
@@ -738,5 +764,60 @@ describe('ISSUE-028 决策失败显性回退', () => {
     } finally {
       errSpy.mockRestore()
     }
+  })
+
+  it('execution 阶段有 pending 任务且用户明确发「继续执行」时，误判 delegate 纠正为 execute', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({
+      decision: { action: 'delegate', target: '架构师', message: '修一下前端', reason: '单修前端' },
+    })
+    mockTaskCount.mockResolvedValueOnce(2)
+
+    await handleOrchestratorDecision('继续执行', 's1', agents, sendEvent, { phase: 'execution', phaseStep: '' })
+
+    expect(mockTransitionToExecution).toHaveBeenCalledTimes(1)
+    expect(mockDelegateToAgent).not.toHaveBeenCalled()
+  })
+})
+
+describe('Phase 2.10 P0: deterministic explicit execution intent (converged entry)', () => {
+  it('「确认执行」 in align_arch with pending tasks overrides LLM self misroute to execute', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({
+      decision: { action: 'self', message: '我没有上下文', reason: 'unclear' },
+    })
+    mockTaskCount.mockResolvedValueOnce(2)
+
+    await handleOrchestratorDecision('确认执行', 's1', agents, sendEvent, { phase: 'alignment', phaseStep: 'architect_plan' })
+
+    expect(mockTransitionToExecution).toHaveBeenCalledTimes(1)
+    expect(mockExecuteSingleAgent).not.toHaveBeenCalled()
+    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
+    const entry = JSON.parse(traceCall![0].data.decisionTrace)[0]
+    expect(entry.llmProposal).toMatchObject({ action: 'self' })
+    expect(entry.corrections).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: 'self', to: 'execute', reason: expect.stringContaining('显式确认执行意图') }),
+    ]))
+  })
+
+  it('「继续执行」 in exec with pending tasks overrides LLM self misroute to execute', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({
+      decision: { action: 'self', message: '请先确认', reason: 'unclear' },
+    })
+    mockTaskCount.mockResolvedValueOnce(1)
+
+    await handleOrchestratorDecision('继续执行', 's1', agents, sendEvent, { phase: 'execution', phaseStep: '' })
+
+    expect(mockTransitionToExecution).toHaveBeenCalledTimes(1)
+    expect(mockExecuteSingleAgent).not.toHaveBeenCalled()
+  })
+
+  it('does not override non-explicit chat messages even when pending tasks exist', async () => {
+    mockGetOrchestratorDecision.mockResolvedValueOnce({
+      decision: { action: 'self', message: '你好', reason: 'greeting' },
+    })
+
+    await handleOrchestratorDecision('帮我看看这个接口', 's1', agents, sendEvent, { phase: 'execution', phaseStep: '' })
+
+    expect(mockExecuteSingleAgent).toHaveBeenCalledTimes(1)
+    expect(mockTransitionToExecution).not.toHaveBeenCalled()
   })
 })

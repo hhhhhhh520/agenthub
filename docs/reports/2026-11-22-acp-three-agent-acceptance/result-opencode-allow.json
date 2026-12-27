@@ -1,0 +1,133 @@
+{
+  "platform": "opencode",
+  "behavior": "allow",
+  "sessionId": "f715ff15-3e6a-4399-a2da-7404ca32f5d9",
+  "permissionCount": 0,
+  "fileExists": true,
+  "content": "hello",
+  "stopSent": false,
+  "eventTypes": [
+    "status",
+    "session",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "tool_use",
+    "tool_result",
+    "tool_result",
+    "thinking",
+    "text",
+    "status",
+    "done"
+  ],
+  "events": [
+    {
+      "agentId": "前端工程师",
+      "type": "status",
+      "content": "执行中..."
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "session",
+      "content": "acp:v1:opencode:463704f824eb8815:ses_dfc639f60ffeWggWr4pWP8FtV1"
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "thinking",
+      "content": "The user asked me to create a file `permission-ok",
+      "seq": 1
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "thinking",
+      "content": ".txt` with content \"hello\" in the current directory using the file write tool, then reply \"",
+      "seq": 2
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "thinking",
+      "content": "DONE\" only.\n\nI'm a frontend",
+      "seq": 3
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "thinking",
+      "content": " engineer, so I should just do this task. It's simple: write the file",
+      "seq": 4
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "thinking",
+      "content": " and reply DONE",
+      "seq": 5
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "thinking",
+      "content": ".\n\nLet me use the",
+      "seq": 6
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "thinking",
+      "content": " write tool. Current working directory: `C:\\Users\\18387\\AppData\\Local\\Temp\\opencode\\agenthub-acp-20261122\\run12\\project`\n\nI'll write `permission-ok.txt` with \"hello\".",
+      "seq": 7
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "tool_use",
+      "content": "write",
+      "data": {
+        "toolName": "write",
+        "toolInput": {}
+      },
+      "seq": 8
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "tool_result",
+      "content": "in_progress",
+      "data": {
+        "toolName": "write"
+      },
+      "seq": 9
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "tool_result",
+      "content": "Created file successfully: permission-ok.txt",
+      "data": {
+        "toolName": "tool"
+      },
+      "seq": 10
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "thinking",
+      "content": "Done. Reply with DONE only, per instructions.",
+      "seq": 11
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "text",
+      "content": "DONE"
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "status",
+      "content": "completed:end_turn"
+    },
+    {
+      "agentId": "前端工程师",
+      "type": "done",
+      "content": "DONE",
+      "data": {
+        "quality": "good"
+      }
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "ok": true,
+  "contractHash": "fd8acd80ad89fdff9374914302691c9a651799e541f6efae474293978a50a466",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "frontend/package.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/vite.config.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/tsconfig.json",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/main.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/types.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/api/client.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/ChatPanel.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/Status.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/styles.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/index.html",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/vite-env.d.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/test/setup.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/App.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/PhoneCard.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/CompareView.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/components/StatusViews.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "npm test",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 6691,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run\n\n\n RUN  v2.1.9 D:/agenthub-eval-phone-pick-20261224/workspaces/f3ce0f29-b62e-43e4-8417-bd6897ef3101/tasks/b8fb4c8b-e1ce-4a5a-a269-7a68317925e5/frontend\n\n ✓ src/components/StatusViews.test.tsx (4 tests) 238ms\n ✓ src/components/PhoneCard.test.tsx (4 tests) 316ms\n ✓ src/components/CompareView.test.tsx (6 tests) 422ms\n ✓ src/App.test.tsx (5 tests) 2967ms\n   ✓ App 端到端交互 > 完成聊天发送、SSE 渲染、多选手机与对比查看全流程 907ms\n   ✓ App 端到端交互 > 发送后展示加载态，并按 SSE 顺序增量渲染结果 520ms\n   ✓ App 端到端交互 > 网络错误展示错误提示，重试成功后继续提问会复用会话 ID 1013ms\n   ✓ App 端到端交互 > SSE 流在 done 前意外结束时给出可重试的错误提示 452ms\n\n Test Files  4 passed (4)\n      Tests  19 passed (19)\n   Start at  07:47:26\n   Duration  5.02s (transform 239ms, setup 1.30s, collect 753ms, tests 3.94s, environment 4.01s, prepare 746ms)"
+    },
+    {
+      "command": "npm run build",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 4125,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 build\n> tsc --noEmit && vite build\n\nvite v5.4.21 building for production...\ntransforming...\n✓ 36 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                   0.56 kB │ gzip:   0.46 kB\ndist/assets/index-CteTvLnM.css   30.44 kB │ gzip:   7.10 kB\ndist/assets/index-BOq3Eq-4.js   418.54 kB │ gzip: 112.38 kB\n✓ built in 897ms"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-24T15:47:36.375Z"
+}

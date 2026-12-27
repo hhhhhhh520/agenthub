@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "taskId": "0bfe4c43-c42e-4a57-b1df-550cc6d582d3",
+  "requirementIds": [
+    "req-contract",
+    "req-data",
+    "req-backend-tests"
+  ],
+  "intent": {
+    "goal": "【共享契约 + 后端数据层】不要读取或复制任何现有项目源码，不写密钥，不访问工作区外目录。1) docs/api-contract.md：完整落盘契约——技术栈；目录结构；Phone 字段（id,brand,name,price,chipset,antutu_score,camera_score,battery_mah,charging_w,screen_size,weight_g,tags,summary）；GET /api/health、GET /api/phones（query budget/brand/scenario/sort/limit，响应 phones/total/applied_filters，PhoneRecommendation=Phone+score+reasons）、POST /api/compare（请求 ids；422 少于2或多于4；404 未知 id；响应 ids/items/rows[8 行固定顺序 price,chipset,antutu_score,camera_score,battery_mah,charging_w,screen_size,weight_g，每行 key,label,unit,values,best_index,higher_is_better]/differences）的全部字段与文案；POST /api/chat SSE：每个事件为 event 行 + data JSON 行（JSON 含 type）+ 空行，顺序 session → intent → (question|phones|compare) → content+ → done，异常时 error → done，各事件字段与上文架构一致（intent 含 mode,budget_max,brands,scenarios,scenario_labels,count,flagship,compare_targets,notes；question 含 reason,question,suggestions[{label,message}]，reason 枚举 no_match/empty_message/compare_not_found；phones 含 phones,total,applied_filters{budget_max,brands,scenarios,flagship,weights,count}；compare 含 compare；content 含 delta；done 含 session_id,llm_used,content；error 含 message）；权重表与旗舰门槛数值。契约必须与本文描述一致，后续前后端都以此为准。2) requirements.txt：fastapi、uvicorn[standard]、pytest、httpx、pydantic。3) pytest.ini：[pytest] pythonpath = . 与 testpaths = tests。4) app/__init__.py 空文件。5) app/seed_data.py：SEED_PHONES 共 24 条（20–30），字段完整；id 唯一 kebab-case；品牌覆盖 小米/红米/华为/荣耀/OPPO/vivo/一加/iQOO/realme/苹果/三星/魅族（每品牌≥1）；价格 999–6999；硬约束：a) 存在「小米 15」（小米，price 4299，camera_score≥88，antutu_score≥2500000，weight_g≤195）与「华为 Mate 70」（华为，price 5499，camera_score≥90）；b) 至少 3 款 小米/红米 手机 price≤2500（含 红米 K80 2499、红米 Note 14 Pro 1499）；c) 至少 3 款 price≤3000 且 camera_score≥80 且 battery_mah≥5000；d) 不存在 price≤1000 且 camera_score≥85 的手机，且至少 1 款 price≤1000；e) 存在 price≤4000 且 camera_score≥85 的手机；f) 至少 2 款 antutu_score≥2200000、至少 2 款 battery_mah≥6000、至少 2 款 weight_g≤175。6) app/database.py：get_db_path() 每次调用读取环境变量 PHONEPICK_DB_PATH（默认 app/phonepick.db，运行时生成）；connect()；init_db() 建表 phones 并幂等 seed（空表才插入）；fetch_all_phones() 返回 tags 已解析为 list 的 dict 列表；fetch_phones_by_ids(ids)。7) app/schemas.py：Pydantic 模型 ChatRequest(message: str, session_id: str | None = None)、Phone、PhoneRecommendation、Intent、QuestionSuggestion、QuestionPayload、PhonesPayload、CompareRequest、CompareRow、CompareResponse，字段名与契约完全一致。8) tests/conftest.py：fixture tmp_db(monkeypatch PHONEPICK_DB_PATH 到 tmp_path 并调用 init_db)、fixture client（函数体内延迟 from app.main import app 并用 with TestClient(app)）；9) tests/sse_utils.py：parse_sse(raw: str) -> list[tuple[str, dict]]，按空行分块解析 event 行与 data 行，支持多行 data。10) tests/test_data_layer.py：断言 24 条、字段与类型完整、id 唯一、品牌覆盖、锚点约束 a)–f)、init_db 幂等、fetch_all_phones/fetch_phones_by_ids 正确、PHONEPICK_DB_PATH 生效。验收：在根目录执行 pytest -q tests/test_data_layer.py 必须全绿。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "docs/api-contract.md",
+      "requirements.txt",
+      "pytest.ini",
+      "app/__init__.py",
+      "app/database.py",
+      "app/seed_data.py",
+      "app/schemas.py",
+      "tests/conftest.py",
+      "tests/sse_utils.py",
+      "tests/test_data_layer.py"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "docs/api-contract.md",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "requirements.txt",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "pytest.ini",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/database.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/seed_data.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/schemas.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/conftest.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/sse_utils.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_data_layer.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q",
+          "tests/test_data_layer.py"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "taskId": "ceb6821b-d39f-4a86-a8e8-3f01771ea16f",
+  "requirementIds": [
+    "req-chat-ui",
+    "req-frontend-skeleton"
+  ],
+  "intent": {
+    "goal": "聊天流式界面、App 装配与全局样式。src/hooks/useChat.ts：管理 messages（role/text/streaming）、intent、recommendations、question、compare、isStreaming、error、sessionId；send(text) 清空本轮 recommendations/compare/question 并压入用户消息与助手占位，调用 sendChat 将 session/intent/content/phones/question/compare/done 事件归位（content 追加到当前助手消息），异常设置 error 并保留输入，提供 retry()。src/components/MessageBubble.tsx（用户/助手气泡、流式光标、question 提示与 options 按钮 onOption）。src/components/ChatPanel.tsx（输入框+发送按钮，空文本或 isStreaming 禁用；消息列表；空状态 4 条示例问句；「正在思考…」加载态；错误气泡+重试；清空对话）。src/App.tsx：Header「PhonePick 手机选购助手」，桌面双栏（左 ChatPanel，右结果面板 PhoneList 卡片网格），<768px 单栏堆叠；处理 compare 事件先显示简单提示（任务 10 接入 CompareView）。src/styles.css：变量、聊天滚动、.phone-grid repeat(auto-fill,minmax(260px,1fr))、@media max-width 768px、错误/空态/流式光标样式。测试 ChatPanel.test.tsx（发送清空输入、流式逐块追加、发送中禁用、options 点击、错误+重试、空态示例）与 App.test.tsx（mock sendChat：初始空态、发送后卡片渲染、错误态、示例问句触发）。验收：npm test 与 npm run build（cwd=frontend）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/hooks/useChat.ts",
+      "frontend/src/components/ChatPanel.tsx",
+      "frontend/src/components/MessageBubble.tsx",
+      "frontend/src/App.tsx",
+      "frontend/src/styles.css",
+      "frontend/src/__tests__/ChatPanel.test.tsx",
+      "frontend/src/__tests__/App.test.tsx"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/hooks/useChat.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/ChatPanel.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/components/MessageBubble.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/styles.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/__tests__/ChatPanel.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/__tests__/App.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

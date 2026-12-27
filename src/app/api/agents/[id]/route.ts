@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { invalidateAgentCliSessions } from '@/lib/services/cli-session'
+import { isAgentPlatform } from '@/lib/adapter/transport'
 
 export async function GET(
   request: Request,
@@ -30,6 +31,10 @@ export async function PUT(
   }
 
   const { name, expertise, systemPrompt, platform, model, baseUrl, apiKey, tools, capabilities, accentColor, providerRef } = body
+
+  if (platform !== undefined && !isAgentPlatform(platform)) {
+    return NextResponse.json({ error: 'platform must be claude-code, opencode or codex' }, { status: 400 })
+  }
 
   const identityChanged =
     (name !== undefined && name !== agent.name) ||

@@ -1,0 +1,2020 @@
+{
+  "report": "2026-12-26 Phase 2.10 P0 B3-Go final evaluation (OpenCode Go lineup)",
+  "group": "B3-GO (正式 B3 终验，A 方案：OpenCode Go 模型阵容)",
+  "codeBaseline": "2c85563 (docs sync; code baseline c5303cf)",
+  "sandbox": "D:\\agenthub-eval-phone-pick-20261226-b3-go",
+  "spec": {
+    "source": "D:/agenthub-eval-phone-pick-20261126/project/EVAL_SPEC.md",
+    "copy": "D:\\agenthub-eval-phone-pick-20261226-b3-go\\project\\EVAL_SPEC.md",
+    "sha256": "bb46f51dc248ed93639c9fba2664d5ae44ad00bb21760a2427def4c29e58c35a",
+    "bytes": 3270
+  },
+  "environment": {
+    "databaseUrl": "file:D:/agenthub-eval-phone-pick-20261226-b3-go/agenthub.db",
+    "workspaceRoot": "D:/agenthub-eval-phone-pick-20261226-b3-go/workspaces",
+    "AGENTHUB_U14_ISOLATION": "on",
+    "AGENTHUB_MAX_PARALLEL_TASKS": "3",
+    "AGENTHUB_AGENT_TASK_TIMEOUT_MS": "1800000",
+    "AGENTHUB_ACP_IDLE_TIMEOUT_MS": "360000",
+    "AGENTHUB_OPENCODE_INHERIT_USER_CONFIG": "(unset)",
+    "server": "npx next start -H 127.0.0.1 -p 3100 (prebuilt .next at c5303cf)",
+    "spark": "llama-server.exe Spark-X2.6-4B-Q4_K_M.gguf -c 98304 -cram 1024 -fa on -ctk q8_0 -ctv q8_0 -ngl 99 --jinja --port 8012 -a spark2_5"
+  },
+  "models": {
+    "orchestrator": {
+      "platform": "opencode",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "tools": "[]"
+    },
+    "pm": {
+      "platform": "opencode",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    "frontend": {
+      "platform": "opencode",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "tools": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash",
+        "Glob",
+        "Grep"
+      ]
+    },
+    "backend": {
+      "platform": "opencode",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "tools": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash",
+        "Glob",
+        "Grep"
+      ]
+    },
+    "architect": {
+      "platform": "claude-code",
+      "model": "spark2_5",
+      "baseUrl": "http://127.0.0.1:8012",
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    "tester": {
+      "platform": "claude-code",
+      "model": "spark2_5",
+      "baseUrl": "http://127.0.0.1:8012",
+      "tools": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash",
+        "Glob",
+        "Grep"
+      ]
+    },
+    "uiDesigner": {
+      "platform": "claude-code",
+      "model": "spark2_5",
+      "baseUrl": "http://127.0.0.1:8012",
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ]
+    },
+    "codex": "skipped (quota exhausted; aligned with A/B1/B2)",
+    "sparkProbe": "POST /v1/messages -> 200 before run",
+    "opencodeGoProbe": "opencode run -m opencode-go/deepseek-v4.1-flash --auto \"Reply with exactly OK\" -> OK in 4s (before run)",
+    "opencodeModels": "32 models; includes opencode-go/deepseek-v4.1-flash (free models blocked by workspace free quota, see B3 blocked attempt report)"
+  },
+  "session": {
+    "id": "7428993e-0ecf-4d37-a387-c1c77a4b7535",
+    "title": "手机选购助手 — Phase 2.10 B3 Go 终验 2026-12-26",
+    "phase": "done",
+    "phaseStep": "",
+    "permissionMode": "auto",
+    "projectDir": "D:\\agenthub-eval-phone-pick-20261226-b3-go\\project",
+    "messageCount": 8,
+    "memberCount": 5,
+    "planId": "plan-4c67e8cbd2e8ab01"
+  },
+  "timelineUtc": {
+    "turn1": {
+      "post": "2026-12-26T07:12:53.488Z",
+      "prompt": "EVAL_SPEC.md 阅读与架构方案/任务计划（等待确认）",
+      "streamEnd": "2026-12-26T07:13:20.802Z",
+      "elapsedSec": 27,
+      "result": "phase=alignment / step=pm_confirm（产品经理 1 次 read）"
+    },
+    "confirmPm": {
+      "post": "2026-12-26T07:13:26.478Z",
+      "prompt": "确认需求，请由架构师拆解架构方案与可执行任务计划",
+      "streamEnd": "2026-12-26T07:18:11.298Z",
+      "elapsedSec": 285,
+      "result": "架构师一次编译通过（无 repair/PLAN_INVALID）：10 任务（9 代码/契约 + verify-aeed418b）；9 份契约落盘；architecture.md 14,178 字符 / 20,931 字节落盘"
+    },
+    "turn2": {
+      "post": "2026-12-26T07:18:28.581Z",
+      "prompt": "确认执行",
+      "decisionExecuteTs": "2026-12-26T07:18:43.960Z",
+      "serverSideEndApprox": "2026-12-26T08:10:19Z",
+      "elapsedApproxSec": 3111,
+      "result": "5 个批次全部完成（9/9 代码任务 1 次启动 Proof PASS，0 失败/0 纠偏）；50 分钟 deadline（08:08:43）到期后停止，verify-a 仍 pending；等待「继续执行」"
+    },
+    "resume1": {
+      "post": "2026-12-26T08:17:23.985Z",
+      "prompt": "继续执行",
+      "decisionExecuteTs": "2026-12-26T08:17:42.185Z",
+      "verifyStartTs": "2026-12-26T08:17:57Z",
+      "proofAndVerificationTs": "2026-12-26T08:23:19Z",
+      "phaseDoneTs": "2026-12-26T08:23:19.612Z",
+      "streamEnd": "2026-12-26T08:23:19.617Z",
+      "elapsedSec": 356,
+      "result": "verify-a 完成：Proof PASS（no_change）+ 系统验证 VERIFY_RESULT: PASS；phase=done"
+    },
+    "totalWallClockMin": 70.44,
+    "planningWallClockMin": 5.3,
+    "executionWallClockMin": 64.85,
+    "turn2WallClockMin": 51.85,
+    "resumeWaitMin": 7.08,
+    "resume1WallClockMin": 5.93,
+    "batches": [
+      {
+        "batch": 1,
+        "start": "07:18:44",
+        "tasks": [
+          "0bfe4c43"
+        ],
+        "proofPass": "07:29:39"
+      },
+      {
+        "batch": 2,
+        "start": "07:29:40",
+        "tasks": [
+          "2a8e1990",
+          "33bba021"
+        ],
+        "proofPass": "07:50:25 / 07:50:31"
+      },
+      {
+        "batch": 3,
+        "start": "07:50:44",
+        "tasks": [
+          "2d905a74",
+          "e8fcba94",
+          "d2f835aa"
+        ],
+        "proofPass": "07:58:52 / 07:58:58 / 07:59:02"
+      },
+      {
+        "batch": 4,
+        "start": "07:59:10",
+        "tasks": [
+          "deae3620",
+          "de64f889"
+        ],
+        "proofPass": "08:03:53 / 08:04:04"
+      },
+      {
+        "batch": 5,
+        "start": "08:04:12",
+        "tasks": [
+          "2e0b72a7"
+        ],
+        "proofPass": "08:10:19"
+      },
+      {
+        "verify": 1,
+        "start": "08:17:57",
+        "tasks": [
+          "verify-aeed418b"
+        ],
+        "proofPass": "08:23:19"
+      }
+    ]
+  },
+  "taskAggregate": {
+    "total": 10,
+    "codeAndContractTasks": 9,
+    "verifyTasks": 1,
+    "completed": 10,
+    "failed": 0,
+    "pending": 0,
+    "startedTasks": 10,
+    "totalStarts": 10,
+    "avgStartsPerTask": 1.0,
+    "proofFiles": 10,
+    "proofsPassed": 10,
+    "proofFailedEvents": 0,
+    "proofPassFirstStart": 10,
+    "correctionEvents": 0,
+    "schemaFalseFailures": 0,
+    "resumePromptsSent": 1,
+    "manualInterventions": 0
+  },
+  "mechanisms": {
+    "planCompiler": {
+      "firstPassCompiled": true,
+      "repairAttempts": 0,
+      "planInvalid": false,
+      "taskCount": 10,
+      "contractCount": 9,
+      "allSchemaModeSoft": true,
+      "allHaveSchemaModeSoft": true,
+      "taskTooLargeTriggered": false,
+      "overlappingAllowedScopesTriggered": false
+    },
+    "architectureMd": {
+      "persisted": true,
+      "path": "D:\\agenthub-eval-phone-pick-20261226-b3-go\\workspaces\\contracts\\7428993e-0ecf-4d37-a387-c1c77a4b7535\\architecture.md",
+      "bytes": 20931,
+      "chars": 14179,
+      "savedCharsLog": 14178,
+      "lines": 308,
+      "headings": 24,
+      "sha256": "e4c768d1eb5c8329604db28f8c989b3d1fddf2c4cdea5bbd60de517d169a70c3",
+      "containsPlanJsonFence": false,
+      "keyTerms": [
+        "docs/api-contract.md",
+        "POST /api/chat",
+        "SSE",
+        "CompareResponse",
+        "budget_max",
+        "camera_score",
+        "antutu_score"
+      ]
+    },
+    "opencodeIsolation": {
+      "isolatedConfigDirExists": true,
+      "riskyPatternHits": {
+        "browse": 0,
+        "exa": 0,
+        "mcp__": 1,
+        "msedge_or_edge_exe": 0,
+        "headless": 0,
+        "cdp_or_devtools": 0,
+        "playwright": 1,
+        "screenshot": 1
+      },
+      "toolUseInventory": {
+        "read": 104,
+        "agenthub: list_files": 1,
+        "agenthub: read_artifact": 1,
+        "shell": 89,
+        "write": 65,
+        "edit": 37,
+        "glob": 2,
+        "Terminal": 47,
+        "Read File": 51,
+        "grep": 5,
+        "Preparing file…": 2,
+        "Edit": 1
+      },
+      "note": "0 browse/exa/msedge/headless/CDP hits; mcp__ 1 / playwright 1 / screenshot 1 are thinking-only mentions, no such tool_use exists; tools actually used: read/write/edit/shell/glob/agenthub read helpers/Terminal/Read File."
+    },
+    "nestedNodeModules": {
+      "reuseObserved": true,
+      "npmInstallTask": "33bba021",
+      "evidence": "Only 33bba021 shows npm install output (\"added 185 packages\" in its own summary); downstream frontend tasks e8fcba94, d2f835aa, de64f889, 2e0b72a7 produced no npm install output yet passed npm test / npm run build; vitest-not-found hits = 0."
+    },
+    "deadlineAndResume": {
+      "deadlineMinutes": 50,
+      "deadlineUtc": "2026-12-26T08:08:43Z",
+      "lastBatchProofUtc": "2026-12-26T08:10:19Z",
+      "verifyPendingAtDeadline": true,
+      "resumePrompts": 1,
+      "resumeEffect": "verify-a ran, proof PASS (no_change), VERIFY_RESULT: PASS; phase=done"
+    },
+    "turn2SseCaptureGap": {
+      "clientDropUtc": "2026-12-26T07:28:37Z",
+      "turn2RawEventsCaptured": 2050,
+      "probeDedupEventsCaptured": 16207,
+      "note": "The detached node send.js SSE client exited ~10 min after Turn2 POST (harness-side process reclamation; server stayed up). Server-side SessionRunner continued normally; persisted thinking/tool events from ~07:29 to 08:09 were captured via /events?live=1 probe (16207 dedup events). Bus-only frames (task_status/text/error/done) near Turn2 end were not persisted; deadline stop is reconstructed from task traces (last batch 08:10:19 > 08:08:43 deadline) and the subsequent resume flow."
+    },
+    "notExercised": [
+      "Proof failure / incremental correction",
+      "stop-loss same-fingerprint",
+      "transient runtime failure resume / taskBaseShas persistence",
+      "ACP idle timeout retry",
+      "2A cross-stack contract violation",
+      "2B blocked_reason upstream rollback",
+      "2C concurrency beyond 3 (peak parallel = 3)"
+    ]
+  },
+  "accept": {
+    "executed": true,
+    "ok": true,
+    "acceptedCount": 9,
+    "acceptedOrderShort": [
+      "0bfe4c43",
+      "2a8e1990",
+      "33bba021",
+      "2d905a74",
+      "e8fcba94",
+      "d2f835aa",
+      "deae3620",
+      "de64f889",
+      "2e0b72a7"
+    ],
+    "skippedNoFileTasks": [
+      "verify-a"
+    ],
+    "skipReason": "verify-aeed418b has review status=not_applicable and zero files; nothing to write back",
+    "acceptedSha": "6251a5f269b2121d0f70d1c57c8c4a7170c503bf",
+    "lastStableAcceptedSha": "6251a5f269b2121d0f70d1c57c8c4a7170c503bf",
+    "operation": null,
+    "activeBatch": null,
+    "taskBaseShas": {},
+    "log": "accept.log"
+  },
+  "projectDir": {
+    "filesBeforeAccept": [
+      "EVAL_SPEC.md"
+    ],
+    "zeroPollutionBeforeAccept": true,
+    "evalSpecSha256": "bb46f51dc248ed93639c9fba2664d5ae44ad00bb21760a2427def4c29e58c35a",
+    "rootEntriesAfterAccept": [
+      ".pytest_cache",
+      "EVAL_SPEC.md",
+      "README.md",
+      "app",
+      "docs",
+      "frontend",
+      "pytest.ini",
+      "requirements.txt",
+      "tests"
+    ]
+  },
+  "independentVerification": {
+    "pytest": {
+      "exit": 0,
+      "summary": "320 passed in 2.69s",
+      "log": "verify-pytest.txt"
+    },
+    "npmInstall": {
+      "exit": 0,
+      "summary": "added 185 packages in 10s (registry npmmirror)",
+      "log": "verify-npm-install.txt"
+    },
+    "npmTest": {
+      "exit": 0,
+      "summary": "Test Files 9 passed (9) / Tests 120 passed (120)",
+      "log": "verify-npm-test.txt"
+    },
+    "npmBuild": {
+      "exit": 0,
+      "summary": "tsc --noEmit && vite build; 49 modules; dist/assets/index-*.js 166.19 kB (gzip 54.15 kB)",
+      "log": "verify-npm-build.txt"
+    }
+  },
+  "servicesSmoke": {
+    "uvicorn": "python -m uvicorn app.main:app --host 127.0.0.1 --port 18000 (PHONEPICK_DB_PATH sandbox logs/smoke-phonepick.db)",
+    "frontendProxy": "scripts/smoke-proxy.js serving project/frontend/dist on 127.0.0.1:15173 with /api -> 127.0.0.1:18000 streaming proxy",
+    "health": {
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "phone_count": 24,
+        "llm_enabled": false
+      }
+    },
+    "phones": {
+      "status": 200,
+      "total": 24,
+      "items": 24
+    },
+    "phonesFiltered": {
+      "status": 200,
+      "total": 0,
+      "count": 0,
+      "brands": [],
+      "max_price": null,
+      "over_budget": [],
+      "non_xiaomi": []
+    },
+    "phonesFilteredNote": "GET /api/phones?budget=3000&brand=小米&scenario=拍照 returns 0 because seed 小米-branded phones are 3699/4299 (红米 is a separate brand with 999-3499); brand is a hard filter; GET /api/phones?budget=3000&scenario=拍照 returns 11 phones all <=3000.",
+    "compare": {
+      "status": 200,
+      "keys": [
+        "ids",
+        "items",
+        "rows",
+        "differences"
+      ],
+      "rows": 8,
+      "row_keys": [
+        "price",
+        "chipset",
+        "antutu_score",
+        "camera_score",
+        "battery_mah",
+        "charging_w",
+        "screen_size",
+        "weight_g"
+      ],
+      "best_ids": null,
+      "differences": 7
+    },
+    "compareInvalid": {
+      "status": 404,
+      "body": "{\"detail\":\"未找到手机: nope-1, nope-2\"}"
+    },
+    "chat": {
+      "recommend_3000_camera_battery": {
+        "http": 200,
+        "content_type": "text/event-stream; charset=utf-8",
+        "elapsed_ms": 3,
+        "bytes": 5166,
+        "event_types": [
+          "session",
+          "intent",
+          "phones",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "done"
+        ],
+        "event_counts": {
+          "content": 17,
+          "done": 1,
+          "intent": 1,
+          "phones": 1,
+          "session": 1
+        },
+        "phone_count": 3,
+        "phone_prices": [
+          2499,
+          1999,
+          2199
+        ],
+        "phone_brands": [
+          "iQOO",
+          "红米"
+        ],
+        "over_budget": [],
+        "question": [],
+        "content_head": "",
+        "done": [
+          {
+            "type": "done",
+            "session_id": "a039a90bb2614182821b7f27d013de14",
+            "llm_used": false,
+            "content": "根据你的需求（预算 ≤ 3000 元、场景 拍照+续航），从 24 款手机中筛选出 3 款（符合条件共 11 款），按拍照、续航综合得分排序：\n1. 红米 K80（2499 元，综合得分 80.2）：价格 2499 元，在 3000 元预算内；影像评分 80，拍照表现优秀；6550mAh 电池 + 90W 快充，续航持久；安兔兔跑分 2150000，性能强劲\n2. 红米 Turbo 4（1999 元，综合得分 75.4）：价格 1999 元，在 3000 元预算内；影像评分 78，拍照表现优秀；6550mAh 电池 + 90W 快充，续航持久；90W 快充，补能迅速\n3. iQOO Z9 Turbo+（2199 元，综合得分 73.1）：价格 2199 元，在 3000 元预算内；影像评分 76，拍照表现优秀；6400mAh 电池 + 80W 快充，续航持久；安兔兔跑分 2050000，性能强劲\n另有 8 款符合条件的手机未展示。\n权重：安兔兔跑分 10%、影像 32.5%、电池 32.5%、充电 17.5%、重量 7.5%。\n想进一步对比，可以说“对比 小米 15 和 华为 Mate 70”。"
+          }
+        ],
+        "content_has_reason": false
+      },
+      "xiaomi_budget_2500": {
+        "http": 200,
+        "content_type": "text/event-stream; charset=utf-8",
+        "elapsed_ms": 3,
+        "bytes": 4433,
+        "event_types": [
+          "session",
+          "intent",
+          "phones",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "done"
+        ],
+        "event_counts": {
+          "content": 14,
+          "done": 1,
+          "intent": 1,
+          "phones": 1,
+          "session": 1
+        },
+        "phone_count": 3,
+        "phone_prices": [
+          2499,
+          1999,
+          1499
+        ],
+        "phone_brands": [
+          "红米"
+        ],
+        "over_budget": [],
+        "question": [],
+        "content_head": "",
+        "done": [
+          {
+            "type": "done",
+            "session_id": "a039a90bb2614182821b7f27d013de14",
+            "llm_used": false,
+            "content": "根据你的需求（预算 ≤ 2500 元、品牌 小米/红米），从 24 款手机中筛选出 3 款（符合条件共 4 款），按综合得分排序：\n1. 红米 K80（2499 元，综合得分 82.7）：价格 2499 元，在 2500 元预算内；安兔兔跑分 2150000，游戏性能强劲；6550mAh 大电池，续航持久；90W 快充，补能迅速\n2. 红米 Turbo 4（1999 元，综合得分 74.8）：价格 1999 元，在 2500 元预算内；6550mAh 电池 + 90W 快充，续航持久；90W 快充，补能迅速\n3. 红米 Note 14 Pro（1499 元，综合得分 55.5）：价格 1499 元，在 2500 元预算内\n另有 1 款符合条件的手机未展示。\n权重：安兔兔跑分 25%、影像 25%、电池 25%、充电 10%、重量 15%。\n想进一步对比，可以说“对比 小米 15 和 华为 Mate 70”。"
+          }
+        ],
+        "content_has_reason": false
+      },
+      "no_match_1000_flagship": {
+        "http": 200,
+        "content_type": "text/event-stream; charset=utf-8",
+        "elapsed_ms": 3,
+        "bytes": 1533,
+        "event_types": [
+          "session",
+          "intent",
+          "question",
+          "content",
+          "content",
+          "content",
+          "done"
+        ],
+        "event_counts": {
+          "content": 3,
+          "done": 1,
+          "intent": 1,
+          "question": 1,
+          "session": 1
+        },
+        "phone_count": 0,
+        "phone_prices": [],
+        "phone_brands": [],
+        "over_budget": [],
+        "question": [
+          "{'type': 'question', 'reason': 'no_match', 'question': '没有找到完全符合条件的手机（预算 ≤ 1000 元、旗舰门槛：影像评分 ≥ 85 且安兔兔跑分 ≥ 1500000）。可以尝试提高预算、放宽品牌或取消旗舰要求。', 'suggestions': [{'label': '预算提高到 3499 元', 'message': '预算 3499，喜欢拍照，想要旗舰，推荐 3 款'}, {'label': '取消旗舰要求',"
+        ],
+        "content_head": "",
+        "done": [
+          {
+            "type": "done",
+            "session_id": "a039a90bb2614182821b7f27d013de14",
+            "llm_used": false,
+            "content": "没有找到完全符合条件的手机（预算 ≤ 1000 元、旗舰门槛：影像评分 ≥ 85 且安兔兔跑分 ≥ 1500000）。可以尝试提高预算、放宽品牌或取消旗舰要求。"
+          }
+        ],
+        "content_has_reason": false
+      },
+      "clarify_generic": {
+        "http": 200,
+        "content_type": "text/event-stream; charset=utf-8",
+        "elapsed_ms": 2,
+        "bytes": 4377,
+        "event_types": [
+          "session",
+          "intent",
+          "phones",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "done"
+        ],
+        "event_counts": {
+          "content": 13,
+          "done": 1,
+          "intent": 1,
+          "phones": 1,
+          "session": 1
+        },
+        "phone_count": 3,
+        "phone_prices": [
+          4699,
+          4499,
+          4299
+        ],
+        "phone_brands": [
+          "vivo",
+          "小米",
+          "荣耀"
+        ],
+        "over_budget": [
+          "vivo X200 Pro mini",
+          "荣耀 Magic 7",
+          "小米 15"
+        ],
+        "question": [],
+        "content_head": "",
+        "done": [
+          {
+            "type": "done",
+            "session_id": "a039a90bb2614182821b7f27d013de14",
+            "llm_used": false,
+            "content": "根据你的需求（暂无明确条件），从 24 款手机中筛选出 3 款（符合条件共 24 款），按综合得分排序：\n1. vivo X200 Pro mini（4699 元，综合得分 81.0）：影像评分 94，拍照表现优秀；安兔兔跑分 2500000，性能强劲；90W 快充，补能迅速\n2. 荣耀 Magic 7（4499 元，综合得分 79.7）：影像评分 94，拍照表现优秀；安兔兔跑分 2600000，性能强劲；100W 快充，补能迅速\n3. 小米 15（4299 元，综合得分 77.8）：影像评分 92，拍照表现优秀；安兔兔跑分 2650000，性能强劲；90W 快充，补能迅速\n另有 21 款符合条件的手机未展示。\n权重：安兔兔跑分 25%、影像 25%、电池 25%、充电 10%、重量 15%。\n想进一步对比，可以说“对比 小米 15 和 华为 Mate 70”。"
+          }
+        ],
+        "content_has_reason": false
+      },
+      "compare_in_chat": {
+        "message": "对比 vivo X200 Pro mini 和 荣耀 Magic 7",
+        "http": 200,
+        "elapsed_ms": 3,
+        "event_types": [
+          "session",
+          "intent",
+          "compare",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "done"
+        ],
+        "event_counts": {
+          "compare": 1,
+          "content": 19,
+          "done": 1,
+          "intent": 1,
+          "session": 1
+        },
+        "compare_present": true,
+        "compare_head": "[{'type': 'compare', 'compare': {'ids': ['vivo-x200-pro-mini', 'honor-magic-7'], 'items': [{'id': 'vivo-x200-pro-mini', 'brand': 'vivo', 'name': 'vivo X200 Pro mini', 'price': 4699, 'chipset': '天玑 940",
+        "done": [
+          {
+            "type": "done",
+            "session_id": "a039a90bb2614182821b7f27d013de14",
+            "llm_used": false,
+            "content": "已为你对比 2 款手机：vivo X200 Pro mini、荣耀 Magic 7。\n主要差异：\n- 价格：vivo X200 Pro mini 4699元，荣耀 Magic 7 4499元；最优为 荣耀 Magic 7（4499元）\n- 芯片：vivo X200 Pro mini 天玑 9400，荣耀 Magic 7 骁龙 8 至尊版\n- 安兔兔跑分：vivo X200 Pro mini 2500000分，荣耀 Magic 7 2600000分；最优为 荣耀 Magic 7（2600000分）\n- 电池容量：vivo X200 Pro mini 5700mAh，荣耀 Magic 7 5650mAh；最优为 vivo X200 Pro mini（5700mAh）\n- 充电功率：vivo X200 Pro mini 90W，荣耀 Magic 7 100W；最优为 荣耀 Magic 7（100W）\n- 屏幕尺寸：vivo X200 Pro mini 6.31英寸，荣耀 Magic 7 6.78英寸；最优为 荣耀 Magic 7（6.78英寸）\n- 重量：vivo X200 Pro mini 187g，荣耀 Magic 7 199g；最优为 vivo X200 Pro mini（187g）"
+          }
+        ],
+        "content_head": ""
+      },
+      "session_continuity": {
+        "sent_session_id": "a039a90bb2614182821b7f27d013de14",
+        "session_events": [
+          {
+            "type": "session",
+            "session_id": "a039a90bb2614182821b7f27d013de14",
+            "created": false
+          }
+        ],
+        "http": 200,
+        "event_types": [
+          "session",
+          "intent",
+          "phones",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "content",
+          "done"
+        ]
+      }
+    }
+  },
+  "uiSmoke": {
+    "tool": "Playwright + headless Microsoft Edge (channel msedge); viewport desktop 1440x900, mobile 390x844",
+    "checks": {
+      "desktopTrayCompareButtonReachable": false,
+      "desktopTrayRealClickOpensCompare": false,
+      "compareModalRows8": true,
+      "mobileNoPageOverflow": true,
+      "mobileTrayCompareButtonReachable": false,
+      "mobileTrayInsideViewport": false,
+      "mobileTrayRealClickOpensCompare": true,
+      "mobileCompareRows8": true,
+      "consoleErrorsZero": false,
+      "pageErrorsZero": true
+    },
+    "desktopTray": {
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      },
+      "tray": {
+        "x": 720,
+        "right": 1640,
+        "y": 791,
+        "width": 920,
+        "leftCss": "720px",
+        "transform": "none"
+      },
+      "button": {
+        "x": 1513,
+        "right": 1621,
+        "y": 817,
+        "width": 108,
+        "height": 42,
+        "visibleInViewport": false
+      },
+      "documentScrollWidth": 1440,
+      "text": "已选 2 款 红米 K80、红米 Turbo 4 至少选择 2 款，最多 4 款 清空 开始对比"
+    },
+    "desktopTrayRealClick": {
+      "ok": false,
+      "error": "locator.click: Timeout 3500ms exceeded. | Call log: | \u001b[2m  - waiting for locator('[data-testid=\"compare-tray\"] button.compare-tray__compare')\u001b[22m | \u001b[2m    - locator resolved to <button type=\"button\" aria-disabled=\"false\" class=\"compare-tray__compare\">开始对比</button>\u001b[22m | \u001b[2m  - attempting click action\u001b[22m | \u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m"
+    },
+    "desktopCompare": {
+      "rows": 8,
+      "rowLabels": [
+        "价格",
+        "芯片",
+        "安兔兔跑分",
+        "影像评分",
+        "电池容量",
+        "充电功率",
+        "屏幕尺寸",
+        "重量"
+      ],
+      "heads": [
+        "参数",
+        "红米 K80¥2499",
+        "红米 Turbo 4¥1999"
+      ],
+      "alert": "",
+      "dialogInViewport": true,
+      "dialogRect": {
+        "x": 246,
+        "right": 1194,
+        "w": 947
+      },
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      }
+    },
+    "desktopQuestionShown": true,
+    "desktopOverflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "mobileInitial": {
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "emptyState": 1
+    },
+    "mobileRecommend": {
+      "cards": 3,
+      "cardWidths": [
+        366,
+        366,
+        366
+      ],
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "mobileTray": {
+      "viewport": {
+        "w": 390,
+        "h": 844
+      },
+      "tray": {
+        "x": 195,
+        "right": 569,
+        "y": 693,
+        "width": 374,
+        "leftCss": "195px",
+        "transform": "none"
+      },
+      "button": {
+        "x": 280,
+        "right": 554,
+        "y": 779,
+        "width": 274,
+        "height": 42,
+        "visibleInViewport": false
+      },
+      "documentScrollWidth": 390,
+      "text": "已选 2 款 红米 K80、红米 Turbo 4 至少选择 2 款，最多 4 款 清空 开始对比"
+    },
+    "mobileTrayRealClick": {
+      "ok": true
+    },
+    "mobileCompare": {
+      "rows": 8,
+      "rowLabels": [
+        "价格",
+        "芯片",
+        "安兔兔跑分",
+        "影像评分",
+        "电池容量",
+        "充电功率",
+        "屏幕尺寸",
+        "重量"
+      ],
+      "heads": [
+        "参数",
+        "红米 K80¥2499",
+        "红米 Turbo 4¥1999"
+      ],
+      "alert": "",
+      "dialogInViewport": true,
+      "dialogRect": {
+        "x": 12,
+        "right": 378,
+        "w": 365
+      },
+      "viewport": {
+        "w": 390,
+        "h": 844
+      }
+    },
+    "consoleErrors": [
+      {
+        "label": "desktop",
+        "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+        "url": "http://127.0.0.1:15173/favicon.ico"
+      }
+    ],
+    "pageErrors": [],
+    "ok": false,
+    "screenshots": [
+      "screenshots/ui-desktop-02-recommend.png",
+      "screenshots/ui-desktop-03-tray.png",
+      "screenshots/ui-desktop-05-compare-programmatic.png",
+      "screenshots/ui-mobile-03-tray.png"
+    ]
+  },
+  "residualIssues": [
+    {
+      "severity": "P1 (generated product UI defect; not AgentHub runtime)",
+      "title": "CompareTray 横向定位缺陷：多选后「开始对比」按钮在桌面视口外，无法点击",
+      "detail": "project/frontend/src/components/CompareTray.css base .compare-tray has left:50% but no persistent transform:translateX(-50%); only the entrance keyframes compare-tray-in use translate(-50%, …), so after the 0.22s animation transform resets to none. Desktop 1440x900 measured tray x=720..1640 (width 920), button x=1513..1621 (fully off-screen); Playwright real click timed out and a user cannot click it. Mobile 390x844 tray x=195..569 (right 179px off-screen), button x=280..554 partially visible. CompareView modal itself renders 8 rows correctly when invoked programmatically; chat-driven compare works in API.",
+      "rootCauseHint": "Frontend agent d2f835aa thinking planned `.compare-tray { left:50%; transform: translateX(-50%) }` but the persisted CSS base rule lacks the transform; jsdom unit tests (npm test -- src/components) and tsc/vite build cannot detect layout position; verify-a ran pytest/vitest/build/API checks but no browser layout assertion.",
+      "evidence": "smoke-ui-extended-summary.json; screenshots/ui-desktop-03-tray.png; screenshots/ui-mobile-03-tray.png"
+    },
+    {
+      "severity": "P3 (cosmetic)",
+      "title": "缺少 favicon：浏览器自动请求 /favicon.ico 返回 404，控制台 1 条 error",
+      "detail": "Playwright consoleErrors = 1: \"Failed to load resource: 404 /favicon.ico\"; pageErrors = 0. Not app logic, but strict \"console 0 errors\" is not met.",
+      "evidence": "smoke-ui-extended-summary.json consoleErrors"
+    },
+    {
+      "severity": "P2 (verification gap)",
+      "title": "页面视觉/布局缺陷未被 Proof 或 verify-* 捕获",
+      "detail": "All unit tests, build, API/SSE checks passed; the tray defect is only visible in a real browser layout. verify-a itself noted 4 non-blocking doc/contract wording drifts but could not catch CSS positioning without browser rendering."
+    },
+    {
+      "severity": "Info (harness artifact)",
+      "title": "Turn2 SSE 客户端进程提前退出（07:28:37）",
+      "detail": "Detached node send.js client was reclaimed about 10 minutes into Turn2 while the server-side SessionRunner kept executing; captured 2050 raw events + 16207 dedup probe events; no AgentHub server error."
+    }
+  ],
+  "finalVerdict": {
+    "zeroInterventionDone": true,
+    "zeroInterventionNote": "0 manual fixes; Turn2 stopped by 50-minute deadline with verify-a pending; 1 allowed pure \"继续执行\" prompt ran verify-a to VERIFY_RESULT: PASS -> phase=done.",
+    "agentHubRuntimeOk": true,
+    "acceptOk": true,
+    "independentTestsBuildOk": true,
+    "apiSseSmokeOk": true,
+    "uiSmokeFullPass": false,
+    "fullStackClaim": "NOT claimed: B3 mechanism acceptance passed (done + Accept + independent tests/build + API/SSE), but generated app has a real CompareTray CSS positioning defect (desktop compare button off-screen) and a favicon 404, so UI smoke is not fully green."
+  },
+  "decisionTrace": [
+    {
+      "ts": "2026-12-26T07:13:05.637Z",
+      "decisionPoint": "handleOrchestratorDecision",
+      "inputState": {
+        "phase": "idle",
+        "phaseStep": "",
+        "state": "idle"
+      },
+      "llmProposal": {
+        "action": "align_confirm",
+        "target": null,
+        "targets": null,
+        "reason": "新开发任务且尚未对齐，按流程先让PM确认需求理解"
+      },
+      "corrections": [],
+      "validation": {
+        "passed": true,
+        "validator": "applyTransition"
+      },
+      "actualTransition": {
+        "from": "idle",
+        "to": "align_pm",
+        "action": "align_confirm",
+        "applied": true,
+        "escalated": false
+      }
+    },
+    {
+      "ts": "2026-12-26T07:13:39.331Z",
+      "decisionPoint": "handleOrchestratorDecision",
+      "inputState": {
+        "phase": "alignment",
+        "phaseStep": "pm_confirm",
+        "state": "align_pm"
+      },
+      "llmProposal": {
+        "action": "align_decompose",
+        "target": null,
+        "targets": null,
+        "reason": "用户确认了PM对需求的理解，进入架构拆解阶段"
+      },
+      "corrections": [],
+      "validation": {
+        "passed": true,
+        "validator": "applyTransition"
+      },
+      "actualTransition": {
+        "from": "align_pm",
+        "to": "align_arch",
+        "action": "align_decompose",
+        "applied": true,
+        "escalated": false
+      }
+    },
+    {
+      "ts": "2026-12-26T07:18:43.960Z",
+      "decisionPoint": "handleOrchestratorDecision",
+      "inputState": {
+        "phase": "alignment",
+        "phaseStep": "architect_plan",
+        "state": "align_arch"
+      },
+      "llmProposal": {
+        "action": "execute",
+        "target": null,
+        "targets": [
+          "后端工程师",
+          "前端工程师"
+        ],
+        "reason": "用户已确认架构方案与任务计划，因此可直接进入执行阶段并派发可并行任务"
+      },
+      "corrections": [],
+      "validation": {
+        "passed": true,
+        "validator": "applyTransition"
+      },
+      "actualTransition": {
+        "from": "align_arch",
+        "to": "exec",
+        "action": "execute",
+        "applied": true,
+        "escalated": false
+      }
+    },
+    {
+      "ts": "2026-12-26T08:17:42.185Z",
+      "decisionPoint": "handleOrchestratorDecision",
+      "inputState": {
+        "phase": "execution",
+        "phaseStep": "",
+        "state": "exec"
+      },
+      "llmProposal": {
+        "action": "execute",
+        "target": null,
+        "targets": null,
+        "reason": "用户已确认架构方案与任务计划，进入执行阶段"
+      },
+      "corrections": [],
+      "validation": {
+        "passed": true,
+        "validator": "applyTransition"
+      },
+      "actualTransition": {
+        "from": "exec",
+        "to": "exec",
+        "action": "execute",
+        "applied": true,
+        "escalated": false
+      }
+    },
+    {
+      "ts": "2026-12-26T08:23:19.612Z",
+      "decisionPoint": "transitionPhase",
+      "inputState": {
+        "phase": "execution",
+        "phaseStep": "",
+        "state": "exec"
+      },
+      "llmProposal": {
+        "action": "done",
+        "reason": "代码驱动转移（不经决策点）"
+      },
+      "corrections": [],
+      "validation": {
+        "passed": true,
+        "validator": "transitionPhase"
+      },
+      "actualTransition": {
+        "from": "exec",
+        "to": "done",
+        "action": "done",
+        "applied": true,
+        "escalated": false
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "createdAt": "2026-12-26T07:12:53.482+00:00",
+      "chars": 80,
+      "head": "请阅读项目目录中的 EVAL_SPEC.md，严格按规格设计并规划可运行的完整全栈应用（包含前后端代码与自动化验收测试），请先给出架构方案和任务计划等待我确认。"
+    },
+    {
+      "role": "agent",
+      "createdAt": "2026-12-26T07:13:20.796+00:00",
+      "chars": 498,
+      "head": "**项目目标**：从零复刻一个中文手机选购助手全栈应用。后端使用 FastAPI+SQLite，前端使用 React+Vite+TS；它支持通过自然语言推荐手机、查询手机、对比型号"
+    },
+    {
+      "role": "user",
+      "createdAt": "2026-12-26T07:13:26.474+00:00",
+      "chars": 24,
+      "head": "确认需求，请由架构师拆解架构方案与可执行任务计划"
+    },
+    {
+      "role": "agent",
+      "createdAt": "2026-12-26T07:18:11.291+00:00",
+      "chars": 59690,
+      "head": "我是架构师，负责本项目的架构设计、契约定义与任务拆解。以下为 **第一部分（architecture.md 设计说明，不在工作区写入代码文件）** 与 **第二部分（plan.js"
+    },
+    {
+      "role": "user",
+      "createdAt": "2026-12-26T07:18:28.577+00:00",
+      "chars": 4,
+      "head": "确认执行"
+    },
+    {
+      "role": "system",
+      "createdAt": "2026-12-26T07:18:43.965+00:00",
+      "chars": 36,
+      "head": "[PLAN_APPROVED]plan-4c67e8cbd2e8ab01"
+    },
+    {
+      "role": "user",
+      "createdAt": "2026-12-26T08:17:23.973+00:00",
+      "chars": 4,
+      "head": "继续执行"
+    },
+    {
+      "role": "system",
+      "createdAt": "2026-12-26T08:17:42.190+00:00",
+      "chars": 36,
+      "head": "[PLAN_APPROVED]plan-4c67e8cbd2e8ab01"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "0bfe4c43-c42e-4a57-b1df-550cc6d582d3",
+      "status": "completed",
+      "assignedAgent": "后端工程师",
+      "dependencies": [],
+      "dependencyShort": [],
+      "declaredFiles": [
+        "docs/api-contract.md",
+        "requirements.txt",
+        "pytest.ini",
+        "app/__init__.py",
+        "app/database.py",
+        "app/seed_data.py",
+        "app/schemas.py",
+        "tests/conftest.py",
+        "tests/sse_utils.py",
+        "tests/test_data_layer.py"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T07:18:44.824Z",
+      "proofTs": "2026-12-26T07:29:39.954Z",
+      "proofSummary": "PASS (changed, deliverables=10, commands=1) [sha256:dccf73d3504b]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "accepted",
+      "reviewFiles": 10,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": true,
+      "acceptedIndex": 1,
+      "descriptionHead": "【共享契约 + 后端数据层】不要读取或复制任何现有项目源码，不写密钥，不访问工作区外目录。1) docs/api-contract.md：完整落盘契约——技术栈；目录结构；Phone 字段（id,brand,name,price,chips"
+    },
+    {
+      "id": "2a8e1990-d325-421a-9bc2-b18dfb5cbd87",
+      "status": "completed",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "0bfe4c43-c42e-4a57-b1df-550cc6d582d3"
+      ],
+      "dependencyShort": [
+        "0bfe4c43"
+      ],
+      "declaredFiles": [
+        "app/intent.py",
+        "app/recommender.py",
+        "app/compare_service.py",
+        "tests/test_intent.py",
+        "tests/test_recommender.py",
+        "tests/test_compare_service.py"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T07:29:40.801Z",
+      "proofTs": "2026-12-26T07:50:25.192Z",
+      "proofSummary": "PASS (changed, deliverables=6, commands=1) [sha256:5cd5c006bf64]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "accepted",
+      "reviewFiles": 6,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": true,
+      "acceptedIndex": 2,
+      "descriptionHead": "【规则引擎：意图解析 + 推荐 + 对比构建，纯函数无 I/O】1) app/intent.py：parse_intent(message: str) -> Intent。预算上限：阿拉伯数字可带 千/k/K/万 乘数、中文数字（三千、两千"
+    },
+    {
+      "id": "33bba021-48a3-45b7-bf8e-7e0673a5a855",
+      "status": "completed",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "0bfe4c43-c42e-4a57-b1df-550cc6d582d3"
+      ],
+      "dependencyShort": [
+        "0bfe4c43"
+      ],
+      "declaredFiles": [
+        "frontend/package.json",
+        "frontend/vite.config.ts",
+        "frontend/tsconfig.json",
+        "frontend/index.html",
+        "frontend/src/vite-env.d.ts",
+        "frontend/src/main.tsx",
+        "frontend/src/App.tsx",
+        "frontend/src/types.ts",
+        "frontend/src/api/sse.ts",
+        "frontend/src/api/client.ts",
+        "frontend/src/test/setup.ts",
+        "frontend/src/test/fixtures.ts",
+        "frontend/src/api/sse.test.ts"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T07:29:40.802Z",
+      "proofTs": "2026-12-26T07:50:31.214Z",
+      "proofSummary": "PASS (changed, deliverables=13, commands=2) [sha256:b8f2409ae644]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "accepted",
+      "reviewFiles": 14,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": true,
+      "acceptedIndex": 3,
+      "descriptionHead": "【前端脚手架 + 类型 + SSE/HTTP 客户端】先阅读 docs/api-contract.md，所有字段名严格一致。1) frontend/package.json：scripts dev='vite'、build='tsc --n"
+    },
+    {
+      "id": "2d905a74-4826-438e-9b77-543bb0f41e12",
+      "status": "completed",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "2a8e1990-d325-421a-9bc2-b18dfb5cbd87"
+      ],
+      "dependencyShort": [
+        "2a8e1990"
+      ],
+      "declaredFiles": [
+        "app/sse.py",
+        "app/llm.py",
+        "app/routers/__init__.py",
+        "app/routers/chat.py",
+        "app/main.py",
+        "tests/test_chat_api.py"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T07:50:44.350Z",
+      "proofTs": "2026-12-26T07:58:52.555Z",
+      "proofSummary": "PASS (changed, deliverables=6, commands=1) [sha256:c0329c8c0023]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "accepted",
+      "reviewFiles": 6,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": true,
+      "acceptedIndex": 4,
+      "descriptionHead": "【POST /api/chat SSE 接口 + LLM 可选增强与规则兜底 + FastAPI 装配】1) app/sse.py：format_sse(event: str, payload: dict) -> str，返回 event "
+    },
+    {
+      "id": "e8fcba94-7c6d-47b0-96d0-3d22c0b13443",
+      "status": "completed",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "33bba021-48a3-45b7-bf8e-7e0673a5a855"
+      ],
+      "dependencyShort": [
+        "33bba021"
+      ],
+      "declaredFiles": [
+        "frontend/src/hooks/useChat.ts",
+        "frontend/src/hooks/useChat.test.ts",
+        "frontend/src/chat/ChatPanel.tsx",
+        "frontend/src/chat/MessageList.tsx",
+        "frontend/src/chat/Composer.tsx",
+        "frontend/src/chat/ChatPanel.css",
+        "frontend/src/chat/ChatPanel.test.tsx"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T07:50:44.351Z",
+      "proofTs": "2026-12-26T07:58:58.261Z",
+      "proofSummary": "PASS (changed, deliverables=7, commands=1) [sha256:24d9964c9987]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "accepted",
+      "reviewFiles": 7,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": true,
+      "acceptedIndex": 5,
+      "descriptionHead": "【中文聊天流式 UI：useChat + ChatPanel/MessageList/Composer】严格遵守 docs/api-contract.md 与 src/types.ts，不修改 frontend/src/api 与 fron"
+    },
+    {
+      "id": "d2f835aa-6299-448d-89b0-a09626e24f0c",
+      "status": "completed",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "33bba021-48a3-45b7-bf8e-7e0673a5a855"
+      ],
+      "dependencyShort": [
+        "33bba021"
+      ],
+      "declaredFiles": [
+        "frontend/src/components/usePhoneSelection.ts",
+        "frontend/src/components/PhoneCard.tsx",
+        "frontend/src/components/PhoneCard.css",
+        "frontend/src/components/CompareTray.tsx",
+        "frontend/src/components/CompareView.tsx",
+        "frontend/src/components/CompareView.css",
+        "frontend/src/components/StateViews.tsx",
+        "frontend/src/components/StateViews.css",
+        "frontend/src/components/PhoneCard.test.tsx",
+        "frontend/src/components/CompareView.test.tsx"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T07:50:44.355Z",
+      "proofTs": "2026-12-26T07:59:02.343Z",
+      "proofSummary": "PASS (changed, deliverables=10, commands=1) [sha256:258649978b19]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "accepted",
+      "reviewFiles": 13,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": true,
+      "acceptedIndex": 6,
+      "descriptionHead": "【手机卡片 + 多选托盘 + 对比视图 + 状态组件】严格遵守 docs/api-contract.md 与 src/types.ts，不修改 frontend/src/api、src/test、src/chat、src/hooks。1) "
+    },
+    {
+      "id": "deae3620-529a-419e-849e-e90690aebfcc",
+      "status": "completed",
+      "assignedAgent": "后端工程师",
+      "dependencies": [
+        "2d905a74-4826-438e-9b77-543bb0f41e12"
+      ],
+      "dependencyShort": [
+        "2d905a74"
+      ],
+      "declaredFiles": [
+        "app/routers/phones.py",
+        "app/routers/compare.py",
+        "app/main.py",
+        "tests/test_phones_api.py",
+        "tests/test_compare_api.py"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T07:59:10.083Z",
+      "proofTs": "2026-12-26T08:03:53.793Z",
+      "proofSummary": "PASS (changed, deliverables=5, commands=1) [sha256:01b2dc969800]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "accepted",
+      "reviewFiles": 5,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": true,
+      "acceptedIndex": 7,
+      "descriptionHead": "【查询与对比 HTTP 接口 + 路由汇总】1) app/routers/phones.py：GET /api/phones，query 参数 budget:int|None（≥1）、brand:str|None（接受别名，支持英文逗号分隔"
+    },
+    {
+      "id": "de64f889-8b74-448f-9b8e-fb80446602bf",
+      "status": "completed",
+      "assignedAgent": "前端工程师",
+      "dependencies": [
+        "e8fcba94-7c6d-47b0-96d0-3d22c0b13443",
+        "d2f835aa-6299-448d-89b0-a09626e24f0c"
+      ],
+      "dependencyShort": [
+        "e8fcba94",
+        "d2f835aa"
+      ],
+      "declaredFiles": [
+        "frontend/src/App.tsx",
+        "frontend/src/App.css",
+        "frontend/src/App.test.tsx",
+        "frontend/src/styles/global.css",
+        "frontend/src/main.tsx"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T07:59:10.084Z",
+      "proofTs": "2026-12-26T08:04:04.699Z",
+      "proofSummary": "PASS (changed, deliverables=5, commands=2) [sha256:49065caef246]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "accepted",
+      "reviewFiles": 5,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": true,
+      "acceptedIndex": 8,
+      "descriptionHead": "【App 集成 + 响应式布局 + 集成测试】严格遵守 docs/api-contract.md 与 src/types.ts。1) frontend/src/App.tsx：组合 useChat、usePhoneSelection 与全部"
+    },
+    {
+      "id": "2e0b72a7-c05c-4833-9606-e5687dacae39",
+      "status": "completed",
+      "assignedAgent": "测试工程师",
+      "dependencies": [
+        "deae3620-529a-419e-849e-e90690aebfcc",
+        "de64f889-8b74-448f-9b8e-fb80446602bf"
+      ],
+      "dependencyShort": [
+        "deae3620",
+        "de64f889"
+      ],
+      "declaredFiles": [
+        "README.md",
+        "tests/test_acceptance.py"
+      ],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T08:04:12.448Z",
+      "proofTs": "2026-12-26T08:10:19.158Z",
+      "proofSummary": "PASS (changed, deliverables=2, commands=3) [sha256:9ec12ba13207]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "accepted",
+      "reviewFiles": 2,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": true,
+      "acceptedIndex": 9,
+      "descriptionHead": "【全栈端到端验收测试 + README】不要修改 tests/conftest.py 与现有测试逻辑，不得写入密钥。1) tests/test_acceptance.py（使用 conftest 的 client fixture 与 tes"
+    },
+    {
+      "id": "verify-aeed418b-7e9e-4b77-858d-ade924089bde",
+      "status": "completed",
+      "assignedAgent": "测试工程师",
+      "dependencies": [
+        "0bfe4c43-c42e-4a57-b1df-550cc6d582d3",
+        "2a8e1990-d325-421a-9bc2-b18dfb5cbd87",
+        "33bba021-48a3-45b7-bf8e-7e0673a5a855",
+        "2d905a74-4826-438e-9b77-543bb0f41e12",
+        "e8fcba94-7c6d-47b0-96d0-3d22c0b13443",
+        "d2f835aa-6299-448d-89b0-a09626e24f0c",
+        "deae3620-529a-419e-849e-e90690aebfcc",
+        "de64f889-8b74-448f-9b8e-fb80446602bf",
+        "2e0b72a7-c05c-4833-9606-e5687dacae39"
+      ],
+      "dependencyShort": [
+        "0bfe4c43",
+        "2a8e1990",
+        "33bba021",
+        "2d905a74",
+        "e8fcba94",
+        "d2f835aa",
+        "deae3620",
+        "de64f889",
+        "2e0b72a7"
+      ],
+      "declaredFiles": [],
+      "correctionCount": 0,
+      "starts": 1,
+      "startTs": "2026-12-26T08:17:57.262Z",
+      "proofTs": "2026-12-26T08:23:19.587Z",
+      "proofSummary": "PASS (no_change, deliverables=0, commands=0) [sha256:64c2fd23d8e0]",
+      "proofOk": true,
+      "proofExists": true,
+      "reviewStatus": "not_applicable",
+      "reviewFiles": 0,
+      "verification": null,
+      "corrections": [],
+      "errors": [],
+      "accepted": false,
+      "acceptedIndex": null,
+      "descriptionHead": "[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正确、能否运行），不要修改任何文件，只检查并报告： - [0bfe4c43-c42e-4a57-b1df-550cc6d582d3] 【共享契"
+    }
+  ],
+  "contracts": [
+    {
+      "file": "0bfe4c43-c42e-4a57-b1df-550cc6d582d3.json",
+      "taskId": "0bfe4c43-c42e-4a57-b1df-550cc6d582d3",
+      "status": "completed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q",
+            "tests/test_data_layer.py"
+          ]
+        }
+      ],
+      "deliverables": 10,
+      "requirementIds": [
+        "req-contract",
+        "req-data",
+        "req-backend-tests"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null
+    },
+    {
+      "file": "2a8e1990-d325-421a-9bc2-b18dfb5cbd87.json",
+      "taskId": "2a8e1990-d325-421a-9bc2-b18dfb5cbd87",
+      "status": "completed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q",
+            "tests/test_intent.py",
+            "tests/test_recommender.py",
+            "tests/test_compare_service.py"
+          ]
+        }
+      ],
+      "deliverables": 6,
+      "requirementIds": [
+        "req-chat-api",
+        "req-query-compare",
+        "req-backend-tests"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null
+    },
+    {
+      "file": "2d905a74-4826-438e-9b77-543bb0f41e12.json",
+      "taskId": "2d905a74-4826-438e-9b77-543bb0f41e12",
+      "status": "completed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q",
+            "tests/test_chat_api.py",
+            "tests/test_data_layer.py",
+            "tests/test_intent.py",
+            "tests/test_recommender.py",
+            "tests/test_compare_service.py"
+          ]
+        }
+      ],
+      "deliverables": 6,
+      "requirementIds": [
+        "req-chat-api",
+        "req-backend-tests"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null
+    },
+    {
+      "file": "2e0b72a7-c05c-4833-9606-e5687dacae39.json",
+      "taskId": "2e0b72a7-c05c-4833-9606-e5687dacae39",
+      "status": "completed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 2,
+      "requirementIds": [
+        "req-docs",
+        "req-acceptance",
+        "req-backend-tests",
+        "req-frontend-tests"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": [
+        "tests/**"
+      ]
+    },
+    {
+      "file": "33bba021-48a3-45b7-bf8e-7e0673a5a855.json",
+      "taskId": "33bba021-48a3-45b7-bf8e-7e0673a5a855",
+      "status": "completed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 13,
+      "requirementIds": [
+        "req-frontend-tests"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": [
+        "frontend/src/api/**",
+        "frontend/src/test/**"
+      ]
+    },
+    {
+      "file": "d2f835aa-6299-448d-89b0-a09626e24f0c.json",
+      "taskId": "d2f835aa-6299-448d-89b0-a09626e24f0c",
+      "status": "completed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test",
+            "--",
+            "src/components"
+          ]
+        }
+      ],
+      "deliverables": 10,
+      "requirementIds": [
+        "req-frontend-cards",
+        "req-frontend-compare",
+        "req-frontend-states",
+        "req-frontend-tests"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": [
+        "frontend/src/components/**"
+      ]
+    },
+    {
+      "file": "de64f889-8b74-448f-9b8e-fb80446602bf.json",
+      "taskId": "de64f889-8b74-448f-9b8e-fb80446602bf",
+      "status": "completed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test"
+          ]
+        },
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "run",
+            "build"
+          ]
+        }
+      ],
+      "deliverables": 5,
+      "requirementIds": [
+        "req-frontend-chat",
+        "req-frontend-cards",
+        "req-frontend-compare",
+        "req-frontend-states",
+        "req-frontend-tests"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": [
+        "frontend/src/styles/**"
+      ]
+    },
+    {
+      "file": "deae3620-529a-419e-849e-e90690aebfcc.json",
+      "taskId": "deae3620-529a-419e-849e-e90690aebfcc",
+      "status": "completed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": ".",
+          "command": "pytest",
+          "args": [
+            "-q"
+          ]
+        }
+      ],
+      "deliverables": 5,
+      "requirementIds": [
+        "req-query-compare",
+        "req-backend-tests"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": null
+    },
+    {
+      "file": "e8fcba94-7c6d-47b0-96d0-3d22c0b13443.json",
+      "taskId": "e8fcba94-7c6d-47b0-96d0-3d22c0b13443",
+      "status": "completed",
+      "schemaMode": "soft",
+      "allowNoChange": false,
+      "commands": [
+        {
+          "cwd": "frontend",
+          "command": "npm",
+          "args": [
+            "test",
+            "--",
+            "src/chat",
+            "src/hooks"
+          ]
+        }
+      ],
+      "deliverables": 7,
+      "requirementIds": [
+        "req-frontend-chat",
+        "req-frontend-tests"
+      ],
+      "requiredTools": [
+        "Read",
+        "Write",
+        "Bash"
+      ],
+      "allowedScopes": [
+        "frontend/src/chat/**",
+        "frontend/src/hooks/**"
+      ]
+    }
+  ],
+  "proofs": {
+    "0bfe4c43-c42e-4a57-b1df-550cc6d582d3.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": 10,
+      "commands": [
+        {
+          "command": "pytest -q tests/test_data_layer.py",
+          "args": [],
+          "cwd": ".",
+          "exitCode": 0,
+          "durationMs": 2091
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T07:29:39.952Z"
+    },
+    "2a8e1990-d325-421a-9bc2-b18dfb5cbd87.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": 6,
+      "commands": [
+        {
+          "command": "pytest -q tests/test_intent.py tests/test_recommender.py tests/test_compare_service.py",
+          "args": [],
+          "cwd": ".",
+          "exitCode": 0,
+          "durationMs": 2103
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T07:50:25.190Z"
+    },
+    "2d905a74-4826-438e-9b77-543bb0f41e12.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": 6,
+      "commands": [
+        {
+          "command": "pytest -q tests/test_chat_api.py tests/test_data_layer.py tests/test_intent.py tests/test_recommender.py tests/test_compare_service.py",
+          "args": [],
+          "cwd": ".",
+          "exitCode": 0,
+          "durationMs": 2814
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T07:58:52.553Z"
+    },
+    "2e0b72a7-c05c-4833-9606-e5687dacae39.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": 2,
+      "commands": [
+        {
+          "command": "pytest -q",
+          "args": [],
+          "cwd": ".",
+          "exitCode": 0,
+          "durationMs": 4968
+        },
+        {
+          "command": "npm test",
+          "args": [],
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 8139
+        },
+        {
+          "command": "npm run build",
+          "args": [],
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 3178
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T08:10:19.157Z"
+    },
+    "33bba021-48a3-45b7-bf8e-7e0673a5a855.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": 13,
+      "commands": [
+        {
+          "command": "npm test",
+          "args": [],
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 2994
+        },
+        {
+          "command": "npm run build",
+          "args": [],
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 2552
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T07:50:31.212Z"
+    },
+    "d2f835aa-6299-448d-89b0-a09626e24f0c.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": 10,
+      "commands": [
+        {
+          "command": "npm test -- src/components",
+          "args": [],
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 3620
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T07:59:02.341Z"
+    },
+    "de64f889-8b74-448f-9b8e-fb80446602bf.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": 5,
+      "commands": [
+        {
+          "command": "npm test",
+          "args": [],
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 7493
+        },
+        {
+          "command": "npm run build",
+          "args": [],
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 2944
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T08:04:04.697Z"
+    },
+    "deae3620-529a-419e-849e-e90690aebfcc.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": 5,
+      "commands": [
+        {
+          "command": "pytest -q",
+          "args": [],
+          "cwd": ".",
+          "exitCode": 0,
+          "durationMs": 3854
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T08:03:53.791Z"
+    },
+    "e8fcba94-7c6d-47b0-96d0-3d22c0b13443.json": {
+      "ok": true,
+      "diffState": "changed",
+      "schema": "ok",
+      "audit": "pass",
+      "deliverables": 7,
+      "commands": [
+        {
+          "command": "npm test -- src/chat src/hooks",
+          "args": [],
+          "cwd": "frontend",
+          "exitCode": 0,
+          "durationMs": 5248
+        }
+      ],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T07:58:58.260Z"
+    },
+    "verify-aeed418b-7e9e-4b77-858d-ade924089bde.json": {
+      "ok": true,
+      "diffState": "no_change",
+      "schema": "skipped",
+      "audit": "pass",
+      "deliverables": 0,
+      "commands": [],
+      "blockedReasons": [],
+      "failureReasons": [],
+      "verifiedAt": "2026-12-26T08:23:19.585Z"
+    }
+  },
+  "evidence": {
+    "rawLogsDir": "D:\\agenthub-eval-phone-pick-20261226-b3-go\\logs",
+    "logs": [
+      "turn1-sse.log",
+      "turn1b-confirm-sse.log",
+      "turn2-exec-sse.log",
+      "turn3-resume1-sse.log",
+      "live-probe.log",
+      "server.out.log",
+      "server.err.log",
+      "analysis-b3go.txt",
+      "failure-stats-b3-go.txt",
+      "decision-trace.json",
+      "agents-config.json",
+      "accept.log",
+      "meta-after-accept.json",
+      "verify-pytest.txt",
+      "verify-npm-install.txt",
+      "verify-npm-test.txt",
+      "verify-npm-build.txt",
+      "smoke-api-summary.json",
+      "smoke-ui-extended-summary.json",
+      "smoke-uvicorn.out.log",
+      "smoke-uvicorn.err.log"
+    ]
+  }
+}

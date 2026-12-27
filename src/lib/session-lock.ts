@@ -37,7 +37,11 @@ interface SessionMutex {
   waiters: Waiter[]
 }
 
-const sessionMutexes = new Map<string, SessionMutex>()
+const globalForLock = globalThis as unknown as {
+  __agenthubSessionMutexes?: Map<string, SessionMutex>
+}
+const sessionMutexes =
+  globalForLock.__agenthubSessionMutexes ?? (globalForLock.__agenthubSessionMutexes = new Map<string, SessionMutex>())
 
 /** 是否有请求持有/排队该会话锁（delete/stop 用它判断业务是否收敛）。 */
 export function isSessionLocked(sessionId: string): boolean {

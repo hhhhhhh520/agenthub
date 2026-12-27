@@ -108,12 +108,11 @@ describe('callLLMForAnalysis', () => {
     await expect(callLLMForAnalysis('test')).rejects.toThrow('LLM returned empty response')
   })
 
-  it('collects error chunks as result', async () => {
+  it('throws on error chunks instead of returning error text as analysis', async () => {
     mockAdapterSend.mockImplementation(async function* () {
       yield { type: 'error', content: 'something went wrong' }
     })
-    const result = await callLLMForAnalysis('test')
-    expect(result).toBe('something went wrong')
+    await expect(callLLMForAnalysis('test')).rejects.toThrow('something went wrong')
   })
 })
 
@@ -264,6 +263,8 @@ describe('executeSingleAgent', () => {
     // 单 Agent 入口：tools 既进软提示，也进 adapter 硬白名单
     const connectCall = mockAdapterConnect.mock.calls[0][0]
     expect(connectCall.allowedTools).toEqual(['bash', 'read'])
+    expect(connectCall.systemPrompt).toContain('PM')
+    expect(connectCall.systemPrompt).toContain('sp')
   })
 })
 
@@ -294,6 +295,8 @@ describe('executeTaskBatch', () => {
     const connectCall = mockAdapterConnect.mock.calls[0][0]
     expect(connectCall.allowedTools).toEqual(['Read', 'Grep'])
     expect(connectCall.permissionMode).toBe('auto')
+    expect(connectCall.systemPrompt).toContain('PM')
+    expect(connectCall.systemPrompt).toContain('sp')
   })
 
   it('P1-02: 批次空 tools 保持不限制（allowedTools undefined）', async () => {
@@ -412,6 +415,16 @@ describe('executeTaskBatch', () => {
 })
 
 describe('runDiscussion', () => {
+  it('passes the session workDir into discussion connections (ACP requires cwd)', async () => {
+    const agents = [{ name: 'PM', systemPrompt: 'sp', platform: 'opencode' }]
+    await runDiscussion('topic', agents, 1, vi.fn(), 's1', '/project')
+    expect(mockAdapterConnect).toHaveBeenCalledWith(expect.objectContaining({
+      platform: 'opencode',
+      workDir: '/project',
+      chatSessionId: 's1',
+      systemPrompt: expect.stringContaining('PM'),
+    }))
+  })
   it('ISSUE-027: agent 回复=CLI 合成错误 → 真实错误文本进 skipMsg，不当观点消费', async () => {
     mockAdapterSend.mockImplementation(async function* () {
       yield { type: 'text', content: 'Failed to authenticate. API Error: 401 The API key format is incorrect. Request id: 0217ab' }

@@ -18,7 +18,7 @@ Do not open a public issue with API keys, tokens, or ready-to-run exploit detail
 Please include:
 
 - affected commit or version, and operating system;
-- platform and permission mode (`claude-code` / `opencode`, `default` / `auto`);
+- platform and permission mode (`claude-code` / `opencode` / `codex`, `default` / `auto`);
 - minimal reproduction steps;
 - impact and the trust boundary crossed;
 - relevant logs with secrets redacted.

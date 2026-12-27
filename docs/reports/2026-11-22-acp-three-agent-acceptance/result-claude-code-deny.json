@@ -1,0 +1,200 @@
+{
+  "platform": "claude-code",
+  "behavior": "deny",
+  "sessionId": "76b49d31-ec21-403b-b4d3-63d69ff23c8a",
+  "permissionCount": 1,
+  "fileExists": false,
+  "content": "",
+  "stopSent": false,
+  "eventTypes": [
+    "status",
+    "session",
+    "status",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "thinking",
+    "tool_use",
+    "tool_result",
+    "tool_result",
+    "permission_request",
+    "tool_result",
+    "text",
+    "status",
+    "done"
+  ],
+  "events": [
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " file.\n\nLet me write",
+      "seq": 24
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " the file.",
+      "seq": 25
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "\n\nWorking directory: C:\\Users",
+      "seq": 26
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "\\18387\\AppData",
+      "seq": 27
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "\\Local\\Temp\\op",
+      "seq": 28
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "encode\\agenth",
+      "seq": 29
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "ub-acp-",
+      "seq": 30
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "20261122-run",
+      "seq": 31
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "12\\project\n\nWrite to",
+      "seq": 32
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " permission-ok.txt with",
+      "seq": 33
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": " \"hello\".",
+      "seq": 34
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "thinking",
+      "content": "\n\nThen reply only DONE.",
+      "seq": 35
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_use",
+      "content": "Preparing file…",
+      "data": {
+        "toolName": "Preparing file…",
+        "toolInput": {}
+      },
+      "seq": 36
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_result",
+      "content": "tool update",
+      "data": {
+        "toolName": "Write C:\\Users\\18387\\AppData\\Local\\Temp\\opencode\\agenthub-acp-20261122-run12\\project\\permission-ok.txt"
+      },
+      "seq": 37
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_result",
+      "content": "tool update",
+      "data": {
+        "toolName": "tool"
+      },
+      "seq": 38
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "permission_request",
+      "content": "",
+      "data": {
+        "requestId": "acp-181da90a-8ac8-4c96-8e6c-669c8ca41fe9",
+        "toolName": "Write C:\\Users\\18387\\AppData\\Local\\Temp\\opencode\\agenthub-acp-20261122-run12\\project\\permission-ok.txt",
+        "toolInput": {
+          "file_path": "C:\\Users\\18387\\AppData\\Local\\Temp\\opencode\\agenthub-acp-20261122-run12\\project\\permission-ok.txt",
+          "content": "hello"
+        }
+      },
+      "seq": 39
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "tool_result",
+      "content": "```\nUser refused permission to run tool\n```",
+      "data": {
+        "toolName": "tool"
+      },
+      "seq": 40
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "text",
+      "content": "DONE"
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "status",
+      "content": "completed:end_turn"
+    },
+    {
+      "agentId": "测试工程师",
+      "type": "done",
+      "content": "DONE",
+      "data": {
+        "quality": "good"
+      }
+    }
+  ]
+}

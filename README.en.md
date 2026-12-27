@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1689%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1813%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -25,30 +25,32 @@ English | [简体中文](README.md)
 
 ## What it is
 
-AgentHub is a local-first workspace where you describe a task in chat and an Orchestrator assembles a team of role agents — PM, architect, frontend, backend, test, and design — to work on a real repository. Each agent runs through the Claude Code CLI or the OpenCode CLI.
+AgentHub is a local-first workspace where you describe a task in chat and an Orchestrator assembles a team of role agents — PM, architect, frontend, backend, test, and design — to work on a real repository. Each agent runs over ACP v1 (Claude Code, OpenCode, or Codex).
 
 It is not a model and not an IDE. It is the **orchestration and boundary layer above agent CLIs**: agent selection, task decomposition, serialized execution, file-boundary audits, permission approvals, and retries.
 
 ## Who it is for
 
-- Developers already using Claude Code or OpenCode who want multiple agents to collaborate on one repository.
-- Windows users: the test suite runs on `windows-latest`, and the adapters handle npm `.cmd` shims, `shell:true`, and process-tree cleanup.
-- **Not yet** for multi-tenant, enterprise-permission, or public deployments. The current app is single-user, local, and has no authentication.
+- Developers already using Claude Code, OpenCode, or Codex who want multiple agents to collaborate on one repository.
+- Windows users: the test suite runs on `windows-latest`, and the adapters handle npm `.cmd` shims and Windows process-tree / CWD orphan cleanup.
+- **Not yet** for multi-tenant SaaS, enterprise SSO/RBAC, or raw public-internet exposure. An optional LAN access gate (`AGENTHUB_ACCESS_TOKEN` / `AGENTHUB_READONLY_TOKEN`) is built in for 2–5 person local/LAN teams.
 
 ## What it does
 
 - **Multi-agent orchestration** — seven preset agents (including the Orchestrator); group chat, 1:1 chat, and @mentions.
 - **Alignment before execution** — PM confirms scope, the architect decomposes tasks, and agents ask clarifying questions. Three failed decompositions stop for human input.
-- **Contract v1** — `<authoritative_input>`, `declaredFiles`, and `outputSchema` make agent-to-agent handoffs explicit instead of prompt-only.
-- **File-boundary audits** — a shadow-git diff after each batch. Undeclared sensitive paths fail the whole batch; ordinary out-of-scope changes are warnings, and shared files are never auto-deleted.
-- **Two CLI adapters** — Claude Code and OpenCode behind one interface, with tool allowlists, `default`/`auto` permission modes, process pooling, and config fingerprinting.
-- **Role identity & permission guardrails** — agents speak as their role instead of the CLI; OpenCode sessions use auto mode, and identity/platform changes reset stale CLI sessions.
+- **Task Contracts & Proof of Done (Phase 2.9 / 2.10 P0)** — architect plans compile into validated `TaskContract` files (checking requirement coverage, role tool capabilities, overlapping-file order, acceptance-command satisfiability — test commands must declare matching-ecosystem test files, builds must declare `package.json`/Vite `index.html` — and non-overlapping `allowedScopes` for parallel tasks; fail-closed `PLAN_INVALID`); U14 tasks transition `pending → in_progress → reviewing → completed` only after deliverables, tri-state diff, empty `blocked_reason`, schema (soft by default, explicit hard opt-in), and real acceptance command exit codes pass and persist `proof.json`; regular failures keep the worktree + CLI session for incremental repair and repeated identical failure fingerprints stop-loss as `failed`; unified process-tree + worktree teardown in `u14/lifecycle.ts` excludes short generic task IDs and host ancestor processes.
+- **File-boundary audits** — a shadow-git diff after each batch. Undeclared sensitive paths fail the whole batch; ordinary out-of-scope files are warned/quarantined (never deleted), and shared project files are never auto-deleted.
+- **Task-level isolation, topological Accept All & Mid-flight Steer (on by default)** — tasks run in private git worktrees; Accept writes back to `projectDir` with per-task Diff/Reject/Rollback or one-click topological `Accept All` (optionally creating a clean Git delivery branch, committing accepted files, and opening a PR with `proof.json` summaries); lock-free Mid-flight Steer lets you queue or dismiss corrective instructions while a run is active. Set `AGENTHUB_U14_ISOLATION=off` to fall back.
+- **Run ledger, project memory & small-team sharing (`/team`)** — inspect immutable attempts, ACP token/duration telemetry, budget circuit-breaking, 90m configurable deadlines, and `.agenthub/{MEMORY.md,skills/*.md}` + cross-session lessons from the task panel; `/team` provides optional LAN admin/readonly token gating, secret-stripped repo team config import/export (`.agenthub/team-config.json`), and signed Feishu/DingTalk/Slack/generic Webhooks.
+- **Three assistants over ACP (the only transport)** — Claude Code, OpenCode and Codex share one ACP v1 interface. The legacy Claude/OpenCode CLI adapters and the `AGENTHUB_AGENT_TRANSPORT` switch were removed. Adapters live outside the project and are never downloaded at startup.
+- **Role identity & permission guardrails** — agents speak as their role instead of the CLI; ACP supports per-write confirmation with default/auto modes. Identity/platform changes reset stale sessions.
 - **Session management** — search, project/time grouping, rename, auto-title from the first request, and bulk archive/delete.
-- **Readable tasks & system events** — batched task progress with system checks separated, warnings consolidated into a system-event drawer, and downloadable traces. Legacy system copy is marked as historical while the raw record stays intact.
+- **Readable tasks, DAG flow & Quiet Studio UI** — batched task progress with an interactive zero-dependency SVG DAG graph (transitive-edge folding, zoomable panoramic dialog, clickable Diff/trace/redo), resizable/collapsible right panel, display-layer architect plan confirmation cards with one-click team critique / approve buttons, wide split/unified highlighted task Diff viewer, system-event drawer, and downloadable traces.
 - **Guided onboarding** — a setup checklist, example prompts in an empty workspace, alignment-flow explanation, and a first-deliverable hint.
 - **Stop and recover** — one session runs serially; stop/delete cancels work and waits for real process exit; failed or blocked tasks can be edited, retried, and cascaded downstream.
-- **Streaming and replay** — SSE output with persisted process events and sequence-based replay after reconnect.
-- **Inline artifacts** — code blocks, web preview, file cards, diffs with accept/reject, and a Monaco editor.
+- **Streaming and replay** — sessions keep running in the background. Reconnect after a refresh or open the same session in another tab to follow live progress.
+- **Inline outputs & task review** — code blocks and attachment file cards in chat; code diffs use task-level U14 Diff / Accept / Reject / Rollback (on by default; set `AGENTHUB_U14_ISOLATION=off` to fall back).
 
 ## Quick start
 
@@ -70,8 +72,8 @@ Open http://localhost:3000. The first run opens a Setup Wizard for the CLI and a
 
 ## Security model
 
-- **No API authentication by design.** The app is single-user and local. `npm run dev` binds to `127.0.0.1`; do not expose it with `npm start`, a LAN address, or a tunnel before adding authentication.
-- **Agents have real file and command access.** They read and write files and run commands in the project directory you select. Claude Code can start in `default` mode; OpenCode is headless and cannot prompt per action, so OpenCode sessions are forced to `auto` with an explicit warning. Only use trusted repositories.
+- **Local passwordless by default; optional LAN access gate.** `npm run dev` binds to `127.0.0.1`; before binding `0.0.0.0` on a LAN, set `AGENTHUB_ACCESS_TOKEN` (and optional `AGENTHUB_READONLY_TOKEN`) to enforce signed HttpOnly Cookie / Bearer auth and 403 write blocks for read-only viewers. Do not expose directly to the public internet.
+- **Agents have real file and command access.** They read and write files and run commands in the project directory you select; Claude Code, OpenCode and Codex all support `default` per-write confirmation or `auto`. Only use trusted repositories.
 - **Do not post secrets.** Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue with API keys or exploit details. See the [threat model](docs/security/threat-model.md) for trust boundaries and accepted risks.
 
 ## How it works
@@ -83,11 +85,11 @@ Next.js app (SSE)
   |-- Orchestrator: align -> DAG decomposition -> batched execution -> boundary audit -> verify/correct
   |-- Contract v1: authoritative input / declaredFiles / outputSchema / CLI session
   |-- Session lock & cancellation: serial execution, confirmed process exit on stop/delete
-  |-- Adapters: Claude Code CLI / OpenCode CLI (NDJSON)
-  `-- MCP server: read_artifact / list_files / list_tasks / post_message / read_messages
+  |-- Adapters: unified ACP v1 (Claude Code / OpenCode / Codex)
+  `-- MCP server: read_artifact / list_files / list_tasks / post_message / read_messages / submit_task_result
 ```
 
-Stack: Next.js 16 · TypeScript · TailwindCSS 4 + shadcn/ui · Prisma 7 + SQLite · Monaco.
+Stack: Next.js 16 · TypeScript · TailwindCSS 4 + shadcn/ui · Prisma 7 + SQLite · ACP SDK.
 
 ## Testing and CI
 
@@ -96,20 +98,28 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2026-11-04): **161 test files, 1,689 passed / 3 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on every push and pull request.
+Baseline (2026-12-26): **207 test files (205 passed / 2 skipped), 1,813 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on pushes to `master` and pull requests.
 
 ## Status and roadmap
 
-- [x] Multi-agent orchestration, Contract v1, file-boundary audits, dual CLI adapters
+- [x] Multi-agent orchestration, Contract v1, file-boundary audits, unified ACP three-assistant transport, U14 isolation + topological branch Accept All, Mid-flight Steer, Phase 2.9/2.10 Proof of Done + B4-Go full-stack E2E pass, and small-team LAN gate / template sharing / Webhooks
+- [ ] macOS and Linux validation + one-command / Docker packaging
+- [ ] Optional container / resource sandbox (Docker / Windows Job Object) and 3-platform mixed eval
 - [ ] v0.1.0 GitHub Release with install and upgrade notes
-- [ ] Multi-user isolation and authentication (required before team or public deployments)
-- [ ] macOS and Linux validation
 
 ## Docs
 
+- [Start here](docs/START-HERE.md) (Chinese) — call chain, must-read files, where to change what
+- [Glossary](docs/GLOSSARY.md) (Chinese) — states, events, workflow terms
+- [Feature truth](docs/FEATURE-TRUTH.md) (Chinese) — evidence and known gaps
 - [Contract v1](docs/discussions/agenthub-contract-v1.md)
 - [3-minute demo video](docs/demo/agenthub-demo-3min.mp4) (2:03, Chinese narration)
 - [3-minute demo script](docs/demo-3min.md)
+- [Next-stage TODO](docs/TODO-NEXT.md) (Chinese) — Phase 2.7–2.10, 30-item chassis hardening, Accept All / Mid-flight Steer, [B4-Go zero-intervention full-stack E2E pass](docs/reports/2026-12-26-phase210-ab-eval-b4-go/README.md), and small-team LAN pack landed
+- [Task execution contract](docs/design/task-execution-contract.md) (Chinese) — TaskContract / Plan Compiler / Proof of Done / Resource Ownership ([Phase 2.9 3-model re-eval](docs/reports/2026-12-06-phase29-three-model-eval/README.md))
+- [ACP three-assistant acceptance](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) (Chinese) — normal/U14 mixed, per-write approval, failure/redo, stop, refresh recovery, Chinese paths, rename, discussion; Codex arbitrary tool whitelist accepted as a documented difference (option C)
+- [ACP three-assistant transport](docs/design/acp-agent-transport.md) (Chinese) — shared ACP v1, resume ids, permissions/stop/MCP, capability differences
+- [U14 isolated workspace](docs/design/u14-isolated-workspace.md) (Chinese) — implemented and accepted 3/3, on by default; `AGENTHUB_U14_ISOLATION=off` is the escape hatch
 - [v2 design decisions](docs/design/agenthub-v2-design-decisions.md)
 - [Workspace and permissions](docs/design/workspace-and-permissions.md)
 - [Issue log](issues/)

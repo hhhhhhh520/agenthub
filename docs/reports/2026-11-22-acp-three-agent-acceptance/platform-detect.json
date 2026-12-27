@@ -1,0 +1,25 @@
+﻿{
+    "platform":  "claude-code",
+    "cliAvailable":  true,
+    "defaultModel":  "",
+    "platforms":  [
+                      {
+                          "platform":  "claude-code",
+                          "executable":  "C:\\Users\\18387\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+                          "version":  "2.1.316 (Claude Code)",
+                          "acpAvailable":  true
+                      },
+                      {
+                          "platform":  "opencode",
+                          "executable":  "C:\\Users\\18387\\.opencode\\bin\\opencode.exe",
+                          "version":  "opencode v2.3.2",
+                          "acpAvailable":  true
+                      },
+                      {
+                          "platform":  "codex",
+                          "executable":  "C:\\Users\\18387\\AppData\\Local\\OpenAI\\Codex\\bin\\5449c1f0f26f1f98\\codex.exe",
+                          "version":  "codex-cli 0.167.0-alpha.3.2",
+                          "acpAvailable":  true
+                      }
+                  ]
+}

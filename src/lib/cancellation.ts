@@ -9,7 +9,11 @@
  *   让仍在跑的旧执行重新 spawn。
  */
 
-const controls = new Map<string, AbortController>()
+const globalForCancel = globalThis as unknown as {
+  __agenthubCancelControls?: Map<string, AbortController>
+}
+const controls =
+  globalForCancel.__agenthubCancelControls ?? (globalForCancel.__agenthubCancelControls = new Map<string, AbortController>())
 
 export class SessionCancelledError extends Error {
   readonly code = 'SESSION_CANCELLED' as const

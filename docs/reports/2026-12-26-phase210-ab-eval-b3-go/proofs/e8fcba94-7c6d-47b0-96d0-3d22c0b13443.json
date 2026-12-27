@@ -1,0 +1,78 @@
+{
+  "ok": true,
+  "contractHash": "43a2647b9238989793222c6ba8fbd3bd1074e5d0bb5d0e0039a45fbcef032e80",
+  "diffState": "changed",
+  "deliverables": [
+    {
+      "path": "frontend/src/hooks/useChat.ts",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/hooks/useChat.test.ts",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/ChatPanel.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/MessageList.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/Composer.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/ChatPanel.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    },
+    {
+      "path": "frontend/src/chat/ChatPanel.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true,
+      "exists": true,
+      "changed": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "npm test -- src/chat src/hooks",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "durationMs": 5248,
+      "required": true,
+      "outputSummary": "> phonepick-frontend@1.0.0 test\n> vitest run src/chat src/hooks\n\n\n RUN  v2.1.8 D:/agenthub-eval-phone-pick-20261226-b3-go/workspaces/7428993e-0ecf-4d37-a387-c1c77a4b7535/tasks/e8fcba94-7c6d-47b0-96d0-3d22c0b13443/frontend\n\n ✓ src/hooks/useChat.test.ts (15 tests) 25ms\n ✓ src/chat/ChatPanel.test.tsx (20 tests) 2172ms\n   ✓ ChatPanel 输入与发送 > 输入文本后点击发送按钮触发 onSend，并清空输入框 359ms\n   ✓ ChatPanel 输入与发送 > 输入文本后按 Enter 发送；Shift+Enter 只换行不发送 639ms\n\n Test Files  2 passed (2)\n      Tests  35 passed (35)\n   Start at  23:58:53\n   Duration  3.79s (transform 124ms, setup 650ms, collect 250ms, tests 2.20s, environment 1.45s, prepare 304ms)"
+    }
+  ],
+  "schema": "ok",
+  "audit": "pass",
+  "blockedReasons": [],
+  "failureReasons": [],
+  "verifiedAt": "2026-12-26T07:58:58.260Z"
+}

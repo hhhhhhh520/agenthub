@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "taskId": "4b21521f-e1e1-4b9b-92f9-bd0e96151d92",
+  "requirementIds": [
+    "req-backend-recommend",
+    "req-backend-tests"
+  ],
+  "intent": {
+    "goal": "实现 POST /api/chat 的 SSE 流式接口。app/services/session.py：进程内会话存储 get_or_create_session(session_id|None)->(session_id, created)、get_state/save_state（最近 intent、推荐 ids、历史轮次）。app/services/compare.py：按契约先实现 build_compare(phones)（T5 将补全，本任务只保证 chat compare 分支可用：8 个维度、best_ids、summary）。app/api/__init__.py；app/api/chat.py：APIRouter(prefix='/api')，POST /chat，ChatRequest（message 1..500）；StreamingResponse(media_type='text/event-stream', headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})；每帧严格为 f'event: {name}\\ndata: {json.dumps(data, ensure_ascii=False)}\\n\\n'。顺序：session → intent → 分支 → done。分支：对比且 compare_ids≥2 → compare(CompareResponse) → content → done；对比匹配<2 → question(reason='compare_target_missing', suggestions 含真实机型名) → content → done；推荐且预算/品牌/场景全缺失 → question(reason='need_clarify') → content → done；推荐有结果 → phones {phones,total_candidates} → content → done；推荐无结果 → question(reason='no_match', text 含具体数字, suggestions 为可发送问句) → content → done，且不得发送 phones 事件。content 按句切分多帧，每帧 {delta, text(累积全文), index, final}，末帧 delta='' 且 final=true。若 llm.is_llm_enabled() 尝试 LLM 重写解释并捕获全部异常回退规则文本，done.fallback_used 反映是否兜底。整体 try/except：异常发 error 事件后仍发 done，接口不得 503。app/main.py 挂载 chat router。tests/test_chat_api.py：自写 SSE 解析，断言事件序列、预算硬约束、小米/红米过滤、预算 1000 得 question 且无 phones、session_id 复用、对比问句触发 compare、LLM 抛异常仍 200 且 fallback_used=true、空 message 返回 422。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "app/services/session.py",
+      "app/services/compare.py",
+      "app/api/__init__.py",
+      "app/api/chat.py",
+      "app/main.py",
+      "tests/test_chat_api.py"
+    ],
+    "allowedScopes": [
+      "app/api/**",
+      "tests/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "app/services/session.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/services/compare.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/__init__.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/api/chat.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "app/main.py",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "tests/test_chat_api.py",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": ".",
+        "command": "pytest",
+        "args": [
+          "-q"
+        ],
+        "timeoutMs": 120000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}

@@ -29,8 +29,9 @@ export interface TaskBoardCounts {
   system: number
 }
 
-export function isSystemTask(description: string): boolean {
-  return description.trimStart().startsWith(SYSTEM_TASK_PREFIX)
+export function isSystemTask(description: string, id?: string): boolean {
+  // Description is editable via redo; `verify-` is the stable identity.
+  return id?.startsWith('verify-') === true || description.trimStart().startsWith(SYSTEM_TASK_PREFIX)
 }
 
 export function parseTaskDependencies(raw: string | null | undefined): string[] {
@@ -112,8 +113,8 @@ export function splitTaskBoard<T extends TaskBoardTask>(tasks: T[]): {
   systemTasks: T[]
 } {
   return {
-    batches: deriveTaskBatches(tasks.filter(task => !isSystemTask(task.description))),
-    systemTasks: tasks.filter(task => isSystemTask(task.description)),
+    batches: deriveTaskBatches(tasks.filter(task => !isSystemTask(task.description, task.id))),
+    systemTasks: tasks.filter(task => isSystemTask(task.description, task.id)),
   }
 }
 
@@ -121,7 +122,7 @@ function countStatuses(tasks: TaskBoardTask[]) {
   return {
     total: tasks.length,
     done: tasks.filter(task => task.status === 'completed').length,
-    running: tasks.filter(task => task.status === 'in_progress').length,
+    running: tasks.filter(task => task.status === 'in_progress' || task.status === 'reviewing').length,
     pending: tasks.filter(task => task.status === 'pending').length,
     failed: tasks.filter(task => task.status === 'failed').length,
     blocked: tasks.filter(task => task.status === 'blocked').length,
@@ -134,7 +135,7 @@ export function summarizeTasks(tasks: TaskBoardTask[]) {
 
 /** 主进度只统计用户任务；系统校验单独一组，不稀释 3/3。 */
 export function summarizeTaskBoard(tasks: TaskBoardTask[]): TaskBoardCounts {
-  const userTasks = tasks.filter(task => !isSystemTask(task.description))
+  const userTasks = tasks.filter(task => !isSystemTask(task.description, task.id))
   return {
     ...countStatuses(userTasks),
     system: tasks.length - userTasks.length,

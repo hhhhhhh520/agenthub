@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
+import { platformLabel } from "@/lib/adapter/transport"
 
 interface Agent {
   id: string
@@ -111,7 +112,7 @@ export default function AgentDetailPage() {
           <p className="text-xs text-muted-foreground">{agent.expertise}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-xs">{agent.platform === 'opencode' ? 'OpenCode' : 'Claude Code'}</Badge>
+          <Badge variant="outline" className="text-xs">{platformLabel(agent.platform)}</Badge>
           <Badge variant="outline" className="text-xs">{displayModel}</Badge>
         </div>
       </div>
@@ -168,7 +169,7 @@ export default function AgentDetailPage() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="text-xs text-muted-foreground mb-1 block">平台</label>
-              <div className="text-sm">{agent.platform === 'opencode' ? 'OpenCode CLI' : 'Claude Code CLI'}</div>
+              <div className="text-sm">{agent.platform === 'opencode' ? 'OpenCode CLI' : agent.platform === 'codex' ? 'Codex CLI' : 'Claude Code CLI'}</div>
             </div>
             <div>
               <label className="text-xs text-muted-foreground mb-1 block">模型</label>

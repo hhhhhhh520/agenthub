@@ -30,6 +30,8 @@ export function isStructuredMonitorOn(): boolean {
   return process.env.EXPERIMENT_STRUCTURED_MONITOR !== 'off'
 }
 
+export type DiffAuditTriState = 'audit_unavailable' | 'no_change' | 'changed'
+
 export interface MonitorSignal {
   kind: 'declared_files_untouched' | 'output_schema_violation'
   detail: string
@@ -37,27 +39,40 @@ export interface MonitorSignal {
 
 export interface StructuredMonitorInput {
   declaredFiles: string[]
-  /** batch 级 shadow-git 快照差异（getChangedFiles 结果） */
+  /** batch 级 shadow-git 快照差异或 task commit diff */
   changedFiles: string[]
   /** validateAgainstSchema 的结果（execution.ts 已算好，传入避免重复校验） */
   schemaCheck: SchemaValidationResult
+  /** Phase 2.9 空 diff 三态：显式区分审计不可用 vs 真实零变更 vs 有变更 */
+  diffState?: DiffAuditTriState
+  /** Phase 2.9 契约级零变更许可：为 false 时，no_change 不再跳过 S1 */
+  allowNoChange?: boolean
+  /** Phase 2.9 schema 校验模式：soft/none 时 S2 绝不触发硬纠偏，避免架空 TaskContract */
+  schemaMode?: 'hard' | 'soft' | 'none'
 }
 
 export interface StructuredMonitorVerdict {
-  verdict: 'pass' | 'correction'
+  verdict: 'pass' | 'correction' | 'audit_unavailable'
   signals: MonitorSignal[]
 }
 
-/** S1/S2 判定：命中任一信号 → correction（结构化纠偏判据） */
+/** S1/S2 判定：支持 Phase 2.9 空 diff 三态，命中任一信号 → correction */
 export function structuredMonitorVerdict(input: StructuredMonitorInput): StructuredMonitorVerdict {
   const signals: MonitorSignal[] = []
-  const { declaredFiles, changedFiles, schemaCheck } = input
+  const { declaredFiles, changedFiles, schemaCheck, diffState, allowNoChange, schemaMode } = input
 
-  // S1：git-truth 完成性——声明了文件、batch diff 非空（快照链路活着）、但声明∩变更=空
-  if (declaredFiles.length > 0 && changedFiles.length > 0) {
-    // 归一化必须与 execution.ts 导出的 normalizePath 保持逐字符一致（不能直接 import：
-    // execution → structured-monitor → execution 会成循环依赖；漂移会使 S1 与 undeclared 判定口径分叉）
-    const normalize = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase()
+  if (diffState === 'audit_unavailable') {
+    return { verdict: 'audit_unavailable', signals: [] }
+  }
+
+  const normalize = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase()
+
+  if (diffState === 'no_change' || (diffState === undefined && allowNoChange === false && changedFiles.length === 0)) {
+    if (declaredFiles.length > 0 && !allowNoChange) {
+      signals.push({ kind: 'declared_files_untouched', detail: declaredFiles.join(', ') })
+    }
+  } else if (declaredFiles.length > 0 && changedFiles.length > 0 && !allowNoChange) {
+    // S1：git-truth 完成性——声明了文件、diff 非空、但声明∩变更=空
     const changedSet = new Set(changedFiles.map(normalize))
     const touched = declaredFiles.filter(f => changedSet.has(normalize(f)))
     if (touched.length === 0) {
@@ -65,8 +80,9 @@ export function structuredMonitorVerdict(input: StructuredMonitorInput): Structu
     }
   }
 
-  // S2：outputSchema 校验失败（no-schema = 未声明，不参与）
-  if (!schemaCheck.valid && schemaCheck.status !== 'no-schema') {
+  // S2：outputSchema 校验失败（no-schema = 未声明，不参与；schemaMode 为 soft/none 时只警告或跳过，不触发纠偏）
+  const enforceSchemaCorrection = schemaMode === undefined || schemaMode === 'hard'
+  if (enforceSchemaCorrection && !schemaCheck.valid && schemaCheck.status !== 'no-schema') {
     signals.push({ kind: 'output_schema_violation', detail: schemaCheck.message })
   }
 

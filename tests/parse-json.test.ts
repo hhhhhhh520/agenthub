@@ -75,7 +75,7 @@ Result:
   })
 
   it('should handle empty object', () => {
-    const result = parseJSON<{}>('{}')
+    const result = parseJSON<Record<string, never>>('{}')
     expect(result).toEqual({})
   })
 
@@ -149,7 +149,56 @@ Second block:
   })
 
   it('should not validate requiredKeys when not provided', () => {
-    const result = parseJSON<{}>('{}')
+    const result = parseJSON<Record<string, never>>('{}')
     expect(result).toEqual({})
+  })
+
+  it('should scan subsequent code fences when earlier fence lacks requiredKeys', () => {
+    const input = [
+      '上下文中提到接口示例：',
+      '```json',
+      '{"rows": [], "best_index": 0}',
+      '```',
+      '最终决策：',
+      '```json',
+      '{"action": "execute", "message": "继续执行", "reason": "计划已确认"}',
+      '```',
+    ].join('\n')
+
+    const result = parseJSON<{ action: string; message: string; reason: string }>(input, ['action'])
+    expect(result).toEqual({
+      action: 'execute',
+      message: '继续执行',
+      reason: '计划已确认',
+    })
+  })
+
+  it('should skip earlier non-matching inline JSON objects and non-JSON braces when requiredKeys are specified', () => {
+    const input =
+      '历史日志包含 {not valid json} 和 {"status":"ok","code":200}，现在输出决策：' +
+      '{"action":"delegate","target":"前端工程师","message":"修复 {rows} 字段","reason":"字段不匹配"}'
+
+    const result = parseJSON<{ action: string; target: string; message: string }>(input, ['action'])
+    expect(result.action).toBe('delegate')
+    expect(result.target).toBe('前端工程师')
+    expect(result.message).toBe('修复 {rows} 字段')
+  })
+
+  it('should pick the final matching object when long context quotes an earlier decision before the final one', () => {
+    const input = [
+      '上轮引用：{"action": "align_decompose", "message": "旧决策", "reason": "历史"}',
+      '本轮最终决策：{"action": "execute", "message": "开始执行", "reason": "用户已批准"}',
+    ].join('\n')
+
+    const result = parseJSON<{ action: string; message: string }>(input, ['action'])
+    expect(result.action).toBe('execute')
+    expect(result.message).toBe('开始执行')
+  })
+
+  it('should handle braces inside JSON string values when extracting from prose', () => {
+    const input = '回复如下：{"action": "self", "message": "请检查 {a: 1} 和 } 字符", "reason": "说明"} 结束'
+    const result = parseJSON<{ action: string; message: string }>(input, ['action'])
+    expect(result.action).toBe('self')
+    expect(result.message).toBe('请检查 {a: 1} 和 } 字符')
   })
 })

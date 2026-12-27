@@ -1,0 +1,196 @@
+{
+  "url": "http://127.0.0.1:15173",
+  "browser": "msedge headless",
+  "consoleErrors": [
+    {
+      "label": "desktop",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "url": "http://127.0.0.1:15173/favicon.ico"
+    }
+  ],
+  "pageErrors": [],
+  "failedResponses": [],
+  "requestFailures": [],
+  "steps": {
+    "desktopInitial": {
+      "title": "PhonePick 手机选购助手",
+      "h1": "PhonePick 手机选购助手",
+      "emptyState": 1,
+      "examples": 4,
+      "overflow": {
+        "scrollWidth": 1440,
+        "innerWidth": 1440
+      }
+    },
+    "desktopRecommend": {
+      "cards": [
+        {
+          "name": "红米 K80",
+          "price": "¥2499",
+          "reasons": 4
+        },
+        {
+          "name": "红米 Turbo 4",
+          "price": "¥1999",
+          "reasons": 4
+        },
+        {
+          "name": "iQOO Z9 Turbo+",
+          "price": "¥2199",
+          "reasons": 4
+        }
+      ],
+      "assistantMessages": 2,
+      "chatTextHasBudget": true
+    },
+    "desktopTray": {
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      },
+      "tray": {
+        "x": 720,
+        "right": 1640,
+        "y": 791,
+        "width": 920,
+        "leftCss": "720px",
+        "transform": "none"
+      },
+      "button": {
+        "x": 1513,
+        "right": 1621,
+        "y": 817,
+        "width": 108,
+        "height": 42,
+        "visibleInViewport": false
+      },
+      "documentScrollWidth": 1440,
+      "text": "已选 2 款 红米 K80、红米 Turbo 4 至少选择 2 款，最多 4 款 清空 开始对比"
+    },
+    "desktopTrayRealClick": {
+      "ok": false,
+      "error": "locator.click: Timeout 3500ms exceeded. | Call log: | \u001b[2m  - waiting for locator('[data-testid=\"compare-tray\"] button.compare-tray__compare')\u001b[22m | \u001b[2m    - locator resolved to <button type=\"button\" aria-disabled=\"false\" class=\"compare-tray__compare\">开始对比</button>\u001b[22m | \u001b[2m  - attempting click action\u001b[22m | \u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m"
+    },
+    "desktopCompare": {
+      "rows": 8,
+      "rowLabels": [
+        "价格",
+        "芯片",
+        "安兔兔跑分",
+        "影像评分",
+        "电池容量",
+        "充电功率",
+        "屏幕尺寸",
+        "重量"
+      ],
+      "heads": [
+        "参数",
+        "红米 K80¥2499",
+        "红米 Turbo 4¥1999"
+      ],
+      "alert": "",
+      "dialogInViewport": true,
+      "dialogRect": {
+        "x": 246,
+        "right": 1194,
+        "w": 947
+      },
+      "viewport": {
+        "w": 1440,
+        "h": 900
+      }
+    },
+    "desktopQuestion": {
+      "shown": true,
+      "tail": "拍照表现优秀；6400mAh 电池 + 80W 快充，续航持久；安兔兔跑分 2050000，性能强劲 另有 8 款符合条件的手机未展示。 权重：安兔兔跑分 10%、影像 32.5%、电池 32.5%、充电 17.5%、重量 7.5%。 想进一步对比，可以说“对比 小米 15 和 华为 Mate 70”。 为你推荐了 3 款手机 预算 1000，想要旗舰影像 没有找到完全符合条件的手机（预算 ≤ 1000 元、旗舰门槛：影像评分 ≥ 85 且安兔兔跑分 ≥ 1500000）。可以尝试提高预算、放宽品牌或取消旗舰要求。 预算提高到 3499 元 取消旗舰要求 随便看看热门机型 发送 Enter 发送 · Shift + Enter 换行"
+    },
+    "desktopOverflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "mobileInitial": {
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "emptyState": 1
+    },
+    "mobileRecommend": {
+      "cards": 3,
+      "cardWidths": [
+        366,
+        366,
+        366
+      ],
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "mobileTray": {
+      "viewport": {
+        "w": 390,
+        "h": 844
+      },
+      "tray": {
+        "x": 195,
+        "right": 569,
+        "y": 693,
+        "width": 374,
+        "leftCss": "195px",
+        "transform": "none"
+      },
+      "button": {
+        "x": 280,
+        "right": 554,
+        "y": 779,
+        "width": 274,
+        "height": 42,
+        "visibleInViewport": false
+      },
+      "documentScrollWidth": 390,
+      "text": "已选 2 款 红米 K80、红米 Turbo 4 至少选择 2 款，最多 4 款 清空 开始对比"
+    },
+    "mobileTrayRealClick": {
+      "ok": true
+    },
+    "mobileCompare": {
+      "rows": 8,
+      "rowLabels": [
+        "价格",
+        "芯片",
+        "安兔兔跑分",
+        "影像评分",
+        "电池容量",
+        "充电功率",
+        "屏幕尺寸",
+        "重量"
+      ],
+      "heads": [
+        "参数",
+        "红米 K80¥2499",
+        "红米 Turbo 4¥1999"
+      ],
+      "alert": "",
+      "dialogInViewport": true,
+      "dialogRect": {
+        "x": 12,
+        "right": 378,
+        "w": 365
+      },
+      "viewport": {
+        "w": 390,
+        "h": 844
+      }
+    }
+  },
+  "checks": {
+    "desktopTrayCompareButtonReachable": false,
+    "desktopTrayRealClickOpensCompare": false,
+    "compareModalRows8": true,
+    "mobileNoPageOverflow": true,
+    "mobileTrayCompareButtonReachable": false,
+    "mobileTrayInsideViewport": false,
+    "mobileTrayRealClickOpensCompare": true,
+    "mobileCompareRows8": true,
+    "consoleErrorsZero": false,
+    "pageErrorsZero": true
+  },
+  "ok": false
+}

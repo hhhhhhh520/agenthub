@@ -56,6 +56,32 @@ describe('TaskCard', () => {
     expect(html).not.toContain('[系统验证任务]')
   })
 
+  it('recognizes a renamed verification task by its stable verify- id', () => {
+    const html = render({
+      task: task({
+        id: 'verify-1',
+        description: '重新检查页面是否能运行',
+        status: 'failed',
+        declaredFiles: '[]',
+      }),
+      onRedo: () => {},
+    })
+    expect(html).toContain('系统校验')
+    expect(html).toContain('重做')
+  })
+
+  it('shows redo for a failed system verification task', () => {
+    const html = render({
+      task: task({
+        description: '[系统验证任务] 验证产出物是否真实可用',
+        status: 'failed',
+        declaredFiles: '[]',
+      }),
+      onRedo: () => {},
+    })
+    expect(html).toContain('重做')
+  })
+
   it('shows a compact duration for completed tasks', () => {
     const html = render({
       task: task({
@@ -72,12 +98,32 @@ describe('TaskCard', () => {
     expect(html).toContain('耗时 1:53')
   })
 
-  it('shows redo only for failed/blocked user tasks', () => {
+  it('shows redo for failed/blocked tasks and hides it for completed tasks', () => {
     const failed = render({ task: task({ status: 'failed' }), onRedo: () => {} })
     expect(failed).toContain('重做')
 
     const completed = render({ task: task({ status: 'completed' }), onRedo: () => {} })
     expect(completed).not.toContain('重做')
+  })
+
+  it('hides misleading pending-merge badge on blocked or system verification tasks', () => {
+    const blockedSystem = render({
+      task: task({
+        id: 'verify-1',
+        description: '[系统验证任务] 验证产出物',
+        status: 'blocked',
+        declaredFiles: '[]',
+      }),
+      reviewStatus: 'pending',
+    })
+    expect(blockedSystem).toContain('阻塞')
+    expect(blockedSystem).not.toContain('待合入')
+
+    const completedCode = render({
+      task: task({ status: 'completed' }),
+      reviewStatus: 'pending',
+    })
+    expect(completedCode).toContain('待合入')
   })
 })
 

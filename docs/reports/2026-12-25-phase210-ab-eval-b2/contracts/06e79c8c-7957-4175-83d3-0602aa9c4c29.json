@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "taskId": "06e79c8c-7957-4175-83d3-0602aa9c4c29",
+  "requirementIds": [
+    "req-frontend-cards",
+    "req-frontend-states",
+    "req-frontend-responsive",
+    "req-frontend-tests"
+  ],
+  "intent": {
+    "goal": "实现手机卡片、结果网格、状态组件与对比选择条（纯展示，不依赖 App）。frontend/src/phones/StatusViews.tsx：EmptyState({title, description, actions?})、LoadingState({label?, variant?:'cards'|'table'}) 骨架屏、ErrorBanner({message, onRetry?, retryLabel?})。frontend/src/phones/PhoneCard.tsx：props { phone: RecommendedPhone; selected: boolean; onToggle:(id:string)=>void; disabled?: boolean }；展示品牌徽标、名称、价格（¥ 千分位）、关键参数（芯片、安兔兔跑分、影像 x/100、电池 mAh + 充电 W、屏幕 英寸、重量 g）、tags、summary、推荐理由 reason 高亮与 highlights；勾选控件“加入对比/已选”，selected 高亮边框。frontend/src/phones/PhoneGrid.tsx：props { phones: RecommendedPhone[]; selectedIds: string[]; maxSelect?: number(默认4); onToggle(id); emptyTitle?; emptyHint?; loading?: boolean }；空数组渲染 EmptyState、loading 渲染 LoadingState、否则响应式网格。frontend/src/phones/CompareBar.tsx：props { selectedIds: string[]; maxSelect: number; onCompare():void; onClear():void; loading?: boolean }；吸底显示“已选 n/4”，少于 2 禁用“开始对比”，超上限提示最多 4 款，提供“清空”。phones.css：网格 repeat(auto-fill, minmax(240px,1fr))、hover、选中态、吸底条、窄屏适配。测试：__tests__/PhoneCard.test.tsx（名称/价格/参数/理由渲染、勾选回调、selected 文案）、__tests__/StatusViews.test.tsx（空/加载/错误三态与重试回调）、__tests__/CompareBar.test.tsx（0/1 禁用、2 启用触发 onCompare、清空回调）。",
+    "nonGoals": []
+  },
+  "capabilities": {
+    "requiredTools": [
+      "Read",
+      "Write",
+      "Bash"
+    ],
+    "allowedPaths": [
+      "frontend/src/phones/PhoneCard.tsx",
+      "frontend/src/phones/PhoneGrid.tsx",
+      "frontend/src/phones/CompareBar.tsx",
+      "frontend/src/phones/StatusViews.tsx",
+      "frontend/src/phones/phones.css",
+      "frontend/src/phones/__tests__/PhoneCard.test.tsx",
+      "frontend/src/phones/__tests__/StatusViews.test.tsx",
+      "frontend/src/phones/__tests__/CompareBar.test.tsx"
+    ],
+    "allowedScopes": [
+      "frontend/src/phones/**"
+    ],
+    "allowNetwork": false,
+    "allowBackgroundProcesses": false
+  },
+  "deliverables": [
+    {
+      "path": "frontend/src/phones/PhoneCard.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/phones/PhoneGrid.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/phones/CompareBar.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/phones/StatusViews.tsx",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/phones/phones.css",
+      "kind": "file",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/phones/__tests__/PhoneCard.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/phones/__tests__/StatusViews.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    },
+    {
+      "path": "frontend/src/phones/__tests__/CompareBar.test.tsx",
+      "kind": "test",
+      "required": true,
+      "mustChange": true
+    }
+  ],
+  "acceptance": {
+    "commands": [
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "test"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      },
+      {
+        "cwd": "frontend",
+        "command": "npm",
+        "args": [
+          "run",
+          "build"
+        ],
+        "timeoutMs": 180000,
+        "required": true
+      }
+    ],
+    "schemaMode": "soft",
+    "allowNoChange": false
+  },
+  "budget": {
+    "maxCorrections": 3,
+    "deadlineMs": 900000
+  },
+  "cleanup": {
+    "worktree": true,
+    "terminateProcesses": true
+  }
+}
