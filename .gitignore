@@ -99,3 +99,8 @@ code-review-report.html
 # claude CLI runtime artifacts (smoke/dev spawns with repo cwd)
 .last-cleanup
 projects/
+
+# Windows launcher runtime files
+logs/
+.agenthub-server.pid
+

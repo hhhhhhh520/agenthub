@@ -72,6 +72,19 @@ npm run dev
 
 打开 http://localhost:3000，首次启动进入 Setup Wizard 配置 CLI 和 Agent。
 
+### Windows 一键启动与桌面快捷方式
+
+日常自用无需每次开终端敲命令，直接生成桌面图标（双击后台静默启动生产服务，并以 Edge 无地址栏独立应用窗口打开）：
+
+```powershell
+# 生成桌面图标 AgentHub.lnk（可选加 -IncludeStopShortcut 同时生成停止图标）
+powershell -ExecutionPolicy Bypass -File scripts/windows/create-desktop-shortcut.ps1
+
+# 也可直接一键启动 / 停止（支持 -Rebuild 重编、-Lan 局域网模式、-Port 指定端口）
+powershell -ExecutionPolicy Bypass -File scripts/windows/start-agenthub.ps1
+powershell -ExecutionPolicy Bypass -File scripts/windows/stop-agenthub.ps1
+```
+
 ## 安全模型
 
 - **默认本机免登，支持可选局域网门禁。** `npm run dev` 绑定 `127.0.0.1`；如需在局域网或内网开发机给队友共用，请先设置 `AGENTHUB_ACCESS_TOKEN`（及可选只读 `AGENTHUB_READONLY_TOKEN`）启用 Cookie/Bearer 拦截，再监听 `0.0.0.0`；仍不建议裸暴露公网。
@@ -100,7 +113,7 @@ npm test          # Vitest 全量 + 覆盖率
 npm run test:e2e  # Playwright UI E2E
 ```
 
-基线（2026-12-26）：**207 个测试文件（205 passed / 2 skipped），1,813 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
+基线（2026-12-26）：**208 个测试文件（206 passed / 2 skipped），1,820 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
 
 ## 路线
 
