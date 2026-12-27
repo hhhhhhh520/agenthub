@@ -620,6 +620,7 @@ export async function processBatchReviewAndCompletion(
       allowNoChange: contract.acceptance.allowNoChange,
       schemaMode: contract.acceptance.schemaMode,
       proofVerified: true,
+      structuredResultVerified: proof.resultChannel === 'mcp',
     })
 
     if (task.status !== 'reviewing') {

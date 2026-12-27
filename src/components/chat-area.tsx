@@ -31,14 +31,17 @@ import {
   TaskRecoveryDialog,
 } from './chat/composer-panels'
 import { SteerQueueBar } from './chat/steer-queue-bar'
+import { PlanConfirmCard, TEAM_REVIEW_PROMPT } from './chat/plan-confirm-card'
+import { ContextActionBar } from './chat/context-action-bar'
+import { parseArchitectPlanMessage } from '@/lib/plan-message-parser'
 
 const ROLE_STYLES: Record<string, { bg: string; label: string }> = {
   user: {
-    bg: 'bg-blue-50/90 text-slate-900 border border-blue-100 dark:bg-blue-950/40 dark:text-blue-50 dark:border-blue-900/60',
+    bg: 'bg-primary text-primary-foreground shadow-sm',
     label: '你',
   },
   orchestrator: {
-    bg: 'bg-violet-50 text-violet-950 border border-violet-100 dark:bg-violet-950/40 dark:text-violet-100 dark:border-violet-900/60',
+    bg: 'bg-card text-card-foreground border border-border/80 shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none',
     label: 'Orchestrator',
   },
 }
@@ -342,6 +345,21 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
     setShowMentions(false)
   }
 
+  const handleQuickAction = useCallback((text: string, opts?: { mentionAll?: boolean }) => {
+    if (loading || !text.trim()) return
+    send(text, opts?.mentionAll === true ? true : undefined)
+  }, [loading, send])
+
+  const latestPlanMessageId = useMemo(() => {
+    for (let i = chatItems.length - 1; i >= 0; i--) {
+      const it = chatItems[i]
+      if (it.type === 'message' && it.message.role === 'agent' && parseArchitectPlanMessage(it.message.rawContent)) {
+        return it.message.id
+      }
+    }
+    return null
+  }, [chatItems])
+
   if (!sessionId) {
     return (
       <div className="flex flex-1 items-center justify-center">
@@ -427,7 +445,7 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-background">
       <SessionHeader
         sessionType={sessionType}
         phase={effectivePhase}
@@ -461,11 +479,11 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
           </button>
         </div>
       )}
-      <ScrollArea className="flex-1 min-h-0 overflow-hidden px-4 py-5" onScroll={(e) => {
+      <ScrollArea className="flex-1 min-h-0 overflow-hidden px-5 py-6" onScroll={(e) => {
         const el = e.currentTarget
         nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 150
       }}>
-        <div className="space-y-4 max-w-4xl mx-auto">
+        <div className="space-y-5 max-w-3xl mx-auto">
           {messagesReady && chatItems.length === 0 && !loading &&
             Object.keys(streaming).length === 0 &&
             Object.keys(thinking).length === 0 &&
@@ -497,24 +515,30 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
 
             if (msg.role === 'agent' && msg.agentId) {
               const style = getAgentStyle(msg.agentId, agentColorMap[msg.agentId])
-              const parsed = parseMessage(normalizeAgentSelfIntro(msg.rawContent, msg.agentId))
+              const parsedPlan = parseArchitectPlanMessage(msg.rawContent)
+              const parsed = parsedPlan ? null : parseMessage(normalizeAgentSelfIntro(msg.rawContent, msg.agentId))
               const agentName = agentIdToName[msg.agentId] || msg.agentId
+              const canApprovePlan =
+                !!parsedPlan
+                && msg.id === latestPlanMessageId
+                && effectivePhase === 'alignment'
+                && headerStep === 'architect_plan'
               return (
-                <div key={msg.id} className="flex gap-2 max-w-[92%] sm:max-w-[86%] group relative">
+                <div key={msg.id} className="flex gap-2.5 max-w-[92%] sm:max-w-[86%] group relative">
                   {msg.isPinned && (
                     <Pin className="absolute -top-1 -left-1 w-3 h-3 text-amber-500 fill-amber-500 z-10" />
                   )}
                   <Avatar size="sm">
                     <AvatarFallback className={style.avatarBg}>{style.initial}</AvatarFallback>
                   </Avatar>
-                  <div className={`rounded-xl p-3.5 border border-black/5 dark:border-white/10 shadow-sm ${style.bg} flex-1`}>
-                    <div className="flex items-start justify-between gap-2 mb-1.5">
+                  <div className={`${parsedPlan ? 'flex-1 min-w-0 space-y-1.5' : `rounded-2xl p-4 ${style.bg} flex-1 min-w-0`}`}>
+                    <div className={`flex items-start justify-between gap-2 ${parsedPlan ? 'px-0.5' : 'mb-1.5'}`}>
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate text-xs font-semibold opacity-80">{agentName}</span>
+                        <span className="truncate text-xs font-semibold text-foreground/90">{agentName}</span>
                         <time
                           dateTime={msg.createdAt}
                           title={formatMessageFullTime(msg.createdAt)}
-                          className="shrink-0 text-xs font-normal opacity-60"
+                          className="shrink-0 text-xs font-normal text-muted-foreground"
                         >
                           {formatMessageClock(msg.createdAt)}
                         </time>
@@ -531,7 +555,19 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
                     </div>
                     {replyPreview}
                     <MessageAttachmentList attachments={msg.attachments} />
-                    <MessageErrorBoundary><MessageContent parsed={parsed} /></MessageErrorBoundary>
+                    <MessageErrorBoundary>
+                      {parsedPlan ? (
+                        <PlanConfirmCard
+                          plan={parsedPlan}
+                          canApprove={canApprovePlan}
+                          loading={loading}
+                          onApprove={() => handleQuickAction('确认执行')}
+                          onTeamReview={() => handleQuickAction(TEAM_REVIEW_PROMPT, { mentionAll: true })}
+                        />
+                      ) : (
+                        parsed && <MessageContent parsed={parsed} />
+                      )}
+                    </MessageErrorBoundary>
                   </div>
                 </div>
               )
@@ -592,14 +628,14 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
           <button onClick={() => setReplyTo(null)} className="text-gray-400 dark:text-gray-500 hover:text-gray-600">✕</button>
         </div>
       )}
-      {awaitingInput && (
-        <div className="border-t px-3 py-2 text-sm text-blue-600 bg-blue-50">
-          {awaitingInput === 'pm_confirm' && '产品经理已确认需求，请查看并回复'}
-          {awaitingInput === 'architect_plan' && '架构师已出方案，请查看并确认'}
-          {awaitingInput === 'agent_qa' && '智能体有问题需要你回答'}
-          {!['pm_confirm', 'architect_plan', 'agent_qa'].includes(awaitingInput) && '等待你的输入...'}
-        </div>
-      )}
+      <ContextActionBar
+        awaitingInput={awaitingInput}
+        phase={effectivePhase}
+        phaseStep={headerStep}
+        loading={loading}
+        hasResumableTasks={taskCounts.pending > 0 || taskCounts.failed > 0}
+        onQuickAction={handleQuickAction}
+      />
       <PendingPermissionsBar
         pendingPermissions={pendingPermissions}
         onRespond={respondPermission}
@@ -611,49 +647,53 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
           void dismissSteer(noteId)
         }}
       />
-      <div className="border-t p-3">
-        {showCommands && !loading && (
-          <SlashCommandMenu input={input} onSelect={handleCommandSelect} />
-        )}
-        {showMentions && !loading && (
-          <MentionPickerMenu
-            agentNames={agentNames}
-            mentionQuery={mentionQuery}
-            agentColorMap={agentColorMap}
-            onSelect={handleMentionSelect}
-          />
-        )}
-        <div className="flex gap-2 items-end">
-          {sessionId && (
-            <AttachmentInput
-              sessionId={sessionId}
-              attachments={attachments}
-              onAttachmentsChange={setAttachments}
+      <div className="border-t border-border bg-card/85 backdrop-blur-sm px-4 py-3">
+        <div className="max-w-3xl mx-auto">
+          {showCommands && !loading && (
+            <SlashCommandMenu input={input} onSelect={handleCommandSelect} />
+          )}
+          {showMentions && !loading && (
+            <MentionPickerMenu
+              agentNames={agentNames}
+              mentionQuery={mentionQuery}
+              agentColorMap={agentColorMap}
+              onSelect={handleMentionSelect}
             />
           )}
-          <Input
-            value={input}
-            onChange={handleInputChange}
-            onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleSend()}
-            placeholder={loading
-              ? '运行中可随时插话纠偏…（将在下批任务或重试生效，不中断当前执行）'
-              : '输入消息…（/ 命令，@智能体名 指定执行，@所有人 讨论）'}
-          />
-          {loading ? (
-            <>
-              <Button
-                onClick={handleSend}
-                disabled={!input.trim() || steering}
-                variant="secondary"
-                size="sm"
-              >
-                {steering ? '入队中...' : '插话'}
-              </Button>
-              <Button onClick={stop} variant="destructive" size="sm">停止</Button>
-            </>
-          ) : (
-            <Button onClick={handleSend} disabled={!input.trim()} size="sm">发送</Button>
-          )}
+          <div className="flex gap-2 items-center rounded-2xl border border-border bg-background px-2.5 py-1.5 shadow-[0_1px_2px_rgba(31,29,26,0.03)]">
+            {sessionId && (
+              <AttachmentInput
+                sessionId={sessionId}
+                attachments={attachments}
+                onAttachmentsChange={setAttachments}
+              />
+            )}
+            <Input
+              value={input}
+              onChange={handleInputChange}
+              onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleSend()}
+              className="border-0 bg-transparent shadow-none focus-visible:ring-0 px-1.5"
+              placeholder={loading
+                ? '运行中可随时插话纠偏…（将在下批任务或重试生效，不中断当前执行）'
+                : '输入消息…（/ 命令，@智能体名 指定执行，@所有人 讨论）'}
+            />
+            {loading ? (
+              <>
+                <Button
+                  onClick={handleSend}
+                  disabled={!input.trim() || steering}
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full"
+                >
+                  {steering ? '入队中...' : '插话'}
+                </Button>
+                <Button onClick={stop} variant="destructive" size="sm" className="rounded-full">停止</Button>
+              </>
+            ) : (
+              <Button onClick={handleSend} disabled={!input.trim()} size="sm" className="rounded-full px-4">发送</Button>
+            )}
+          </div>
         </div>
       </div>
       <TaskRecoveryDialog

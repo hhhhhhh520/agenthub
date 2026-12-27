@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { Activity, BookOpen, GitBranch } from 'lucide-react'
+import { Activity, BookOpen, GitBranch, List, Maximize2, Network, PanelRightClose } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import { ProviderImportDialog } from '@/components/provider-import-dialog'
 import { TaskCard } from '@/components/task-card'
 import { TaskTraceDialog, type TraceEntry } from '@/components/task-trace-dialog'
 import { TaskDiffDialog } from '@/components/task-diff-dialog'
+import { TaskDagDialog, TaskDagGraph } from '@/components/task-dag-graph'
 import { AcceptAllDialog } from '@/components/accept-all-dialog'
 import { SessionRunsDrawer, type SessionRunsPayload } from '@/components/session-runs-drawer'
 import { ProjectMemoryDrawer, type SessionMemoryPayload } from '@/components/project-memory-drawer'
@@ -61,7 +62,17 @@ const parseCaps = (caps: string): string[] => {
   try { return JSON.parse(caps) } catch { return [] }
 }
 
-export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | null; onPrivateChat?: (agentId: string, agentName: string) => void }) {
+export function AgentPanel({
+  sessionId,
+  width,
+  onCollapse,
+  onPrivateChat,
+}: {
+  sessionId: string | null
+  width?: number
+  onCollapse?: () => void
+  onPrivateChat?: (agentId: string, agentName: string) => void
+}) {
   const [agents, setAgents] = useState<Agent[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [agentsLoading, setAgentsLoading] = useState(true)
@@ -70,6 +81,8 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
   const [traceTask, setTraceTask] = useState<Task | null>(null)
   const [diffTask, setDiffTask] = useState<Task | null>(null)
   const [acceptAllOpen, setAcceptAllOpen] = useState(false)
+  const [taskViewMode, setTaskViewMode] = useState<'list' | 'dag'>('list')
+  const [dagDialogOpen, setDagDialogOpen] = useState(false)
   const [runsDrawerOpen, setRunsDrawerOpen] = useState(false)
   const [memoryDrawerOpen, setMemoryDrawerOpen] = useState(false)
   const [runsBadge, setRunsBadge] = useState<{ attempts: number; resumable: boolean; budgetExceeded: boolean }>({
@@ -95,6 +108,7 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
     sessionIdRef.current = sessionId
     setRedoPollFast(false)
     setAcceptAllOpen(false)
+    setDagDialogOpen(false)
     setRunsDrawerOpen(false)
     setMemoryDrawerOpen(false)
     setRunsBadge({ attempts: 0, resumable: false, budgetExceeded: false })
@@ -233,6 +247,26 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
     [agents],
   )
 
+  const taskById = useMemo(
+    () => new Map(tasks.map(t => [t.id, t])),
+    [tasks],
+  )
+  const handleDagOpenDiff = useCallback((taskId: string) => {
+    const t = taskById.get(taskId)
+    if (t) setDiffTask(t)
+  }, [taskById])
+  const handleDagOpenTrace = useCallback((taskId: string) => {
+    const t = taskById.get(taskId)
+    if (t) setTraceTask(t)
+  }, [taskById])
+  const handleDagRedo = useCallback((taskId: string) => {
+    const t = taskById.get(taskId)
+    if (t) {
+      setRedoTask(t)
+      setRedoDescription(t.description)
+    }
+  }, [taskById])
+
   const toggleTask = (id: string) => {
     setExpandedTasks(prev => {
       const next = new Set(prev)
@@ -249,20 +283,34 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
     : ''
 
   return (
-    <div className="w-72 border-l bg-gray-50 dark:bg-gray-900 dark:border-gray-700 flex flex-col min-h-0 overflow-hidden">
-      <div className="flex border-b dark:border-gray-700">
+    <div
+      style={width ? { width: `${width}px` } : undefined}
+      className={`${width ? 'shrink-0' : 'w-80 shrink-0'} bg-sidebar/80 flex flex-col min-h-0 overflow-hidden`}
+    >
+      <div className="flex items-center border-b border-border bg-card/70">
         <button
-          className={`flex-1 p-2 text-sm font-medium ${tab === 'agents' ? 'border-b-2 border-blue-500' : ''}`}
+          className={`flex-1 p-2.5 text-sm font-medium transition-colors ${tab === 'agents' ? 'border-b-2 border-primary text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
           onClick={() => setTab('agents')}
         >
           智能体 ({agents.length})
         </button>
         <button
-          className={`flex-1 p-2 text-sm font-medium ${tab === 'tasks' ? 'border-b-2 border-blue-500' : ''}`}
+          className={`flex-1 p-2.5 text-sm font-medium transition-colors ${tab === 'tasks' ? 'border-b-2 border-primary text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
           onClick={() => setTab('tasks')}
         >
           任务 ({tasks.length})
         </button>
+        {onCollapse && (
+          <button
+            type="button"
+            onClick={onCollapse}
+            title="收起右侧任务面板"
+            aria-label="收起右侧任务面板"
+            className="px-2 py-2 text-muted-foreground hover:text-foreground transition-colors shrink-0"
+          >
+            <PanelRightClose className="h-4 w-4" />
+          </button>
+        )}
       </div>
       <ScrollArea className="flex-1 min-h-0 overflow-hidden">
         <div className="p-3 space-y-2">
@@ -393,6 +441,44 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
               ) : (
                 <>
                   <TaskProgress summary={boardSummary} />
+                  <div className="flex items-center gap-1">
+                    <div className="flex flex-1 rounded-md border bg-white dark:bg-gray-800 dark:border-gray-700 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setTaskViewMode('list')}
+                        className={`flex-1 inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
+                          taskViewMode === 'list'
+                            ? 'bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100'
+                            : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                        }`}
+                      >
+                        <List className="h-3.5 w-3.5" />
+                        列表
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTaskViewMode('dag')}
+                        className={`flex-1 inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
+                          taskViewMode === 'dag'
+                            ? 'bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100'
+                            : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                        }`}
+                      >
+                        <Network className="h-3.5 w-3.5" />
+                        流程图
+                      </button>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 w-7 p-0 shrink-0"
+                      onClick={() => setDagDialogOpen(true)}
+                      title="在大窗口查看任务依赖全景图"
+                      aria-label="放大查看任务依赖流程图"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                   {sessionId && pendingAcceptCount > 0 && (
                     <Button
                       variant="default"
@@ -405,6 +491,18 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                     </Button>
                   )}
 
+                  {taskViewMode === 'dag' ? (
+                    <TaskDagGraph
+                      tasks={tasks}
+                      agentNameById={agentNameById}
+                      reviewStatusById={reviewStatuses}
+                      orientation="vertical"
+                      onOpenDiff={handleDagOpenDiff}
+                      onOpenTrace={handleDagOpenTrace}
+                      onRedo={handleDagRedo}
+                    />
+                  ) : (
+                  <>
                 {batches.map(({ batch, tasks: batchTasks }) => {
                   const batchSummary = summarizeTasks(batchTasks)
                   return (
@@ -465,6 +563,8 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
                     ))}
                   </div>
                 )}
+                  </>
+                  )}
               </>
             )}
             </>
@@ -623,6 +723,16 @@ export function AgentPanel({ sessionId, onPrivateChat }: { sessionId: string | n
         onOpenChange={setAcceptAllOpen}
         sessionId={sessionId || ''}
         onAccepted={() => setRedoPollFast(v => !v)}
+      />
+      <TaskDagDialog
+        open={dagDialogOpen}
+        onOpenChange={setDagDialogOpen}
+        tasks={tasks}
+        agentNameById={agentNameById}
+        reviewStatusById={reviewStatuses}
+        onOpenDiff={handleDagOpenDiff}
+        onOpenTrace={handleDagOpenTrace}
+        onRedo={handleDagRedo}
       />
       <SessionRunsDrawer
         open={runsDrawerOpen}

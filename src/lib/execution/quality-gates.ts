@@ -266,6 +266,12 @@ export interface CompletionQualityGateInput {
    * Avoids redundant 2-minute 500-char truncated LLM text reviews after proof pass.
    */
   proofVerified?: boolean
+  /**
+   * True when the task submitted a valid structured result via the dedicated MCP
+   * `submit_task_result` channel. Skips legacy trailing-JSON text warnings so
+   * clean MCP completions do not spam chat with stale `[schema 警告]` messages.
+   */
+  structuredResultVerified?: boolean
   /** Distinguishes legacy projectDir from U14 isolated worktree for monitoring prompt wording. */
   workspaceKind?: 'project' | 'worktree'
 }
@@ -285,8 +291,8 @@ export interface CompletionQualityGateResult {
 export async function runCompletionQualityGates(
   input: CompletionQualityGateInput,
 ): Promise<CompletionQualityGateResult> {
-  const schemaCheck: SchemaValidationResult = input.schemaMode === 'none'
-    ? { valid: true, status: 'no-schema', missingFields: [], message: '' }
+  const schemaCheck: SchemaValidationResult = input.schemaMode === 'none' || input.structuredResultVerified
+    ? { valid: true, status: input.structuredResultVerified ? 'ok' : 'no-schema', missingFields: [], message: '' }
     : await checkSchemaGate({
       result: input.result,
       outputSchema: input.outputSchema,
