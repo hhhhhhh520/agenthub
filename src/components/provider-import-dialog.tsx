@@ -68,21 +68,21 @@ export function ProviderImportDialog({ open, onOpenChange, onImport, agentId }: 
           </div>
         ) : (
           <div className="space-y-2">
-            <p className="text-sm text-gray-500 mb-3">从已配置的服务商中选择（来源：CC-Switch）：</p>
-            <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 mb-3">
+            <p className="text-sm text-muted-foreground mb-3">从已配置的服务商中选择（来源：CC-Switch）：</p>
+            <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3 py-2 mb-3">
               💡 同名不同配置的 Provider 仅显示一个（按 URL 去重）。如需切换其他配置，请在 CC-Switch 中将其设为“当前使用”后重新导入。
             </p>
             {providers.map(p => (
               <div
                 key={p.name}
-                className={`p-3 border rounded-lg cursor-pointer hover:bg-gray-50 ${importing ? 'pointer-events-none opacity-60' : ''}`}
+                className={`p-3 border border-border rounded-xl cursor-pointer bg-card hover:bg-accent/60 transition-colors ${importing ? 'pointer-events-none opacity-60' : ''}`}
                 onClick={() => handleSelect(p)}
               >
                 <div className="flex items-center justify-between">
                   <span className="font-medium">{p.displayName}</span>
                   <Badge variant="outline" className="text-xs">{p.source}</Badge>
                 </div>
-                <div className="text-xs text-gray-500 mt-1 space-y-0.5">
+                <div className="text-xs text-muted-foreground mt-1 space-y-0.5">
                   <div>Base URL: {p.baseUrl}</div>
                   <div>Model: {p.model}</div>
                   <div>API Key: {p.apiKey}</div>

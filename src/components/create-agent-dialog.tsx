@@ -364,22 +364,22 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
               <div className="relative" ref={modelDropdownRef}>
                 <button
                   type="button"
-                  className="w-full rounded border px-3 py-2 text-sm text-left flex items-center gap-2 hover:bg-gray-50"
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-left flex items-center gap-2 hover:bg-accent/60 transition-colors"
                   onClick={() => { setModelDropdownOpen(!modelDropdownOpen); setModelSearch('') }}
                 >
-                  <Cpu className="h-4 w-4 text-gray-400 shrink-0" />
+                  <Cpu className="h-4 w-4 text-muted-foreground shrink-0" />
                   <span className="flex-1 truncate">{model || '选择模型（可搜索）'}</span>
-                  {ocModelsLoading && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
-                  <ChevronDown className={`h-4 w-4 text-gray-400 transition-transform ${modelDropdownOpen ? 'rotate-180' : ''}`} />
+                  {ocModelsLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                  <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${modelDropdownOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {modelDropdownOpen && (
-                  <div className="absolute z-50 mt-1 w-full rounded border bg-white dark:bg-gray-800 dark:border-gray-700 shadow-lg">
-                    <div className="p-2 border-b">
+                  <div className="absolute z-50 mt-1 w-full rounded-xl border border-border bg-card shadow-lg">
+                    <div className="p-2 border-b border-border">
                       <div className="relative">
-                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <input
                           autoFocus
-                          className="w-full rounded border px-3 py-1.5 pl-8 text-sm"
+                          className="w-full rounded-lg border border-border bg-background px-3 py-1.5 pl-8 text-sm outline-none focus:ring-2 focus:ring-primary/20"
                           placeholder="搜索模型..."
                           value={modelSearch}
                           onChange={e => setModelSearch(e.target.value)}
@@ -388,27 +388,29 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
                     </div>
                     <div className="max-h-60 overflow-y-auto p-1">
                       {ocModelsLoading ? (
-                        <div className="flex items-center gap-2 px-3 py-6 text-sm text-gray-400">
+                        <div className="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground">
                           <Loader2 className="h-4 w-4 animate-spin" />
                           发现模型中...
                         </div>
                       ) : Object.keys(filteredModels).length === 0 && !modelSearch.trim() ? (
-                        <div className="px-3 py-6 text-center text-sm text-gray-400">未发现可用模型</div>
+                        <div className="px-3 py-6 text-center text-sm text-muted-foreground">未发现可用模型</div>
                       ) : (
                         Object.entries(filteredModels).map(([provider, list]) => (
                           <div key={provider} className="mb-1">
-                            <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium uppercase tracking-wide text-gray-400">
+                            <div className="px-2 pt-1.5 pb-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                               {provider}
                             </div>
                             {list.map(m => (
                               <button
                                 key={m.id}
                                 type="button"
-                                className={`w-full text-left px-3 py-2 text-sm rounded flex items-center gap-2 ${m.id === model ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
+                                className={`w-full text-left px-3 py-2 text-sm rounded-lg flex items-center gap-2 transition-colors ${
+                                  m.id === model ? 'bg-primary/12 text-primary font-medium' : 'hover:bg-accent/70'
+                                }`}
                                 onClick={() => { setModel(m.id); setModelDropdownOpen(false); setModelSearch('') }}
                               >
                                 <span className="flex-1 truncate">{m.id}</span>
-                                {m.id === model && <Check className="h-4 w-4 text-blue-500 shrink-0" />}
+                                {m.id === model && <Check className="h-4 w-4 text-primary shrink-0" />}
                               </button>
                             ))}
                           </div>
@@ -417,7 +419,7 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
                       {modelSearch.trim() && !ocModels.some(m => m.id === modelSearch.trim()) && (
                         <button
                           type="button"
-                          className="w-full text-left px-3 py-2 text-sm text-blue-600 hover:bg-blue-50 rounded flex items-center gap-2"
+                          className="w-full text-left px-3 py-2 text-sm text-primary hover:bg-primary/10 rounded-lg flex items-center gap-2 transition-colors"
                           onClick={() => { setModel(modelSearch.trim()); setModelDropdownOpen(false); setModelSearch('') }}
                         >
                           + 使用自定义模型: {modelSearch.trim()}
@@ -425,10 +427,10 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
                       )}
                     </div>
                     {model && (
-                      <div className="border-t p-1">
+                      <div className="border-t border-border p-1">
                         <button
                           type="button"
-                          className="w-full text-left px-3 py-1.5 text-xs text-gray-400 hover:bg-gray-50 rounded"
+                          className="w-full text-left px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent/70 hover:text-foreground rounded-lg transition-colors"
                           onClick={() => { setModel(''); setModelDropdownOpen(false) }}
                         >
                           清除选择

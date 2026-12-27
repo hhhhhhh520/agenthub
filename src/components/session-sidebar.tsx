@@ -1,6 +1,8 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
-import { Archive, Pin, Search, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useTheme } from 'next-themes'
+import { Archive, BarChart3, Bot, Home, Moon, PanelLeftClose, Pin, Search, Sun, Trash2, Users, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -8,6 +10,7 @@ import { SessionActionsMenu } from '@/components/session-actions-menu'
 import { SessionConfirmDialog } from '@/components/session-confirm-dialog'
 import { SessionRenameDialog } from '@/components/session-rename-dialog'
 import { EmptyState } from '@/components/empty-state'
+import { useMounted } from '@/lib/hooks/use-mounted'
 import {
   filterSessions,
   getProjectLabel,
@@ -39,6 +42,7 @@ interface Props {
   onDeleteMany: (ids: string[]) => Promise<BatchResult>
   onArchiveMany: (ids: string[], archived?: boolean) => Promise<BatchResult>
   onRename: (id: string, title: string) => Promise<boolean>
+  onCollapse?: () => void
 }
 
 function formatUpdatedAt(updatedAt: string): string {
@@ -89,7 +93,11 @@ export function SessionSidebar({
   onDeleteMany,
   onArchiveMany,
   onRename,
+  onCollapse,
 }: Props) {
+  const { theme, resolvedTheme, setTheme } = useTheme()
+  const mounted = useMounted()
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [groupMode, setGroupMode] = useState<SessionGroupMode>('time')
   const [managing, setManaging] = useState(false)
@@ -97,6 +105,17 @@ export function SessionSidebar({
   const [batchWorking, setBatchWorking] = useState(false)
   const [renameTarget, setRenameTarget] = useState<{ id: string; title: string } | null>(null)
   const [deleteTargets, setDeleteTargets] = useState<string[]>([])
+
+  useEffect(() => {
+    const onFocusSearch = () => {
+      searchInputRef.current?.focus()
+      searchInputRef.current?.select()
+    }
+    window.addEventListener('agenthub:focus-session-search', onFocusSearch)
+    return () => window.removeEventListener('agenthub:focus-session-search', onFocusSearch)
+  }, [])
+
+  const isDark = (resolvedTheme || theme) === 'dark'
 
   const sessionMap = useMemo(() => new Map(sessions.map(session => [session.id, session])), [sessions])
   const filtered = useMemo(() => filterSessions(sessions, query), [sessions, query])
@@ -168,6 +187,43 @@ export function SessionSidebar({
 
   return (
     <div className="flex w-64 shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+        <Link
+          href="/"
+          title="返回工作区首页"
+          className="flex items-center gap-2 rounded-lg px-1 py-0.5 hover:bg-accent/70 transition-colors min-w-0"
+        >
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-bold">
+            A
+          </span>
+          <span className="truncate text-sm font-semibold tracking-tight">AgentHub</span>
+        </Link>
+        <div className="flex items-center gap-0.5 shrink-0">
+          {mounted && (
+            <button
+              type="button"
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+              title={isDark ? '切换到浅色模式' : '切换到暗色模式'}
+              aria-label={isDark ? '切换到浅色模式' : '切换到暗色模式'}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+            >
+              {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+          )}
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              title="收起左侧会话栏"
+              aria-label="收起左侧会话栏"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+            >
+              <PanelLeftClose className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="space-y-2 border-b border-border p-3">
         <div className="grid grid-cols-2 gap-2">
           <Button onClick={onQuickStart} variant="outline" size="sm" className="rounded-xl" aria-label="开始对话">
@@ -180,13 +236,14 @@ export function SessionSidebar({
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
+            ref={searchInputRef}
             value={query}
             onChange={event => setQuery(event.target.value)}
             placeholder="搜索标题、项目、成员"
             aria-label="搜索会话"
-            className="w-full rounded-xl border border-border/80 bg-background py-1.5 pl-8 pr-7 text-xs outline-none focus:ring-2 focus:ring-primary/20"
+            className="w-full rounded-xl border border-border/80 bg-background py-1.5 pl-8 pr-12 text-xs outline-none focus:ring-2 focus:ring-primary/20"
           />
-          {query && (
+          {query ? (
             <button
               type="button"
               onClick={() => setQuery('')}
@@ -195,6 +252,10 @@ export function SessionSidebar({
             >
               <X className="h-3.5 w-3.5" />
             </button>
+          ) : (
+            <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-border bg-muted/60 px-1 py-0.5 text-xs leading-none text-muted-foreground/80">
+              ^K
+            </kbd>
           )}
         </div>
         <div className="flex items-center justify-between gap-2">
@@ -352,6 +413,45 @@ export function SessionSidebar({
           ))}
         </div>
       </ScrollArea>
+
+      <div className="border-t border-border px-2 py-2 grid grid-cols-4 gap-1 shrink-0">
+        <Link
+          href="/"
+          title="工作区首页"
+          aria-label="工作区首页"
+          className="flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+        >
+          <Home className="h-3.5 w-3.5" />
+          <span>工作区</span>
+        </Link>
+        <Link
+          href="/agents"
+          title="智能体配置"
+          aria-label="智能体配置"
+          className="flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+        >
+          <Bot className="h-3.5 w-3.5" />
+          <span>智能体</span>
+        </Link>
+        <Link
+          href="/analytics"
+          title="流程分析"
+          aria-label="流程分析"
+          className="flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+        >
+          <BarChart3 className="h-3.5 w-3.5" />
+          <span>分析</span>
+        </Link>
+        <Link
+          href="/team"
+          title="团队协作"
+          aria-label="团队协作"
+          className="flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+        >
+          <Users className="h-3.5 w-3.5" />
+          <span>团队</span>
+        </Link>
+      </div>
 
       <SessionRenameDialog
         open={!!renameTarget}

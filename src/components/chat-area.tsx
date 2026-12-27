@@ -1,14 +1,13 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useChat } from '@/lib/hooks/use-chat'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { getAgentStyle } from '@/lib/agent-colors'
 import { parseMessage, stripProtocolMarkers } from '@/lib/message-parser'
 import { normalizeAgentSelfIntro } from '@/lib/agent-identity'
 import { SessionHeader, type SessionHeaderTaskCounts } from '@/components/session-header'
+import { SessionProjectDirDialog } from '@/components/session-header-controls'
 import { SystemEventNotice } from '@/components/system-event-notice'
 import { SystemEventDrawer } from '@/components/system-event-drawer'
 import { EmptyState } from '@/components/empty-state'
@@ -19,23 +18,28 @@ import { deriveWaitingReason } from '@/lib/waiting-state'
 import { MessageActionMenu } from '@/components/message-action-menu'
 import { formatMessageClock, formatMessageFullTime } from '@/lib/message-time'
 import { COMPLETION_GUIDE_KEY } from '@/lib/onboarding'
-import { Pin, Info } from 'lucide-react'
-import { AttachmentInput, type AttachmentPreview } from '@/components/attachment-input'
+import { ArrowDown, Pin, Info } from 'lucide-react'
+import type { AttachmentPreview } from '@/components/attachment-input'
 import { toast } from 'sonner'
 import { MessageAttachmentList, MessageContent, MessageErrorBoundary } from './chat/message-content'
 import { LiveActivityStream } from './chat/live-activity-stream'
-import {
-  MentionPickerMenu,
-  PendingPermissionsBar,
-  SlashCommandMenu,
-  TaskRecoveryDialog,
-} from './chat/composer-panels'
+import { PendingPermissionsBar, TaskRecoveryDialog } from './chat/composer-panels'
+import { ChatComposer, type ReplyTarget } from './chat/chat-composer'
 import { SteerQueueBar } from './chat/steer-queue-bar'
 import { PlanConfirmCard, TEAM_REVIEW_PROMPT } from './chat/plan-confirm-card'
 import { ContextActionBar } from './chat/context-action-bar'
 import { BatchBroadcastCard } from './chat/batch-broadcast-card'
 import { parseArchitectPlanMessage } from '@/lib/plan-message-parser'
 import { buildExecutionBroadcast } from '@/lib/batch-progress-summary'
+import {
+  clearSessionDraft,
+  consumePendingInitialPrompt,
+  loadSessionDraft,
+  saveSessionDraft,
+} from '@/lib/chat-drafts'
+import { useChatDesktopAlerts } from '@/lib/hooks/use-chat-desktop-alerts'
+import { toggleSessionPermission, useSessionTasksPoller } from '@/lib/hooks/use-chat-session-helpers'
+import type { ChatNotificationState } from '@/lib/chat-notifications'
 import type { LiveActivitySnapshot } from '@/lib/live-task-activity'
 
 const ROLE_STYLES: Record<string, { bg: string; label: string }> = {
@@ -66,48 +70,54 @@ interface SessionMeta {
   updatedAt?: string
 }
 
-interface HeaderTask {
-  id: string
-  description: string
-  status: string
-  assignedAgentId?: string | null
-  dependencies?: string | null
-  createdAt?: string
-  updatedAt?: string
-  trace?: string | null
-}
-
 export function ChatArea({
   sessionId,
   sessionType,
+  sessionTitle,
   onLiveActivityChange,
 }: {
   sessionId: string | null
   sessionType?: string
+  sessionTitle?: string
   onLiveActivityChange?: (snapshot: LiveActivitySnapshot) => void
 }) {
   const { messages, streaming, loading, send, stop, steer, dismissSteer, steerNotes, steering, loadMessages, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls } = useChat(sessionId)
   const [input, setInput] = useState('')
   const [agentNames, setAgentNames] = useState<string[]>([])
   const [agentColorMap, setAgentColorMap] = useState<Record<string, string>>({})
-  const [replyTo, setReplyTo] = useState<{ id: string; rawContent: string; role: string } | null>(null)
+  const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null)
   const [attachments, setAttachments] = useState<AttachmentPreview[]>([])
-  const [showCommands, setShowCommands] = useState(false)
-  const [showMentions, setShowMentions] = useState(false)
-  const [mentionQuery, setMentionQuery] = useState('')
   const [showRecovery, setShowRecovery] = useState(false)
   const [recoveredCount, setRecoveredCount] = useState(0)
   const [sessionMeta, setSessionMeta] = useState<SessionMeta | null>(null)
-  const [tasks, setTasks] = useState<HeaderTask[]>([])
   const [agentIdToName, setAgentIdToName] = useState<Record<string, string>>({})
   const [liveStep, setLiveStep] = useState('')
   const [systemDrawerOpen, setSystemDrawerOpen] = useState(false)
+  const [editDirOpen, setEditDirOpen] = useState(false)
   const [messagesReady, setMessagesReady] = useState(false)
   const [waitingSince, setWaitingSince] = useState<string | null>(null)
   const waitingStartedRef = useRef<number | null>(null)
   const [showProductsGuide, setShowProductsGuide] = useState(false)
+  const [showScrollBottom, setShowScrollBottom] = useState(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const nearBottomRef = useRef(true)
+  const autoScrollGuardUntilRef = useRef(0)
+  const initialScrolledSessionRef = useRef<string | null>(null)
+  const autoSentSessionRef = useRef<string | null>(null)
+
+  // 切换会话时加载对应草稿并清空上一会话瞬态回复/附件
+  useEffect(() => {
+    setInput(loadSessionDraft(sessionId))
+    setReplyTo(null)
+    setAttachments([])
+    setShowScrollBottom(false)
+    nearBottomRef.current = true
+  }, [sessionId])
+
+  const handleDraftChange = useCallback((next: string) => {
+    setInput(next)
+    saveSessionDraft(sessionId, next)
+  }, [sessionId])
 
   const applyMembers = useCallback((members: Array<{ agent: MemberAgent }>) => {
     const names = members.map(m => m.agent.name)
@@ -125,7 +135,6 @@ export function ChatArea({
   useEffect(() => {
     if (!sessionId) {
       setSessionMeta(null)
-      setTasks([])
       setLiveStep('')
       setMessagesReady(false)
       return
@@ -135,7 +144,6 @@ export function ChatArea({
     const controller = new AbortController()
 
     setSessionMeta(null)
-    setTasks([])
     setLiveStep('')
     setMessagesReady(false)
 
@@ -209,42 +217,7 @@ export function ChatArea({
   }, [sessionId, loading, send])
 
   const effectivePhase = phase !== 'idle' ? phase : (sessionMeta?.phase || 'idle')
-
-  useEffect(() => {
-    if (!sessionId) return
-
-    let cancelled = false
-    let inFlight = false
-    const controller = new AbortController()
-
-    const load = () => {
-      if (inFlight) return
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      inFlight = true
-      fetch(`/api/sessions/${sessionId}/tasks`, { signal: controller.signal, cache: 'no-store' })
-        .then(r => r.ok ? r.json() : [])
-        .then((data: unknown) => {
-          if (!cancelled && Array.isArray(data)) setTasks(data as HeaderTask[])
-        })
-        .catch(() => { /* 轮询失败静默，下一轮再试 */ })
-        .finally(() => { inFlight = false })
-    }
-
-    load()
-    if (effectivePhase !== 'alignment' && effectivePhase !== 'execution') {
-      return () => {
-        cancelled = true
-        controller.abort()
-      }
-    }
-
-    const timer = setInterval(load, 5000)
-    return () => {
-      cancelled = true
-      controller.abort()
-      clearInterval(timer)
-    }
-  }, [sessionId, effectivePhase])
+  const tasks = useSessionTasksPoller(sessionId, effectivePhase)
 
   useEffect(() => {
     if (awaitingInput) setLiveStep(awaitingInput)
@@ -334,45 +307,60 @@ export function ChatArea({
     onLiveActivityChange?.({ toolCalls, thinking, streaming })
   }, [toolCalls, thinking, streaming, onLiveActivityChange])
 
+  // 创建群聊勾选「立即发送需求」后，首次进入空会话自动发出首条需求
   useEffect(() => {
-    if (nearBottomRef.current) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (!sessionId || !messagesReady || loading) return
+    if (messages.length > 0 || autoSentSessionRef.current === sessionId) return
+    const pendingPrompt = consumePendingInitialPrompt(sessionId)
+    if (!pendingPrompt) return
+    autoSentSessionRef.current = sessionId
+    clearSessionDraft(sessionId)
+    setInput('')
+    void send(pendingPrompt)
+  }, [sessionId, messagesReady, messages.length, loading, send])
+
+  const notifyState = useMemo<ChatNotificationState>(() => ({
+    phase: effectivePhase,
+    phaseStep: headerStep,
+    awaitingInput,
+    pendingPermissionCount: pendingPermissions.length,
+    loading,
+    taskDone: taskCounts.done,
+    taskTotal: taskCounts.total,
+    taskFailed: taskCounts.failed,
+    sessionTitle,
+  }), [effectivePhase, headerStep, awaitingInput, pendingPermissions.length, loading, taskCounts.done, taskCounts.total, taskCounts.failed, sessionTitle])
+
+  const { desktopNotifyEnabled, toggleDesktopNotify } = useChatDesktopAlerts(sessionId, notifyState)
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior) => {
+    nearBottomRef.current = true
+    setShowScrollBottom(false)
+    autoScrollGuardUntilRef.current = Date.now() + (behavior === 'smooth' ? 700 : 120)
+    bottomRef.current?.scrollIntoView({ behavior })
+  }, [])
+
+  // 会话首次加载消息时瞬时定位到底部，避免 smooth 动画中途误触发「回到底部」按钮
+  useEffect(() => {
+    if (!sessionId || !messagesReady) return
+    if (initialScrolledSessionRef.current === sessionId) return
+    initialScrolledSessionRef.current = sessionId
+    requestAnimationFrame(() => scrollToBottom('auto'))
+  }, [sessionId, messagesReady, scrollToBottom])
+
+  useEffect(() => {
+    if (nearBottomRef.current && initialScrolledSessionRef.current === sessionId) {
+      scrollToBottom('auto')
     }
-  }, [messages, streaming])
+  }, [sessionId, messages, streaming, scrollToBottom])
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value
-    setInput(value)
-    setShowCommands(value.startsWith('/'))
-
-    const lastAt = value.lastIndexOf('@')
-    if (lastAt !== -1 && lastAt === value.length - 1) {
-      setShowMentions(true)
-      setMentionQuery('')
-    } else if (lastAt !== -1) {
-      const query = value.slice(lastAt + 1)
-      if (!query.includes(' ')) {
-        setShowMentions(true)
-        setMentionQuery(query)
-      } else {
-        setShowMentions(false)
-      }
-    } else {
-      setShowMentions(false)
+  const handleTogglePermissionMode = useCallback(async () => {
+    if (!sessionId || loading) return
+    const nextMode = await toggleSessionPermission(sessionId, sessionMeta?.permissionMode)
+    if (nextMode) {
+      setSessionMeta(prev => (prev ? { ...prev, permissionMode: nextMode } : prev))
     }
-  }
-
-  const handleCommandSelect = (command: string) => {
-    setInput(command)
-    setShowCommands(false)
-  }
-
-  const handleMentionSelect = (name: string) => {
-    const lastAt = input.lastIndexOf('@')
-    const before = input.slice(0, lastAt)
-    setInput(before + '@' + name + ' ')
-    setShowMentions(false)
-  }
+  }, [sessionId, loading, sessionMeta?.permissionMode])
 
   const handleQuickAction = useCallback((text: string, opts?: { mentionAll?: boolean }) => {
     if (loading || !text.trim()) return
@@ -408,6 +396,7 @@ export function ChatArea({
       void steer(steerText).then(res => {
         if (res.ok) {
           setInput('')
+          clearSessionDraft(sessionId)
           toast.success('已加入运行中插话队列，将在下批任务或重试生效')
         } else {
           toast.error(res.error || '发送插话失败')
@@ -437,16 +426,19 @@ export function ChatArea({
     }
     send(input, mentionAll, targetAgent, replyTo?.id, undefined, attachmentIds.length > 0 ? attachmentIds : undefined)
     setInput('')
+    clearSessionDraft(sessionId)
     setReplyTo(null)
     setAttachments([])
   }
 
   const handleCopy = (content: string) => {
     navigator.clipboard.writeText(stripProtocolMarkers(content))
+      .then(() => toast.success('已复制消息内容'))
+      .catch(() => toast.error('复制失败'))
   }
 
   const handleQuote = (content: string) => {
-    setInput(stripProtocolMarkers(content))
+    handleDraftChange(stripProtocolMarkers(content))
   }
 
   const handleCopyProjectDir = () => {
@@ -492,6 +484,10 @@ export function ChatArea({
         waitingSince={waitingSince}
         onStop={stop}
         onCopyProjectDir={handleCopyProjectDir}
+        onEditProjectDir={() => setEditDirOpen(true)}
+        onTogglePermissionMode={() => { void handleTogglePermissionMode() }}
+        desktopNotifyEnabled={desktopNotifyEnabled}
+        onToggleDesktopNotify={() => { void toggleDesktopNotify() }}
       />
       {showProductsGuide && (
         <div className="border-b border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200 flex items-center gap-2">
@@ -508,11 +504,15 @@ export function ChatArea({
           </button>
         </div>
       )}
-      <ScrollArea className="flex-1 min-h-0 overflow-hidden px-5 py-6" onScroll={(e) => {
-        const el = e.currentTarget
-        nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 150
-      }}>
-        <div className="space-y-5 max-w-3xl mx-auto">
+      <div data-testid="chat-scroll-area" className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+        <ScrollArea className="flex-1 min-h-0 overflow-hidden px-5 py-6" onScroll={(e) => {
+          if (Date.now() < autoScrollGuardUntilRef.current) return
+          const el = e.currentTarget
+          const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 150
+          nearBottomRef.current = nearBottom
+          setShowScrollBottom(!nearBottom)
+        }}>
+          <div className="space-y-5 max-w-3xl mx-auto">
           {messagesReady && chatItems.length === 0 && !loading &&
             Object.keys(streaming).length === 0 &&
             Object.keys(thinking).length === 0 &&
@@ -678,12 +678,18 @@ export function ChatArea({
           <div ref={bottomRef} />
         </div>
       </ScrollArea>
-      {replyTo && (
-        <div className="border-t px-3 py-2 flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800 dark:border-gray-700">
-          <span className="truncate flex-1">回复 {replyTo.role}: {replyTo.rawContent.slice(0, 60)}...</span>
-          <button onClick={() => setReplyTo(null)} className="text-gray-400 dark:text-gray-500 hover:text-gray-600">✕</button>
-        </div>
-      )}
+        {showScrollBottom && (
+          <button
+            type="button"
+            onClick={() => scrollToBottom('smooth')}
+            aria-label="回到底部"
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 rounded-full border border-border bg-card/95 backdrop-blur-sm px-3.5 py-1.5 text-xs font-medium text-foreground shadow-md hover:bg-accent transition-colors"
+          >
+            <ArrowDown className="h-3.5 w-3.5 text-primary" />
+            回到底部
+          </button>
+        )}
+      </div>
       <ContextActionBar
         awaitingInput={awaitingInput}
         phase={effectivePhase}
@@ -703,55 +709,30 @@ export function ChatArea({
           void dismissSteer(noteId)
         }}
       />
-      <div className="border-t border-border bg-card/85 backdrop-blur-sm px-4 py-3">
-        <div className="max-w-3xl mx-auto">
-          {showCommands && !loading && (
-            <SlashCommandMenu input={input} onSelect={handleCommandSelect} />
-          )}
-          {showMentions && !loading && (
-            <MentionPickerMenu
-              agentNames={agentNames}
-              mentionQuery={mentionQuery}
-              agentColorMap={agentColorMap}
-              onSelect={handleMentionSelect}
-            />
-          )}
-          <div className="flex gap-2 items-center rounded-2xl border border-border bg-background px-2.5 py-1.5 shadow-[0_1px_2px_rgba(31,29,26,0.03)]">
-            {sessionId && (
-              <AttachmentInput
-                sessionId={sessionId}
-                attachments={attachments}
-                onAttachmentsChange={setAttachments}
-              />
-            )}
-            <Input
-              value={input}
-              onChange={handleInputChange}
-              onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleSend()}
-              className="border-0 bg-transparent shadow-none focus-visible:ring-0 px-1.5"
-              placeholder={loading
-                ? '运行中可随时插话纠偏…（将在下批任务或重试生效，不中断当前执行）'
-                : '输入消息…（/ 命令，@智能体名 指定执行，@所有人 讨论）'}
-            />
-            {loading ? (
-              <>
-                <Button
-                  onClick={handleSend}
-                  disabled={!input.trim() || steering}
-                  variant="secondary"
-                  size="sm"
-                  className="rounded-full"
-                >
-                  {steering ? '入队中...' : '插话'}
-                </Button>
-                <Button onClick={stop} variant="destructive" size="sm" className="rounded-full">停止</Button>
-              </>
-            ) : (
-              <Button onClick={handleSend} disabled={!input.trim()} size="sm" className="rounded-full px-4">发送</Button>
-            )}
-          </div>
-        </div>
-      </div>
+      <ChatComposer
+        sessionId={sessionId}
+        input={input}
+        onInputChange={handleDraftChange}
+        attachments={attachments}
+        onAttachmentsChange={setAttachments}
+        replyTo={replyTo}
+        onCancelReply={() => setReplyTo(null)}
+        loading={loading}
+        steering={steering}
+        agentNames={agentNames}
+        agentColorMap={agentColorMap}
+        onSend={handleSend}
+        onStop={stop}
+      />
+      <SessionProjectDirDialog
+        open={editDirOpen}
+        sessionId={sessionId}
+        currentDir={sessionMeta?.projectDir || ''}
+        onOpenChange={setEditDirOpen}
+        onSaved={(nextDir) => {
+          setSessionMeta(prev => prev ? { ...prev, projectDir: nextDir } : prev)
+        }}
+      />
       <TaskRecoveryDialog
         open={showRecovery}
         recoveredCount={recoveredCount}

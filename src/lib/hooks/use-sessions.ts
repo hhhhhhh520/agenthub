@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
+import { loadLastActiveSessionId, saveLastActiveSessionId } from '@/lib/chat-drafts'
 
 interface Session {
   id: string
@@ -35,20 +36,56 @@ async function readError(res: Response, fallback: string): Promise<string> {
 export function useSessions() {
   const searchParams = useSearchParams()
   const [sessions, setSessions] = useState<Session[]>([])
-  const [activeId, setActiveId] = useState<string | null>(searchParams.get('session'))
+  const [activeId, setActiveIdState] = useState<string | null>(searchParams.get('session'))
   const [isLoading, setIsLoading] = useState(true)
   const isRefreshing = useRef(false)
   const needsRefresh = useRef(false)
+  const autoSelectedRef = useRef(false)
+
+  const syncSessionUrl = useCallback((id: string | null) => {
+    saveLastActiveSessionId(id)
+    if (typeof window === 'undefined') return
+    try {
+      const url = new URL(window.location.href)
+      if (id) url.searchParams.set('session', id)
+      else url.searchParams.delete('session')
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    } catch {
+      // ignore history errors
+    }
+  }, [])
+
+  const setActiveId = useCallback((next: string | null | ((prev: string | null) => string | null)) => {
+    setActiveIdState(prev => {
+      const resolved = typeof next === 'function' ? next(prev) : next
+      syncSessionUrl(resolved)
+      return resolved
+    })
+  }, [syncSessionUrl])
 
   const doFetch = useCallback(async () => {
     try {
       const res = await fetch('/api/sessions')
       const data = await res.json()
-      setSessions(Array.isArray(data) ? data : [])
+      const list: Session[] = Array.isArray(data) ? data : []
+      setSessions(list)
+      if (!autoSelectedRef.current && list.length > 0) {
+        autoSelectedRef.current = true
+        const urlId = searchParams.get('session')
+        if (!urlId) {
+          const remembered = loadLastActiveSessionId()
+          const matched = remembered && list.some(s => s.id === remembered) ? remembered : list[0].id
+          setActiveIdState(prev => {
+            if (prev) return prev
+            syncSessionUrl(matched)
+            return matched
+          })
+        }
+      }
     } catch (err) {
       console.error('Failed to refresh sessions:', err)
     }
-  }, [])
+  }, [searchParams, syncSessionUrl])
 
   const refresh = useCallback(async (showLoading = false) => {
     if (isRefreshing.current) { needsRefresh.current = true; return }
@@ -73,13 +110,14 @@ export function useSessions() {
     return () => window.removeEventListener('agenthub:sessions-changed', handleSessionsChanged)
   }, [refresh])
 
-  // 从 URL 参数自动选中会话
+  // 从 URL 参数自动选中会话并记忆
   useEffect(() => {
     const sessionFromUrl = searchParams.get('session')
-    if (sessionFromUrl && !activeId) {
-      setActiveId(sessionFromUrl)
+    if (sessionFromUrl) {
+      saveLastActiveSessionId(sessionFromUrl)
+      setActiveIdState(prev => prev || sessionFromUrl)
     }
-  }, [searchParams, activeId])
+  }, [searchParams])
 
   const create = async (title?: string, type?: string, agentIds?: string[], projectDir?: string) => {
     const res = await fetch('/api/sessions', {
@@ -100,7 +138,7 @@ export function useSessions() {
       setActiveId(current => current && removed.has(current) ? (next[0]?.id || null) : current)
       return next
     })
-  }, [])
+  }, [setActiveId])
 
   const deleteOne = useCallback(async (id: string): Promise<{ id: string; ok: boolean; error?: string }> => {
     try {

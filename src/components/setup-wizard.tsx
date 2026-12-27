@@ -323,17 +323,22 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
                 </Button>
               </div>
               {testResult && (
-                <div className={`text-sm p-2 rounded ${testResult.success ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+                <div className={`text-sm p-2.5 rounded-xl border ${
+                  testResult.success
+                    ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-destructive/10 border-destructive/30 text-destructive'
+                }`}>
                   {testResult.success ? `连接成功：${testResult.response || testResult.message || ''}` : `连接失败：${testResult.error || testResult.message || ''}`}
                 </div>
               )}
               {showProviders && providers.length > 0 && (
-                <div className="space-y-1 border rounded p-2 max-h-32 overflow-y-auto">
-                  <p className="text-xs text-gray-500">选择服务商导入配置：</p>
+                <div className="space-y-1 border border-border rounded-xl p-2 max-h-32 overflow-y-auto bg-card">
+                  <p className="text-xs text-muted-foreground">选择服务商导入配置：</p>
                   {providers.map(p => (
                     <button
                       key={p.name}
-                      className="text-xs w-full text-left p-1 hover:bg-gray-100 rounded"
+                      type="button"
+                      className="text-xs w-full text-left px-2 py-1.5 hover:bg-accent rounded-lg transition-colors"
                       onClick={() => importProvider(p.name)}
                     >
                       {p.displayName}

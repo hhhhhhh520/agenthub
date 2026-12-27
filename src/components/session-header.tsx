@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Folder, ShieldAlert, ShieldCheck, Square, Timer, AlertTriangle, Loader2 } from 'lucide-react'
+import { Folder, ShieldAlert, ShieldCheck, Square, Timer, AlertTriangle, Loader2, Pencil, Bell, BellOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatElapsed } from '@/lib/elapsed'
 
@@ -47,6 +47,10 @@ export interface SessionHeaderProps {
   waitingSince?: string | null
   onStop: () => void
   onCopyProjectDir: () => void
+  onEditProjectDir?: () => void
+  onTogglePermissionMode?: () => void
+  desktopNotifyEnabled?: boolean
+  onToggleDesktopNotify?: () => void
 }
 
 /**
@@ -132,6 +136,10 @@ export function SessionHeader({
   waitingSince,
   onStop,
   onCopyProjectDir,
+  onEditProjectDir,
+  onTogglePermissionMode,
+  desktopNotifyEnabled = false,
+  onToggleDesktopNotify,
 }: SessionHeaderProps) {
   const activeIndex = getStepIndex(phase, phaseStep)
   const isAuto = permissionMode === 'auto'
@@ -180,36 +188,91 @@ export function SessionHeader({
           ))}
         </div>
 
-        <div className="ml-auto flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={onCopyProjectDir}
-            title={dir || '未指定项目目录，使用应用工作目录'}
-            aria-label="复制项目目录"
-            className="inline-flex items-center gap-1 max-w-[170px] rounded-full bg-secondary/70 hover:bg-secondary px-2.5 py-0.5 text-xs text-muted-foreground hover:text-foreground transition-colors min-w-0"
-          >
-            <Folder className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{shortDir}</span>
-          </button>
+        <div className="ml-auto flex items-center gap-1.5 min-w-0">
+          <div className="inline-flex items-center rounded-full bg-secondary/70 min-w-0">
+            <button
+              type="button"
+              onClick={onCopyProjectDir}
+              title={dir || '未指定项目目录，使用应用工作目录'}
+              aria-label="复制项目目录"
+              className="inline-flex items-center gap-1 max-w-[160px] rounded-full hover:bg-secondary px-2.5 py-0.5 text-xs text-muted-foreground hover:text-foreground transition-colors min-w-0"
+            >
+              <Folder className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{shortDir}</span>
+            </button>
+            {onEditProjectDir && (
+              <button
+                type="button"
+                onClick={onEditProjectDir}
+                disabled={loading}
+                title="修改项目目录"
+                aria-label="修改项目目录"
+                className="inline-flex items-center justify-center rounded-full p-1 mr-0.5 text-muted-foreground hover:text-foreground hover:bg-secondary disabled:opacity-40 transition-colors shrink-0"
+              >
+                <Pencil className="w-3 h-3" />
+              </button>
+            )}
+          </div>
 
-          <span
-            title={
-              isAuto
-                ? '自动模式：智能体的操作自动执行，不再逐次确认'
-                : '默认模式：写文件/执行命令前需要你确认'
-            }
-            className={
-              hasPendingPermission
-                ? 'inline-flex items-center gap-1 rounded-full bg-amber-100/80 dark:bg-amber-950/60 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300 shrink-0'
-                : isAuto
-                  ? 'inline-flex items-center gap-1 rounded-full bg-emerald-100/75 dark:bg-emerald-950/55 px-2.5 py-0.5 text-xs text-emerald-700 dark:text-emerald-300 shrink-0'
-                  : 'inline-flex items-center gap-1 rounded-full bg-amber-100/75 dark:bg-amber-950/55 px-2.5 py-0.5 text-xs text-amber-700 dark:text-amber-300 shrink-0'
-            }
-          >
-            {isAuto ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
-            {isAuto ? '自动 · 免确认' : '默认 · 需确认'}
-            {hasPendingPermission && <span className="font-semibold">待批 {pendingPermissionCount}</span>}
-          </span>
+          {onTogglePermissionMode ? (
+            <button
+              type="button"
+              onClick={onTogglePermissionMode}
+              disabled={loading}
+              title={
+                isAuto
+                  ? '自动模式：智能体的操作自动执行，不再逐次确认（点击切换为默认模式）'
+                  : '默认模式：写文件/执行命令前需要你确认（点击切换为自动模式）'
+              }
+              aria-label={isAuto ? '切换权限模式，当前自动模式' : '切换权限模式，当前默认模式'}
+              className={
+                hasPendingPermission
+                  ? 'inline-flex items-center gap-1 rounded-full bg-amber-100/80 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-950/80 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300 shrink-0 disabled:opacity-60 transition-colors'
+                  : isAuto
+                    ? 'inline-flex items-center gap-1 rounded-full bg-emerald-100/75 hover:bg-emerald-100 dark:bg-emerald-950/55 dark:hover:bg-emerald-950/80 px-2.5 py-0.5 text-xs text-emerald-700 dark:text-emerald-300 shrink-0 disabled:opacity-60 transition-colors'
+                    : 'inline-flex items-center gap-1 rounded-full bg-amber-100/75 hover:bg-amber-100 dark:bg-amber-950/55 dark:hover:bg-amber-950/80 px-2.5 py-0.5 text-xs text-amber-700 dark:text-amber-300 shrink-0 disabled:opacity-60 transition-colors'
+              }
+            >
+              {isAuto ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
+              {isAuto ? '自动 · 免确认' : '默认 · 需确认'}
+              {hasPendingPermission && <span className="font-semibold">待批 {pendingPermissionCount}</span>}
+            </button>
+          ) : (
+            <span
+              title={
+                isAuto
+                  ? '自动模式：智能体的操作自动执行，不再逐次确认'
+                  : '默认模式：写文件/执行命令前需要你确认'
+              }
+              className={
+                hasPendingPermission
+                  ? 'inline-flex items-center gap-1 rounded-full bg-amber-100/80 dark:bg-amber-950/60 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300 shrink-0'
+                  : isAuto
+                    ? 'inline-flex items-center gap-1 rounded-full bg-emerald-100/75 dark:bg-emerald-950/55 px-2.5 py-0.5 text-xs text-emerald-700 dark:text-emerald-300 shrink-0'
+                    : 'inline-flex items-center gap-1 rounded-full bg-amber-100/75 dark:bg-amber-950/55 px-2.5 py-0.5 text-xs text-amber-700 dark:text-amber-300 shrink-0'
+              }
+            >
+              {isAuto ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
+              {isAuto ? '自动 · 免确认' : '默认 · 需确认'}
+              {hasPendingPermission && <span className="font-semibold">待批 {pendingPermissionCount}</span>}
+            </span>
+          )}
+
+          {onToggleDesktopNotify && (
+            <button
+              type="button"
+              onClick={onToggleDesktopNotify}
+              title={desktopNotifyEnabled ? '后台桌面提醒已开启（点击关闭）' : '开启后台桌面提醒（切走窗口时在审批/完成时通知）'}
+              aria-label={desktopNotifyEnabled ? '关闭后台桌面提醒' : '开启后台桌面提醒'}
+              className={`inline-flex items-center justify-center rounded-full p-1.5 text-xs transition-colors shrink-0 ${
+                desktopNotifyEnabled
+                  ? 'bg-primary/12 text-primary hover:bg-primary/20'
+                  : 'bg-secondary/70 text-muted-foreground hover:bg-secondary hover:text-foreground'
+              }`}
+            >
+              {desktopNotifyEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+            </button>
+          )}
 
           {systemEventCount > 0 && onOpenSystemEvents && (
             <button

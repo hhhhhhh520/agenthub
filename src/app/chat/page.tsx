@@ -1,26 +1,35 @@
 'use client'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { PanelRightOpen } from 'lucide-react'
+import Link from 'next/link'
+import { useTheme } from 'next-themes'
+import { Bot, Home, Moon, PanelLeftOpen, PanelRightOpen, Sun } from 'lucide-react'
 import { SessionSidebar } from '@/components/session-sidebar'
 import { ChatArea } from '@/components/chat-area'
 import { AgentPanel } from '@/components/agent-panel'
 import { CreateGroupDialog } from '@/components/create-group-dialog'
 import { useSessions } from '@/lib/hooks/use-sessions'
+import { useMounted } from '@/lib/hooks/use-mounted'
 import type { LiveActivitySnapshot } from '@/lib/live-task-activity'
 
 const PANEL_WIDTH_KEY = 'agenthub:right-panel-width'
+const LEFT_COLLAPSED_KEY = 'agenthub:left-sidebar-collapsed'
 const DEFAULT_PANEL_WIDTH = 320
 const MIN_PANEL_WIDTH = 260
 const MAX_PANEL_WIDTH = 520
 
 function ChatContent() {
   const { sessions, activeId, setActiveId, create, remove, removeMany, rename, archiveMany, refresh, isLoading } = useSessions()
+  const { theme, resolvedTheme, setTheme } = useTheme()
+  const mounted = useMounted()
   const [showCreateGroup, setShowCreateGroup] = useState(false)
+  const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH)
   const [panelCollapsed, setPanelCollapsed] = useState(false)
   const [resizing, setResizing] = useState(false)
   const [liveActivity, setLiveActivity] = useState<LiveActivitySnapshot | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const activeSession = sessions.find(s => s.id === activeId)
+  const isDark = (resolvedTheme || theme) === 'dark'
 
   useEffect(() => {
     setLiveActivity(null)
@@ -32,10 +41,39 @@ function ChatContent() {
       if (Number.isFinite(saved) && saved >= MIN_PANEL_WIDTH && saved <= MAX_PANEL_WIDTH) {
         setPanelWidth(saved)
       }
+      if (window.localStorage.getItem(LEFT_COLLAPSED_KEY) === '1') {
+        setLeftCollapsed(true)
+      }
     } catch {
       // ignore storage errors
     }
   }, [])
+
+  const toggleLeftCollapsed = useCallback((next: boolean) => {
+    setLeftCollapsed(next)
+    try {
+      window.localStorage.setItem(LEFT_COLLAPSED_KEY, next ? '1' : '0')
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
+
+  // Ctrl+K / Cmd+K 快速展开并聚焦会话搜索框
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        if (leftCollapsed) {
+          toggleLeftCollapsed(false)
+          setTimeout(() => window.dispatchEvent(new Event('agenthub:focus-session-search')), 30)
+        } else {
+          window.dispatchEvent(new Event('agenthub:focus-session-search'))
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [leftCollapsed, toggleLeftCollapsed])
 
   const startResize = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
@@ -68,22 +106,65 @@ function ChatContent() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">
-      <SessionSidebar
-        sessions={sessions}
-        activeId={activeId}
-        isLoading={isLoading}
-        onSelect={setActiveId}
-        onCreateGroup={() => setShowCreateGroup(true)}
-        onQuickStart={async () => {
-          const session = await create('与 Orchestrator 对话', 'orchestrator')
-          await refresh()
-          setActiveId(session.id)
-        }}
-        onDelete={remove}
-        onDeleteMany={removeMany}
-        onArchiveMany={archiveMany}
-        onRename={rename}
-      />
+      {leftCollapsed && (
+        <div className="border-r border-border bg-sidebar/85 flex flex-col items-center gap-1.5 py-2.5 px-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => toggleLeftCollapsed(false)}
+            title="展开左侧会话栏 (Ctrl+K)"
+            aria-label="展开左侧会话栏"
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+          <Link
+            href="/"
+            title="返回工作区首页"
+            aria-label="返回工作区首页"
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          >
+            <Home className="h-4 w-4" />
+          </Link>
+          <Link
+            href="/agents"
+            title="智能体配置"
+            aria-label="智能体配置"
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          >
+            <Bot className="h-4 w-4" />
+          </Link>
+          {mounted && (
+            <button
+              type="button"
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+              title={isDark ? '切换到浅色模式' : '切换到暗色模式'}
+              aria-label={isDark ? '切换到浅色模式' : '切换到暗色模式'}
+              className="mt-auto p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          )}
+        </div>
+      )}
+      <div className={leftCollapsed ? 'hidden' : 'flex min-h-0 shrink-0'}>
+        <SessionSidebar
+          sessions={sessions}
+          activeId={activeId}
+          isLoading={isLoading}
+          onSelect={setActiveId}
+          onCreateGroup={() => setShowCreateGroup(true)}
+          onQuickStart={async () => {
+            const session = await create('与 Orchestrator 对话', 'orchestrator')
+            await refresh()
+            setActiveId(session.id)
+          }}
+          onDelete={remove}
+          onDeleteMany={removeMany}
+          onArchiveMany={archiveMany}
+          onRename={rename}
+          onCollapse={() => toggleLeftCollapsed(true)}
+        />
+      </div>
       <CreateGroupDialog
         open={showCreateGroup}
         onOpenChange={setShowCreateGroup}
@@ -95,7 +176,8 @@ function ChatContent() {
       <div ref={containerRef} className="flex-1 flex min-w-0 overflow-hidden">
         <ChatArea
           sessionId={activeId}
-          sessionType={sessions.find(s => s.id === activeId)?.type}
+          sessionType={activeSession?.type}
+          sessionTitle={activeSession?.title}
           onLiveActivityChange={setLiveActivity}
         />
         {panelCollapsed && (

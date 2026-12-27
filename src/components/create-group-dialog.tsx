@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { getAgentStyle } from '@/lib/agent-colors'
 import { resolveSessionPermissionMode } from '@/lib/permission-mode'
 import { GROUP_FLOW_GUIDE_KEY } from '@/lib/onboarding'
+import { saveSessionDraft, setPendingInitialPrompt } from '@/lib/chat-drafts'
 import { FolderOpen, Shield, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -33,12 +34,19 @@ interface Props {
   initialTask?: string
 }
 
+const PLATFORM_LABELS: Record<string, string> = {
+  opencode: 'OpenCode',
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+}
+
 export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }: Props) {
   const [step, setStep] = useState<'describe' | 'select' | 'creating'>('describe')
   const [taskDesc, setTaskDesc] = useState('')
   const [projectDir, setProjectDir] = useState('')
   const [showFlowGuide, setShowFlowGuide] = useState(false)
   const [permissionMode, setPermissionMode] = useState<'default' | 'auto'>('default')
+  const [autoSendPrompt, setAutoSendPrompt] = useState(true)
   const [recentDirs, setRecentDirs] = useState<RecentDir[]>([])
   const [allAgents, setAllAgents] = useState<Agent[]>([])
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -57,17 +65,18 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
     try {
       const res = await fetch('/api/recent-dirs')
       const data = await res.json()
-      if (res.ok) setRecentDirs(data)
+      if (res.ok && Array.isArray(data)) setRecentDirs(data)
     } catch { /* ignore */ }
   }, [])
 
   useEffect(() => {
-    if (open) fetchRecentDirs()
+    if (open) void fetchRecentDirs()
   }, [open, fetchRecentDirs])
 
   useEffect(() => {
     if (open) {
       setTaskDesc(initialTask || '')
+      setAutoSendPrompt(true)
       try {
         setShowFlowGuide(localStorage.getItem(GROUP_FLOW_GUIDE_KEY) !== '1')
       } catch {
@@ -82,6 +91,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
       setTaskDesc('')
       setProjectDir('')
       setPermissionMode('default')
+      setAutoSendPrompt(true)
       setSelectedIds(new Set())
       setRecommendedIds(new Set())
       setError('')
@@ -142,7 +152,11 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
     setLoading(true)
     setError('')
     try {
-      const title = taskDesc.length > 20 ? taskDesc.slice(0, 20) + '...' : taskDesc
+      const trimmedDesc = taskDesc.trim()
+      const firstLine = trimmedDesc.split(/\r?\n/)[0]?.trim() || trimmedDesc
+      const title = firstLine
+        ? (firstLine.length > 24 ? firstLine.slice(0, 24) + '...' : firstLine)
+        : '新建群聊'
       const res = await fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -157,8 +171,15 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
       const session = await res.json()
       if (!res.ok) throw new Error(session.error || '创建失败')
       try { localStorage.setItem(GROUP_FLOW_GUIDE_KEY, '1') } catch { /* ignore */ }
+      if (trimmedDesc) {
+        if (autoSendPrompt) {
+          setPendingInitialPrompt(session.id, trimmedDesc)
+        } else {
+          saveSessionDraft(session.id, trimmedDesc)
+        }
+      }
       onCreated(session.id)
-      toast.success('群聊创建成功')
+      toast.success(trimmedDesc && autoSendPrompt ? '群聊已创建，正在发送首条需求' : '群聊创建成功')
       onOpenChange(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : '创建失败')
@@ -179,9 +200,9 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
 
         {step === 'describe' && (
           <div className="space-y-4">
-            <p className="text-sm text-gray-500">描述你的需求，系统会推荐合适的智能体组合。</p>
+            <p className="text-sm text-muted-foreground">描述你的需求，系统会推荐合适的智能体组合。</p>
             {showFlowGuide && (
-              <div className="rounded-lg border bg-muted/30 p-3">
+              <div className="rounded-xl border border-border bg-secondary/40 p-3">
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-sm font-medium">对齐三拍</p>
                   <button
@@ -203,7 +224,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
               </div>
             )}
             <textarea
-              className="w-full h-28 p-3 border rounded-lg resize-none text-sm"
+              className="w-full h-28 p-3 border border-border bg-background text-foreground placeholder:text-muted-foreground rounded-xl resize-none text-sm outline-none focus:ring-2 focus:ring-primary/20"
               placeholder="例如：做一个 TODO 应用，支持增删改查和分类..."
               value={taskDesc}
               onChange={e => setTaskDesc(e.target.value)}
@@ -212,25 +233,30 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
 
             <div className="space-y-2">
               <label className="text-sm font-medium flex items-center gap-2">
-                <FolderOpen className="w-4 h-4" />
+                <FolderOpen className="w-4 h-4 text-muted-foreground" />
                 项目目录
               </label>
               <input
                 type="text"
-                className="w-full p-2 border rounded-lg text-sm"
-                placeholder="例如：E:\projects\todo-app"
+                className="w-full px-3 py-2 border border-border bg-background text-foreground placeholder:text-muted-foreground rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary/20"
+                placeholder="例如：D:\projects\todo-app"
                 value={projectDir}
                 onChange={e => setProjectDir(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                不确定就留空，默认使用应用工作目录；之后仍可修改。
+                不确定就留空，默认使用应用工作目录；之后仍可在聊天顶栏修改。
               </p>
               {recentDirs.length > 0 && (
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {recentDirs.slice(0, 5).map(dir => (
                     <button
                       key={dir.id}
-                      className="text-xs px-2 py-1 bg-gray-100 hover:bg-gray-200 rounded truncate max-w-[200px]"
+                      type="button"
+                      className={`text-xs px-2.5 py-1 rounded-lg border transition-colors truncate max-w-[200px] ${
+                        projectDir.trim() === dir.path
+                          ? 'border-primary/50 bg-primary/10 text-primary'
+                          : 'border-border bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+                      }`}
                       onClick={() => setProjectDir(dir.path)}
                       title={dir.path}
                     >
@@ -243,59 +269,65 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
 
             <div className="space-y-2">
               <label className="text-sm font-medium flex items-center gap-2">
-                <Shield className="w-4 h-4" />
+                <Shield className="w-4 h-4 text-muted-foreground" />
                 权限模式
               </label>
               <div className="flex gap-2">
                 <button
-                  className={`flex-1 p-2 text-sm rounded-lg border transition-colors ${
+                  type="button"
+                  className={`flex-1 p-2.5 text-sm rounded-xl border transition-colors ${
                     permissionMode === 'default'
-                      ? 'bg-blue-50 border-blue-300 text-blue-700'
-                      : 'bg-white hover:bg-gray-50'
+                      ? 'bg-primary/10 border-primary/50 text-primary'
+                      : 'bg-card border-border hover:bg-accent/60'
                   }`}
                   onClick={() => setPermissionMode('default')}
                 >
-                  <div className="flex items-center justify-center gap-1">
+                  <div className="flex items-center justify-center gap-1 font-medium">
                     <Shield className="w-4 h-4" />
                     默认模式
                   </div>
-                  <div className="text-xs text-gray-500 mt-1">需要确认每次操作</div>
+                  <div className="text-xs text-muted-foreground mt-1">需要确认每次操作</div>
                 </button>
                 <button
-                  className={`flex-1 p-2 text-sm rounded-lg border transition-colors ${
+                  type="button"
+                  className={`flex-1 p-2.5 text-sm rounded-xl border transition-colors ${
                     permissionMode === 'auto'
-                      ? 'bg-blue-50 border-blue-300 text-blue-700'
-                      : 'bg-white hover:bg-gray-50'
+                      ? 'bg-primary/10 border-primary/50 text-primary'
+                      : 'bg-card border-border hover:bg-accent/60'
                   }`}
                   onClick={() => setPermissionMode('auto')}
                 >
-                  <div className="flex items-center justify-center gap-1">
+                  <div className="flex items-center justify-center gap-1 font-medium">
                     <ShieldCheck className="w-4 h-4" />
                     自动模式
                   </div>
-                  <div className="text-xs text-gray-500 mt-1">自动处理，减少打扰</div>
+                  <div className="text-xs text-muted-foreground mt-1">自动处理，减少打扰</div>
                 </button>
               </div>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-muted-foreground">
                 {permissionMode === 'auto'
                   ? '自动模式：智能体的写文件/执行命令会自动执行，不再逐次确认。'
                   : '默认模式：智能体写文件/执行命令前需要逐次确认（Claude Code / OpenCode / Codex 均支持）。'}
               </p>
             </div>
 
-            {error && <p className="text-sm text-red-500">{error}</p>}
+            {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex items-center justify-between pt-2">
               <button
-                className="text-xs text-gray-400 hover:text-gray-600"
+                type="button"
+                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
                 onClick={async () => {
                   setLoading(true)
-                  const res = await fetch('/api/agents')
-                  const agents = await res.json()
-                  setAllAgents(agents)
-                  setSelectedIds(new Set())
-                  setRecommendedIds(new Set())
-                  setStep('select')
-                  setLoading(false)
+                  try {
+                    const res = await fetch('/api/agents')
+                    const agents = await res.json()
+                    setAllAgents(Array.isArray(agents) ? agents : [])
+                    setSelectedIds(new Set())
+                    setRecommendedIds(new Set())
+                    setStep('select')
+                  } finally {
+                    setLoading(false)
+                  }
                 }}
               >
                 手动选择智能体 →
@@ -313,12 +345,12 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
         {step === 'select' && (
           <div className="space-y-4">
             {llmUnavailable && (
-              <p className="text-xs text-amber-600 bg-amber-50 p-2 rounded">
-                LLM API 未配置，无法智能推荐，已默认选中全部智能体。配置 ANTHROPIC_API_KEY 后可启用智能推荐。
+              <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 p-2.5 rounded-xl">
+                暂未启用自动推荐模型，已默认选中全部智能体，你可以按需勾选。
               </p>
             )}
             <div className="flex items-center justify-between">
-              <p className="text-sm text-gray-500">
+              <p className="text-sm text-muted-foreground">
                 已选 {selectedIds.size}/{allAgents.length} 个智能体
               </p>
               <Button variant="ghost" size="sm" onClick={toggleAll}>
@@ -326,16 +358,19 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
               </Button>
             </div>
 
-            <div className="space-y-2 max-h-64 overflow-y-auto">
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
               {allAgents.map(agent => {
                 const style = getAgentStyle(agent.name, agent.accentColor)
                 const isSelected = selectedIds.has(agent.id)
                 const isRecommended = recommendedIds.has(agent.id)
+                const platformLabel = PLATFORM_LABELS[agent.platform] || agent.platform
                 return (
                   <div
                     key={agent.id}
-                    className={`flex items-center gap-3 p-2 rounded-lg border cursor-pointer transition-colors ${
-                      isSelected ? 'bg-blue-50 border-blue-300' : 'bg-white hover:bg-gray-50'
+                    className={`flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'bg-primary/10 border-primary/40'
+                        : 'bg-card border-border hover:bg-accent/60'
                     }`}
                     onClick={() => toggleAgent(agent.id)}
                   >
@@ -344,31 +379,43 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
                       checked={isSelected}
                       onChange={(e) => { e.stopPropagation(); toggleAgent(agent.id) }}
                       onClick={(e) => e.stopPropagation()}
-                      className="accent-blue-500"
+                      className="accent-primary"
                     />
                     <Avatar size="sm">
                       <AvatarFallback className={style.avatarBg}>{style.initial}</AvatarFallback>
                     </Avatar>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium text-sm">{agent.name}</span>
                         {isRecommended && (
-                          <Badge variant="secondary" className="text-xs bg-blue-100 text-blue-700">推荐</Badge>
+                          <Badge variant="secondary" className="text-xs bg-primary/15 text-primary border-0">推荐</Badge>
                         )}
-                        {agent.platform === 'opencode' && (
-                          <Badge variant="outline" className="text-xs border-amber-300 text-amber-700">
-                            OpenCode · 自动
+                        {platformLabel && (
+                          <Badge variant="outline" className="text-xs text-muted-foreground border-border">
+                            {platformLabel}
                           </Badge>
                         )}
                       </div>
-                      <div className="text-xs text-gray-500 truncate">{agent.expertise}</div>
+                      <div className="text-xs text-muted-foreground truncate">{agent.expertise}</div>
                     </div>
                   </div>
                 )
               })}
             </div>
 
-            {error && <p className="text-sm text-red-500">{error}</p>}
+            {taskDesc.trim() && (
+              <label className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2 text-xs text-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoSendPrompt}
+                  onChange={e => setAutoSendPrompt(e.target.checked)}
+                  className="accent-primary"
+                />
+                <span>创建后立即发送上述需求（取消勾选则保留在输入框草稿中）</span>
+              </label>
+            )}
+
+            {error && <p className="text-sm text-destructive">{error}</p>}
             <DialogFooter>
               <Button variant="outline" onClick={() => setStep('describe')}>上一步</Button>
               <Button onClick={handleCreate} disabled={selectedIds.size === 0 || loading}>
@@ -381,7 +428,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
         )}
 
         {step === 'creating' && (
-          <div className="text-center py-8 text-gray-400">正在创建群聊...</div>
+          <div className="text-center py-8 text-muted-foreground">正在创建群聊...</div>
         )}
       </DialogContent>
     </Dialog>
