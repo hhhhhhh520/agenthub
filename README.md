@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1813%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1820%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -44,7 +44,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **三助手统一 ACP（唯一接法）** — Claude Code + OpenCode + Codex 统一走 ACP v1；旧 Claude/OpenCode CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。转接程序安装在项目外，启动时不自动下载。
 - **角色身份与权限护栏** — Agent 以角色名发言，不复述 CLI 身份；ACP 支持逐次确认与 default/auto，身份/平台变更会清旧会话。
 - **会话管理** — 搜索、按项目/时间分组、重命名、首条消息自动标题、批量归档/删除。
-- **可读的任务、DAG 流程图与 Quiet Studio 工作台** — 任务按批次/进度/系统校验分层并支持纯 SVG 拓扑 DAG 视图（自动折叠冗余跨层边、点击联动 Diff/轨迹/重做、全景缩放），可拖宽/收起右侧栏；架构师计划收束为展示层确认卡（折叠长文、隐藏内部指令、支持一键「让团队快评 1 轮 / 批准执行」）；宽屏任务 Diff 支持按文件切分与合并/左右分栏高亮；告警进右侧系统事件抽屉，trace 可下载。
+- **可读的任务、DAG 流程图与 Quiet Studio 工作台** — 任务按批次/进度/系统校验分层并支持纯 SVG 拓扑 DAG 视图（自动折叠冗余跨层边、运行中节点实时工具流透视、点击联动 Diff/轨迹/重做、全景缩放），可拖宽/收起右侧栏；架构师计划收束为展示层确认卡（折叠长文、隐藏内部指令、支持一键「让团队快评 1 轮 / 批准执行」）；执行阶段主聊天区提供批次完成轻播报卡；宽屏任务 Diff 支持按文件切分与合并/左右分栏高亮；全站仪表盘统一浅/暗双主题，告警进右侧系统事件抽屉，trace 可下载。
 - **新手引导** — Setup Wizard 完成后的 3 步 checklist、空工作区示例需求、对齐三拍说明和首次产物提示。
 - **可停止、可恢复** — 同会话串行执行；stop/delete 会取消执行并等待进程真实退出；失败/阻塞任务可编辑后重做并级联下游。
 - **流式与回放** — 执行在后台继续。断线、刷新或从另一标签页打开同一会话后，可以接着看进度。

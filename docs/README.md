@@ -4,7 +4,7 @@
 
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
-- [下一阶段 TODO](TODO-NEXT.md) — Phase 2.7 U14 默认开启；Phase 2.8 ACP 三助手唯一接法；Phase 2.9 任务执行可信化与 2B/2A/2C 落地；Phase 2.10 P0、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、阶段 B 运行账本/队列/项目记忆与前端抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` 与无锁 `Mid-flight Steer`（`33881c3`）、**B4-Go 全 OpenCode Go 零介入全栈终验（UI 双视口 100% 全绿，`6dd38e8`）**、小团队局域网门禁/模板共享/Webhook（`7c6fffa`）及 **任务 DAG 流程图 + Quiet Studio 柔和编辑台升级（`b1bd0ed`，207 文件 / 1,813 passed）** 全部落地
+- [下一阶段 TODO](TODO-NEXT.md) — PR #2 已合入 `master`（`97a3f0c`）：Phase 2.7 U14 默认开启、Phase 2.8 ACP 三助手唯一接法、Phase 2.9/2.10、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、运行账本/项目记忆抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` / `Mid-flight Steer`（`33881c3`）、**B4-Go 全 OpenCode Go 零介入全栈终验（`6dd38e8`）**、小团队三件套（`7c6fffa`）、**任务 DAG + Quiet Studio P0/P1 全站升级（`b1bd0ed`/`422c5e6`）** 与 **Windows 一键启停/桌面图标（`4a955e1`）** 全部落地（208 文件 / 1,820 passed）
 - [Phase 2.10+ B4-Go 全 OpenCode Go 终验报告（2026-12-26）](reports/2026-12-26-phase210-ab-eval-b4-go/README.md) — `@ 33881c3` 全 OpenCode Go（`opencode-go/deepseek-v4.1-flash`，0 本地模型）零人工修补 + **0 次「继续执行」** 73.8m 一轮直达 `phase=done`：10/10 一次启动 Proof PASS（9/10 MCP `submit_task_result`、`spec-1..spec-6` 6/6 覆盖、`verify-*` 实跑 `browser-smoke.mjs`）、一键拓扑 `Accept All` 建分支 `agenthub/b4-go-delivery` 提交 53 文件（`master` 未动）、独立 `pytest` 480 / `vitest` 73 / build 通过、真实服务 API/SSE 与 Playwright 桌面+移动真点击 UI 冒烟 **100% 全绿（0 控制台错误 / 0 favicon 404）**
 - [Phase 2.10 B2 复验报告（2026-12-25）](reports/2026-12-25-phase210-ab-eval-b2/README.md) — `5bbc272` 基线零修补实跑：7/10 业务任务 Proof PASS（0 真实业务代码失败）、`architecture.md` 14KB 落盘、OpenCode 隔离与嵌套 `node_modules` 复用生效、1800s 瞬时超时增量续跑与 2B 首次自然触发闭环；阻断于多提交 cherry-pick 冲突与 `NODE_ENV=production` 泄漏（已于 `c5303cf` 根治）
 - [Phase 2.10 B3 轮复验记录（2026-12-26，外部额度阻断）](reports/2026-12-25-phase210-ab-eval-b3/README.md) — `2c85563`（代码 `c5303cf`）首次 B3 尝试：规划 12 任务（11 契约 + verify）、`architecture.md` 51KB 落盘、OpenCode 隔离 0 违规；执行第 1 个任务写完 42.9KB `docs/api-contract.md` 后被 OpenCode 免费模型工作区日额度耗尽阻断（0 completed / 1 failed / 11 pending / 0 proof，`phase=execution`），0 修补、未 Accept/未跑独立测试与全栈冒烟；外部阻断非代码回归，B3 终验待换有额度阵容或免费额度重置后重跑
@@ -27,7 +27,7 @@
 
 ## 设计文档
 
-- [Quiet Studio 体验升级 PRD](design/quiet-studio-ux-prd.md) — 风格 1 柔和编辑台色板、顶栏降噪与可拖宽/收起任务栏、计划确认卡与一键推进、宽屏左右分栏 Diff 审查器与 MCP 冗余告警清理（`b1bd0ed`）
+- [Quiet Studio 体验升级 PRD](design/quiet-studio-ux-prd.md) — v1.1（P0 + P1 全落地：`b1bd0ed` / `422c5e6`）：柔和编辑台双主题色板、可拖宽/收起任务栏、计划确认卡与一键推进、批次完成轻播报卡、DAG 运行中节点实时工具流透视、宽屏分栏高亮 Diff、MCP 零冗余告警与全站仪表盘统一对齐
 - [ACP 三助手统一接入](design/acp-agent-transport.md) — **唯一接法**；OpenCode/Claude/Codex 共用 ACP v1、恢复标识、权限/停止、MCP 转换与差异
 - [任务执行契约（v1 已实现）](design/task-execution-contract.md) — **Phase 2.9**：TaskContract / Plan Compiler / Proof of Done / Resource Ownership，已落盘契约与完成证明并统一 U14 清理入口
 - [U14 隔离工作区与任务级回滚](design/u14-isolated-workspace.md) — **已实现并验收 3/3，默认开启（`AGENTHUB_U14_ISOLATION=off` 可回退；固定输入真实 CLI Run6/7/8 PASS；收尾批次/质量门 parity 已完成）**：session 私有 git + task worktree、任务级 Diff/Accept/Reject/Rollback、恢复日志

@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-12-26）：**207 个测试文件（205 passed / 2 skipped）/ 1,813 passed / 4 skipped**，`npm run build` ✓；U1–U13 已完成，U14（隔离工作区 + 任务级回滚 + 任务级 Diff Accept/一键拓扑 Accept All 建分支）已**默认开启**（`AGENTHUB_U14_ISOLATION=off` 可回退）；Phase 2.8 ACP 三助手（OpenCode / Claude Code / Codex）已是唯一接法；Phase 2.9/2.10、全仓 30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、运行账本/队列/项目记忆与抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` 与无锁 `Mid-flight Steer`（`33881c3`）、B4-Go 全 OpenCode Go 0 修补 0 续跑直达 `done` 且 API/UI 双视口 100% 全绿实证（[B4-Go 报告](reports/2026-12-26-phase210-ab-eval-b4-go/README.md)）、小团队局域网门禁/无密钥团队模板共享/Webhook 通知（`7c6fffa`）及 **任务 DAG 流程图 + Quiet Studio 体验升级（`b1bd0ed`）** 均已落地；仍不宣称三平台工具限制等价或超大型存量库全自动交付。
+> 当前基线（2026-12-27，`master @ 4a955e1`）：**208 个测试文件（206 passed / 2 skipped）/ 1,820 passed / 4 skipped**，`npm run build` ✓（29/29 路由）；PR #2 已合入 `master`（`97a3f0c`）且主线 CI 全绿。U1–U13 已完成，U14 默认开启（`AGENTHUB_U14_ISOLATION=off` 可回退）；ACP 三助手唯一接法；Phase 2.9/2.10、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、运行账本/记忆抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` / `Mid-flight Steer`（`33881c3`）、B4-Go 全 OpenCode Go 0 修补全栈全绿实证（[B4-Go 报告](reports/2026-12-26-phase210-ab-eval-b4-go/README.md)）、小团队三件套（`7c6fffa`）、**任务 DAG + Quiet Studio P0/P1 全站升级（`b1bd0ed`/`422c5e6`）** 与 **Windows 一键启停及桌面图标（`4a955e1`）** 均已落地；仍不宣称三平台工具限制等价或超大型存量库全自动交付。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -92,9 +92,9 @@ handleExecution（默认 U14：src/lib/execution/u14-pipeline.ts；off 回退 pi
 
 | 文件 | 作用 |
 |---|---|
-| [`src/components/chat-area.tsx`](../src/components/chat-area.tsx) | 聊天容器（子视图拆在 `src/components/chat/{message-content,live-activity-stream,composer-panels,plan-confirm-card,context-action-bar,steer-queue-bar}.tsx`） |
+| [`src/components/chat-area.tsx`](../src/components/chat-area.tsx) | 聊天容器（子视图拆在 `src/components/chat/{message-content,live-activity-stream,composer-panels,plan-confirm-card,context-action-bar,batch-broadcast-card,steer-queue-bar}.tsx`） |
 | [`src/lib/hooks/use-chat.ts`](../src/lib/hooks/use-chat.ts) | SSE 分发、seq 门、会话切换复位 |
-| [`src/components/agent-panel.tsx`](../src/components/agent-panel.tsx) | 可拖宽/收起的 Agent 与任务看板，含纯 SVG 任务 DAG 流程图（[`task-dag-graph.tsx`](../src/components/task-dag-graph.tsx) + [`task-dag-layout.ts`](../src/lib/task-dag-layout.ts)） |
+| [`src/components/agent-panel.tsx`](../src/components/agent-panel.tsx) | 可拖宽/收起的 Agent 与任务看板（辅助块在 `agent-panel-parts.tsx`），含纯 SVG 任务 DAG 流程图与运行中节点实时工具流透视（[`task-dag-graph.tsx`](../src/components/task-dag-graph.tsx)、[`dag-node-live-inspector.tsx`](../src/components/dag-node-live-inspector.tsx)、[`task-dag-layout.ts`](../src/lib/task-dag-layout.ts)） |
 | [`src/components/task-card.tsx`](../src/components/task-card.tsx) | 任务状态/批次/trace/redo 入口 |
 
 ### U14 与 Phase 2.9（默认开启；`AGENTHUB_U14_ISOLATION=off` 时回退）
@@ -194,6 +194,9 @@ npm run dev          # http://localhost:3000（绑定 127.0.0.1）
 npm test             # Vitest 全量；根配置只收 tests/**/*.test.ts
 npm run build
 node scripts/check-doc-links.mjs   # 文档相对链接检查
+# Windows 日常一键静默启动（Edge 独立应用窗口）与生成桌面图标：
+# powershell -ExecutionPolicy Bypass -File scripts/windows/start-agenthub.ps1
+# powershell -ExecutionPolicy Bypass -File scripts/windows/create-desktop-shortcut.ps1
 ```
 
 - 默认本机免登（绑定 `127.0.0.1`）；局域网共用请设置 `AGENTHUB_ACCESS_TOKEN`（及可选 `AGENTHUB_READONLY_TOKEN`）再监听 `0.0.0.0`。
@@ -208,4 +211,4 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 2. U14 核心与收尾批次代码已实现，**默认开启**；固定输入真实 CLI Run11/24/25 3/3 PASS。`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。
 3. ACP 三助手是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
 4. Phase 2.9（TaskContract / Proof of Done / Resource Ownership）已落地 v1 并完成三模型复跑校验与定向跨栈回退复验（`VERIFY_TARGETS` 实测定向重置 3/5 上游、保留 2 个健康后端零重跑，4 核心任务 Accept 写回后实跑全栈测试与构建全绿）。设计见 [任务执行契约](design/task-execution-contract.md)，报告见 [Phase 2.9 评测报告](reports/2026-12-06-phase29-three-model-eval/README.md) 与 [定向跨栈回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)。
-5. 下一步（2026-12-26）：底盘审查 30 项缺陷（[审查报告](reports/2026-12-26-chassis-code-review/README.md)）、交付质量三件套、运行账本/项目记忆抽屉、一键拓扑 `Accept All` + 无锁 `Mid-flight Steer`、B4-Go 全 OpenCode Go 0 修补全栈全绿终验（[B4-Go 报告](reports/2026-12-26-phase210-ab-eval-b4-go/README.md)）及小团队局域网三件套已全部落地。后续按 [主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md) 推进：Mac/Linux 跨平台解绑与一键启动/Docker、可选容器或资源沙箱（Windows Job Object）、Codex 额度恢复后的三平台混编验收及 PR #2 收口合并 `master`；仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成超大型存量库”，不做 P2–P6 独立重构。
+5. 下一步（2026-12-27）：PR #2 已合入 `master`（`97a3f0c`），Quiet Studio P0/P1 全站升级（`b1bd0ed`/`422c5e6`）与 Windows 一键启停/桌面图标（`4a955e1`）已落地。后续按 [主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md) 推进：Mac/Linux 跨平台解绑与 Docker 分发、可选容器或资源沙箱（Windows Job Object）、Codex 额度恢复后的三平台混编验收及 `v0.1.0` Release；仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成超大型存量库”，不做 P2–P6 独立重构。

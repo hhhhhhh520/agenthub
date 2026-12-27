@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-26）：**207 个测试文件（205 passed / 2 skipped）/ 1,813 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-27）：**208 个测试文件（206 passed / 2 skipped）/ 1,820 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -90,7 +90,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 代表文件：
 
 - `ui-regression-guards.test.ts`
-- `task-dag-layout.test.ts`、`plan-message-parser.test.ts`、`diff-parser.test.ts` — 纯 SVG 任务 DAG 拓扑布局与传递边折叠、架构师计划展示层确认卡与 MCP 零冗余告警、宽屏按文件切分合并/左右分栏 Diff 解析
+- `task-dag-layout.test.ts`、`plan-message-parser.test.ts`、`diff-parser.test.ts`、`quiet-studio-p1.test.ts` — 纯 SVG 任务 DAG 拓扑布局与传递边折叠、架构师计划展示层确认卡与 MCP 零冗余告警、宽屏分栏 Diff 解析、批次播报卡摘要与 DAG 运行中节点实时工具流映射
 - `markdown-message.test.ts`、`message-parser.test.ts`
 - `session-header.test.ts`、`session-list.test.ts`
 - `task-card.test.ts`、`task-board.test.ts`、`task-timing.test.ts`、`task-poller.test.ts`
