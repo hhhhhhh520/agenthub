@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1800%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1813%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -46,7 +46,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Three assistants over ACP (the only transport)** — Claude Code, OpenCode and Codex share one ACP v1 interface. The legacy Claude/OpenCode CLI adapters and the `AGENTHUB_AGENT_TRANSPORT` switch were removed. Adapters live outside the project and are never downloaded at startup.
 - **Role identity & permission guardrails** — agents speak as their role instead of the CLI; ACP supports per-write confirmation with default/auto modes. Identity/platform changes reset stale sessions.
 - **Session management** — search, project/time grouping, rename, auto-title from the first request, and bulk archive/delete.
-- **Readable tasks & system events** — batched task progress with system checks separated, warnings consolidated into a system-event drawer, and downloadable traces. Legacy system copy is marked as historical while the raw record stays intact.
+- **Readable tasks, DAG flow & Quiet Studio UI** — batched task progress with an interactive zero-dependency SVG DAG graph (transitive-edge folding, zoomable panoramic dialog, clickable Diff/trace/redo), resizable/collapsible right panel, display-layer architect plan confirmation cards with one-click team critique / approve buttons, wide split/unified highlighted task Diff viewer, system-event drawer, and downloadable traces.
 - **Guided onboarding** — a setup checklist, example prompts in an empty workspace, alignment-flow explanation, and a first-deliverable hint.
 - **Stop and recover** — one session runs serially; stop/delete cancels work and waits for real process exit; failed or blocked tasks can be edited, retried, and cascaded downstream.
 - **Streaming and replay** — sessions keep running in the background. Reconnect after a refresh or open the same session in another tab to follow live progress.
@@ -98,7 +98,7 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2026-12-26): **204 test files (202 passed / 2 skipped), 1,800 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on pushes to `master` and pull requests.
+Baseline (2026-12-26): **207 test files (205 passed / 2 skipped), 1,813 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on pushes to `master` and pull requests.
 
 ## Status and roadmap
 

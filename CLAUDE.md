@@ -19,7 +19,7 @@ src/
 ├── proxy.ts               # 可选局域网门禁（AGENTHUB_ACCESS_TOKEN / _READONLY_TOKEN）
 ├── app/(dashboard)/       # /、/agents、/projects、/analytics、/team；另有 /chat、/login
 ├── app/api/               # REST & SSE API（auth / team / sessions / agents / providers / config / analytics）
-├── components/            # chat-area + chat/* / agent-panel / task-* / accept-all-dialog / session-runs-drawer / project-memory-drawer / team/* / ui/
+├── components/            # chat-area + chat/*(plan-confirm-card/context-action-bar/steer-queue-bar) / agent-panel / task-{card,dag-graph,diff-dialog} / accept-all-dialog / session-runs-drawer / project-memory-drawer / team/* / ui/
 ├── lib/
 │   ├── adapter/           # ACP 唯一接法（acp-* / process-registry / process-tree / opencode-* / claude-code-env）
 │   ├── contracts/         # L0 纯契约（契约/规格/证明/账本/队列/记忆/插话/拓扑合入/门禁/团队配置/Webhook/环境清洗，零 DB/子进程）
@@ -44,7 +44,7 @@ src/
 
 - **Prisma v7**：必传 `@prisma/adapter-libsql`；导入 `@/generated/prisma/client`；`db.ts` 与 `mcp-server/index.ts` 设 `PRAGMA foreign_keys=ON` 与 `PRAGMA busy_timeout=5000`；schema 变更用 `npx prisma db push`（**禁 `migrate dev`**）。
 - **Next.js 16**：动态路由 `params` 是 `Promise` 必 `await`；客户端组件禁 runtime-import 含 `node:fs` 的 L0 模块；暗色走 `next-themes`，Toast 走 `sonner`。
-- **禁改 `Message.rawContent` 历史系统文案**：协议/提示变更在 `src/lib/system-events.ts` 做展示层改写（唯一覆盖用户路径为 `chat/route.ts` 的 `regenerate`）。
+- **禁改 `Message.rawContent` 历史系统文案**：协议/提示变更在 `src/lib/system-events.ts` 或纯展示解析（`plan-message-parser.ts`）做改写（唯一覆盖用户路径为 `chat/route.ts` 的 `regenerate`）。
 - **成员状态与隐私**：用 per-session `SessionMember.status`（禁写 `Agent.status`）；Session GET/PUT/list 必 `omit: { decisionTrace: true }`，仅经 `/process` 暴露。
 
 ## ACP 适配器与进程生命周期红线
@@ -66,7 +66,7 @@ src/
   - U14 默认开启（`AGENTHUB_U14_ISOLATION=off` 逃生门）；`pending → in_progress → reviewing → completed` 经 `verifyTaskProof` 落盘 `proof.json` 才标 `completed`（JSON 提取走 `contracts/json-extract.ts`）。
   - 跨栈失败按 `VERIFY_TARGETS` / `blocked_reason` 定向重置失配上游（拒触已 `accepted`、2B 按 trace 计预算）；并行前后端须共享前置契约（`MISSING_CROSS_STACK_CONTRACT`）并注入代码骨架；`SessionRunner` + `SessionEventBus` 与 SSE 解耦（`/events?live=1` 含 30s 终态重放，`cancel()` 清轮询），并发受 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 `3`）控制。
   - **计划、记忆与验收**：Plan Compiler 派生 `###`/编号 `##` 需求（`spec-1..spec-N`）、校验验收可满足性与路径安全、并行 `allowedScopes`↔`declaredFiles` 互斥、`>16` 报 `TASK_TOO_LARGE`；默认 `schemaMode=soft`；CommonMark 围栏落盘 `architecture.md`；依赖骨架优先（12k 上限）；`.agenthub/{MEMORY.md,skills/*.md}` 与外置 `lessons.jsonl` 按预算注入（禁读宿主 `~/.claude`）；非 verify 禁自起 dev server/截图，前端 `verify-*` 注入 `scripts/browser-smoke.mjs`。
-  - **独立通道、账本、插话与通知**：MCP `submit_task_result` 落盘 `proofs/<sid>/<tid>.result.json`（权威优先，2B 优先读 `blocked_targets`）；`runs/<sid>/attempts.jsonl` 记用量与批前预算熔断；`queue-state.json` 30s 续租、默认上限 90m；无锁 `/steer` 写 `steer-queue.json`，下批/重试以 `<mid_flight_steer>` 注入同 `runId` 剩余批次且不参与截断；终态异步推送飞书/钉钉/Slack Webhook（8s 超时静默降级）。
+  - **独立通道、账本、插话与通知**：MCP `submit_task_result` 落盘 `proofs/<sid>/<tid>.result.json`（权威优先、通过后 `structuredResultVerified` 跳过冗余文本 `[schema 警告]`，2B 优先读 `blocked_targets`）；`runs/<sid>/attempts.jsonl` 记用量与预算熔断；`queue-state.json` 30s 续租/默认 90m；无锁 `/steer` 写 `steer-queue.json` 以 `<mid_flight_steer>` 注入同 `runId` 剩余批次；终态异步推送飞书/钉钉/Slack Webhook（8s 超时静默降级）。
   - **事务与清理**：`acceptTask`/`rejectTask`/`acceptedTaskIds` 强检 `status==='completed'`，回退/重做/阻塞置 review `invalidated`；Accept 从合并 `HEAD` 写盘+回滚备份，一键拓扑 `acceptAllTasks` 复用 `acceptTask`（`new_branch` 预检干净工作区、首任务失败回滚删空分支、仅提交本次非 ignored 文件）；Rollback 重建 `accepted`；常规 Proof 失败增量修复、同指纹两连败止损；`commitTaskChanges` 必传 `baseSha`；销毁统一走 `u14/lifecycle.ts`；5min 重置受 `!isSessionLocked && !isSessionRunning` 保护。
 - **Session Lock 与取消**：写消息/任务 POST 路由必经 `acquireSessionLock(sessionId)`（60s 429，`lockHandedOff` + `finally` 释放）；例外：`/stop`、`/permission`、`/steer` 不等锁。**HTTP 断开 ≠ 取消**；`DELETE` 确认进程树退出且无未完成 `operation` 才删库（否则 409）。`withTimeout` 清理上限 10s。
 
