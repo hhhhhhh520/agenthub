@@ -61,13 +61,13 @@ function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
-      <div className="w-full max-w-sm rounded-xl border bg-background p-6 shadow-sm space-y-5">
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="w-full max-w-sm rounded-2xl border border-border/80 bg-card p-6 shadow-sm space-y-5">
         <div className="space-y-2 text-center">
-          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
             <Lock className="h-5 w-5" />
           </div>
-          <h1 className="text-lg font-semibold">AgentHub 内网访问验证</h1>
+          <h1 className="text-lg font-semibold tracking-tight">AgentHub 内网访问验证</h1>
           <p className="text-xs text-muted-foreground">
             当前实例已启用访问门禁，请输入团队访问口令进入工作区。
             {readOnlySupported ? ' 支持管理员口令与只读观摩口令。' : ''}

@@ -1,6 +1,6 @@
 # AgentHub「Quiet Studio · 柔和编辑台」体验升级 PRD
 
-> 版本：v1.0 · 日期：2026-12-26 · 状态：实施中
+> 版本：v1.1 · 日期：2026-12-26 · 状态：P0 + P1 已全部落地
 > 方向确认：用户选定 **风格 1（Quiet Studio · 柔和编辑台）**，在保持现有可靠多 Agent 编排内核与经典三栏心智模型的前提下，全面升级视觉质感、信息层级与日常操作顺手度。
 
 ---
@@ -74,6 +74,18 @@
 ### FR-6｜消除 MCP 通道下的冗余 `[schema 警告]`
 - 在 `src/lib/execution/quality-gates.ts` 新增可选参数 `structuredResultVerified?: boolean`，由 `src/lib/execution/u14/task-review-stage.ts` 在 `proof.resultChannel === 'mcp'` 时传入 `true`，避免重复对自然语言正文做过时的 JSON 块告警；非 MCP 文本通道与 legacy 逃生门路径保持 100% 原行为。
 - **验收**：单测验证 MCP 通道不再写 `[schema 警告]`，文本通道与旧行为回归全绿。
+
+### FR-7（P1）｜聊天区「批次完成轻播报卡」
+- 新增纯函数 `src/lib/batch-progress-summary.ts`（复用 `splitTaskBoard` 拓扑分批与 `parseReviewState`，零改写 `Message.rawContent`）与展示组件 `src/components/chat/batch-broadcast-card.tsx`，在主聊天流执行与完成阶段展示轻量批次里程碑、细进度条、逐批展开的任务状态清单，并一键联动右侧 Diff / 轨迹 / 全景 DAG / 一键合入全部。
+- **验收**：无需切出聊天主视野即可掌握各批交付完成度与待合入数；点击 Diff/轨迹/一键合入直接打开右侧对应弹窗。
+
+### FR-8（P1）｜DAG 运行中节点实时工具流透视
+- 新增纯函数 `src/lib/live-task-activity.ts`（`buildTaskLiveActivityMap` 与 `formatToolCallSummary`）与独立组件 `src/components/dag-node-live-inspector.tsx`，将 `useChat` 的 `toolCalls` / `thinking` / `streaming` 单向透传至侧栏 `TaskDagGraph` 与全景 `TaskDagDialog`；运行中节点卡片直接标示当前活跃工具，点击节点实时透视工具调用时间线、参数/结果摘要、思考/流式输出预览及轨迹兜底；同时优化 `LiveActivityStream` 将任务 UUID 翻译为角色名与可读工具摘要。
+- **验收**：侧栏与全景 DAG 均支持实时工具流透视，单测覆盖 `taskId` 精确匹配、单运行任务角色兜底与工具参数摘要提取。
+
+### FR-9（P1）｜全站仪表盘与侧栏 Quiet Studio 视觉统一
+- 统一对齐 `SessionSidebar`、工作区 `/`、`/agents` & `/agents/[id]`、`/projects` & `/projects/[id]`、`/analytics` & `/analytics/sessions/[id]`（含 `DfgGraph` 暗色语义节点）、`/team` 与 `/login` 的居中舒适宽度（`max-w-5xl`）、`rounded-2xl border-border/80 bg-card` 浮起卡片与双主题语义状态色。
+- **验收**：全站浅色与暗色双主题视觉连贯，无硬编码浅色白框或刺眼高饱和徽章。
 
 ---
 

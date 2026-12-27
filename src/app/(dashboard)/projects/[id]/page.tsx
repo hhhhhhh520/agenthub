@@ -210,7 +210,7 @@ export default function ProjectDetailPage() {
                           {new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                         </span>
                       </div>
-                      <div className="text-sm whitespace-pre-wrap break-words bg-accent/50 rounded-lg p-3">
+                      <div className="text-sm whitespace-pre-wrap break-words bg-card border border-border/80 rounded-2xl p-3.5 shadow-[0_1px_2px_rgba(31,29,26,0.03)] dark:shadow-none">
                         {msg.rawContent}
                       </div>
                     </div>
@@ -222,15 +222,15 @@ export default function ProjectDetailPage() {
           </ScrollArea>
 
           {pendingPermissions.map(p => (
-            <div key={p.requestId} className="border-t px-3 py-2 text-sm bg-amber-50 text-amber-800 flex items-center justify-between gap-3">
+            <div key={p.requestId} className="border-t border-amber-300/60 dark:border-amber-800/60 px-3 py-2 text-sm bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
               <span className="flex items-center gap-1 min-w-0">
                 <Shield className="w-4 h-4 shrink-0" />
                 智能体请求使用 <strong>{p.toolName}</strong>
                 {p.toolName === 'Bash' && !!p.toolInput?.command && (
-                  <code className="ml-1 text-xs bg-amber-100 px-1 rounded truncate">{String(p.toolInput.command)}</code>
+                  <code className="ml-1 text-xs bg-amber-100 dark:bg-amber-900/60 px-1 rounded truncate">{String(p.toolInput.command)}</code>
                 )}
                 {p.toolName === 'Write' && !!p.toolInput?.file_path && (
-                  <code className="ml-1 text-xs bg-amber-100 px-1 rounded truncate">{String(p.toolInput.file_path)}</code>
+                  <code className="ml-1 text-xs bg-amber-100 dark:bg-amber-900/60 px-1 rounded truncate">{String(p.toolInput.file_path)}</code>
                 )}
               </span>
               <div className="flex gap-2 shrink-0">

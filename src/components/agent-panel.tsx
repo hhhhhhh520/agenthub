@@ -5,8 +5,6 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getAgentStyle } from '@/lib/agent-colors'
 import { createTaskPoller } from '@/lib/task-poller'
@@ -20,6 +18,8 @@ import { TaskDagDialog, TaskDagGraph } from '@/components/task-dag-graph'
 import { AcceptAllDialog } from '@/components/accept-all-dialog'
 import { SessionRunsDrawer, type SessionRunsPayload } from '@/components/session-runs-drawer'
 import { ProjectMemoryDrawer, type SessionMemoryPayload } from '@/components/project-memory-drawer'
+import { RedoTaskDialog, summarizeLatestTraceEntry, TaskProgressCard } from '@/components/agent-panel-parts'
+import { buildTaskLiveActivityMap, type LiveActivitySnapshot } from '@/lib/live-task-activity'
 import { parseReviewState } from '@/lib/u14/review'
 import { EmptyState } from '@/components/empty-state'
 import {
@@ -29,7 +29,6 @@ import {
   summarizeTasks,
   systemTaskTitle,
   taskDisplayTitle,
-  type TaskBoardCounts,
 } from '@/lib/task-board'
 import { toast } from 'sonner'
 
@@ -65,11 +64,13 @@ const parseCaps = (caps: string): string[] => {
 export function AgentPanel({
   sessionId,
   width,
+  liveActivity,
   onCollapse,
   onPrivateChat,
 }: {
   sessionId: string | null
   width?: number
+  liveActivity?: LiveActivitySnapshot | null
   onCollapse?: () => void
   onPrivateChat?: (agentId: string, agentName: string) => void
 }) {
@@ -251,6 +252,49 @@ export function AgentPanel({
     () => new Map(tasks.map(t => [t.id, t])),
     [tasks],
   )
+  const liveActivityByTaskId = useMemo(
+    () => buildTaskLiveActivityMap(tasks, liveActivity, agentNameById),
+    [tasks, liveActivity, agentNameById],
+  )
+  const latestTraceByTaskId = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const [tid, entries] of parsedTraces.entries()) {
+      const hint = summarizeLatestTraceEntry(entries)
+      if (hint) map.set(tid, hint)
+    }
+    return map
+  }, [parsedTraces])
+
+  useEffect(() => {
+    if (!sessionId) return
+    const onInspect = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ sessionId?: string; taskId?: string; mode?: 'diff' | 'trace' }>).detail
+      if (!detail || detail.sessionId !== sessionId || !detail.taskId) return
+      const target = taskById.get(detail.taskId)
+      if (!target) return
+      if (detail.mode === 'diff') setDiffTask(target)
+      else if (detail.mode === 'trace') setTraceTask(target)
+    }
+    const onOpenAcceptAll = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ sessionId?: string }>).detail
+      if (!detail || detail.sessionId !== sessionId) return
+      setAcceptAllOpen(true)
+    }
+    const onOpenDag = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ sessionId?: string }>).detail
+      if (!detail || detail.sessionId !== sessionId) return
+      setDagDialogOpen(true)
+    }
+    window.addEventListener('agenthub:inspect-task', onInspect)
+    window.addEventListener('agenthub:open-accept-all', onOpenAcceptAll)
+    window.addEventListener('agenthub:open-dag', onOpenDag)
+    return () => {
+      window.removeEventListener('agenthub:inspect-task', onInspect)
+      window.removeEventListener('agenthub:open-accept-all', onOpenAcceptAll)
+      window.removeEventListener('agenthub:open-dag', onOpenDag)
+    }
+  }, [sessionId, taskById])
+
   const handleDagOpenDiff = useCallback((taskId: string) => {
     const t = taskById.get(taskId)
     if (t) setDiffTask(t)
@@ -440,16 +484,16 @@ export function AgentPanel({
                 />
               ) : (
                 <>
-                  <TaskProgress summary={boardSummary} />
+                  <TaskProgressCard summary={boardSummary} />
                   <div className="flex items-center gap-1">
-                    <div className="flex flex-1 rounded-md border bg-white dark:bg-gray-800 dark:border-gray-700 p-0.5">
+                    <div className="flex flex-1 rounded-lg border border-border/80 bg-card p-0.5">
                       <button
                         type="button"
                         onClick={() => setTaskViewMode('list')}
-                        className={`flex-1 inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
+                        className={`flex-1 inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
                           taskViewMode === 'list'
-                            ? 'bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100'
-                            : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                            ? 'bg-secondary text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >
                         <List className="h-3.5 w-3.5" />
@@ -458,10 +502,10 @@ export function AgentPanel({
                       <button
                         type="button"
                         onClick={() => setTaskViewMode('dag')}
-                        className={`flex-1 inline-flex items-center justify-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
+                        className={`flex-1 inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
                           taskViewMode === 'dag'
-                            ? 'bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100'
-                            : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                            ? 'bg-secondary text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >
                         <Network className="h-3.5 w-3.5" />
@@ -496,6 +540,8 @@ export function AgentPanel({
                       tasks={tasks}
                       agentNameById={agentNameById}
                       reviewStatusById={reviewStatuses}
+                      liveActivityByTaskId={liveActivityByTaskId}
+                      latestTraceByTaskId={latestTraceByTaskId}
                       orientation="vertical"
                       onOpenDiff={handleDagOpenDiff}
                       onOpenTrace={handleDagOpenTrace}
@@ -625,83 +671,66 @@ export function AgentPanel({
         }}
       />
       {redoTask && sessionId && (
-        <Dialog open={!!redoTask} onOpenChange={(open) => { if (!open) setRedoTask(null) }}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>重做任务</DialogTitle>
-            </DialogHeader>
-            <p className="text-sm text-gray-500">可以修改任务描述后重新执行，也可以不改直接提交。</p>
-            <Textarea
-              value={redoDescription}
-              onChange={(e) => setRedoDescription(e.target.value)}
-              rows={3}
-              className="mt-3"
-            />
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setRedoTask(null)}>取消</Button>
-              <Button
-                disabled={redoLoading}
-                onClick={async () => {
-                  setRedoLoading(true)
-                  const taskToRedo = redoTask
-                  const desc = redoDescription
-                  setRedoTask(null) // Close dialog immediately
-                  setRedoPollFast(true) // Speed up polling
-                  try {
-                    const redoRes = await fetch(`/api/sessions/${sessionId}/tasks/${taskToRedo.id}/redo`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ description: desc }),
-                    })
-                    if (!redoRes.ok) {
-                      // 429 会话正忙：redo 未执行，降回慢速轮询并提示（否则 checkDone 会空转 30 次再报超时）。
-                      const busy = await redoRes.json().catch(() => null) as { error?: string } | null
-                      setRedoPollFast(false)
-                      toast.error(busy?.error || '重做请求失败')
-                      return
-                    }
-                  } catch (e) {
-                    console.error('Redo request failed:', e)
-                    toast.error('重做请求失败')
-                  } finally {
-                    setRedoLoading(false)
-                  }
-                  // Check task status until terminal, then restore slow polling
-                  const redoSessionId = sessionId
-                  let checkRetries = 0
-                  const checkDone = async () => {
-                    if (sessionIdRef.current !== redoSessionId) return
-                    checkRetries++
-                    if (checkRetries > 30) {
-                      setRedoPollFast(false)
-                      toast.error('任务状态检查超时，请手动刷新')
-                      return
-                    }
-                    try {
-                      const res = await fetch(`/api/sessions/${redoSessionId}/tasks`)
-                      const tasks = await res.json()
-                      if (sessionIdRef.current !== redoSessionId) return
-                      const t = tasks.find((t: Task) => t.id === taskToRedo.id)
-                      if (t && (t.status === 'completed' || t.status === 'failed' || t.status === 'blocked')) {
-                        setRedoPollFast(false)
-                      } else {
-                        redoTimerRef.current = setTimeout(checkDone, 1000)
-                      }
-                    } catch {
-                      if (sessionIdRef.current === redoSessionId) {
-                        redoTimerRef.current = setTimeout(checkDone, 1000)
-                      }
-                    }
-                  }
-                  if (redoTimerRef.current) clearTimeout(redoTimerRef.current)
+        <RedoTaskDialog
+          open={!!redoTask}
+          description={redoDescription}
+          loading={redoLoading}
+          onDescriptionChange={setRedoDescription}
+          onOpenChange={(open) => { if (!open) setRedoTask(null) }}
+          onConfirm={async () => {
+            setRedoLoading(true)
+            const taskToRedo = redoTask
+            const desc = redoDescription
+            setRedoTask(null) // Close dialog immediately
+            setRedoPollFast(true) // Speed up polling
+            try {
+              const redoRes = await fetch(`/api/sessions/${sessionId}/tasks/${taskToRedo.id}/redo`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ description: desc }),
+              })
+              if (!redoRes.ok) {
+                const busy = await redoRes.json().catch(() => null) as { error?: string } | null
+                setRedoPollFast(false)
+                toast.error(busy?.error || '重做请求失败')
+                return
+              }
+            } catch (e) {
+              console.error('Redo request failed:', e)
+              toast.error('重做请求失败')
+            } finally {
+              setRedoLoading(false)
+            }
+            const redoSessionId = sessionId
+            let checkRetries = 0
+            const checkDone = async () => {
+              if (sessionIdRef.current !== redoSessionId) return
+              checkRetries++
+              if (checkRetries > 30) {
+                setRedoPollFast(false)
+                toast.error('任务状态检查超时，请手动刷新')
+                return
+              }
+              try {
+                const res = await fetch(`/api/sessions/${redoSessionId}/tasks`)
+                const nextTasks = await res.json()
+                if (sessionIdRef.current !== redoSessionId) return
+                const t = nextTasks.find((item: Task) => item.id === taskToRedo.id)
+                if (t && (t.status === 'completed' || t.status === 'failed' || t.status === 'blocked')) {
+                  setRedoPollFast(false)
+                } else {
                   redoTimerRef.current = setTimeout(checkDone, 1000)
-                }}
-              >
-                确认重做
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+                }
+              } catch {
+                if (sessionIdRef.current === redoSessionId) {
+                  redoTimerRef.current = setTimeout(checkDone, 1000)
+                }
+              }
+            }
+            if (redoTimerRef.current) clearTimeout(redoTimerRef.current)
+            redoTimerRef.current = setTimeout(checkDone, 1000)
+          }}
+        />
       )}
       <TaskTraceDialog
         open={!!traceTask}
@@ -730,6 +759,8 @@ export function AgentPanel({
         tasks={tasks}
         agentNameById={agentNameById}
         reviewStatusById={reviewStatuses}
+        liveActivityByTaskId={liveActivityByTaskId}
+        latestTraceByTaskId={latestTraceByTaskId}
         onOpenDiff={handleDagOpenDiff}
         onOpenTrace={handleDagOpenTrace}
         onRedo={handleDagRedo}
@@ -751,35 +782,6 @@ export function AgentPanel({
         sessionId={sessionId}
         onChanged={() => setMemoryRefreshTick(t => t + 1)}
       />
-    </div>
-  )
-}
-
-function TaskProgress({ summary }: { summary: TaskBoardCounts }) {
-  const percent = summary.total > 0 ? Math.round((summary.done / summary.total) * 100) : 0
-  const barTone = summary.total > 0 && summary.done === summary.total
-    ? 'bg-emerald-500'
-    : summary.failed + summary.blocked > 0
-      ? 'bg-amber-500'
-      : 'bg-blue-500'
-
-  return (
-    <div className="rounded-md border bg-white p-2 dark:bg-gray-800 dark:border-gray-700">
-      <div className="flex items-center justify-between text-xs">
-        <span className="font-medium">任务进度</span>
-        <span className="text-gray-500">{summary.done}/{summary.total}</span>
-      </div>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-        <div className={`h-full rounded-full ${barTone}`} style={{ width: `${percent}%` }} />
-      </div>
-      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-500">
-        {summary.running > 0 && <span className="text-blue-500">执行中 {summary.running}</span>}
-        {summary.pending > 0 && <span>待执行 {summary.pending}</span>}
-        {summary.failed > 0 && <span className="text-red-500">失败 {summary.failed}</span>}
-        {summary.blocked > 0 && <span className="text-amber-600">阻塞 {summary.blocked}</span>}
-        {summary.system > 0 && <span>系统校验 {summary.system}</span>}
-        {summary.total === 0 && <span>暂无用户任务</span>}
-      </div>
     </div>
   )
 }

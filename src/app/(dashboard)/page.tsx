@@ -274,7 +274,7 @@ export default function WorkspacePage() {
     : `确定删除选中的 ${deleteTargets.length} 个会话吗？删除后无法恢复；正在运行的会话会删除失败并保留。`
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
+    <div className="flex flex-1 flex-col gap-6 p-6 md:p-8 max-w-5xl mx-auto w-full">
       {/* 首次设置向导 */}
       <SetupWizard
         open={showSetup}
@@ -297,22 +297,22 @@ export default function WorkspacePage() {
       />
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">工作区</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">工作区</h1>
           <p className="text-sm text-muted-foreground mt-1">概览你的项目和智能体活动</p>
         </div>
         <div className="flex gap-2">
           <button
             onClick={() => openCreateGroup()}
-            className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-accent transition-colors"
+            className="flex items-center gap-2 rounded-full border border-border/80 bg-card px-4 py-2 text-sm font-medium hover:bg-accent transition-colors shadow-[0_1px_2px_rgba(31,29,26,0.03)] dark:shadow-none"
           >
             <Plus className="h-4 w-4" />
             创建群聊
           </button>
           <Link
             href="/chat"
-            className="flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground hover:bg-primary/90 transition-colors"
+            className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors shadow-xs"
           >
             <MessageSquare className="h-4 w-4" />
             进入聊天
@@ -321,33 +321,33 @@ export default function WorkspacePage() {
       </div>
 
       {/* Stats cards */}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Link
           href="/projects"
-          className="rounded-lg border bg-card p-4 hover:bg-accent transition-colors"
+          className="rounded-2xl border border-border/80 bg-card p-5 hover:bg-accent/50 transition-colors shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none"
         >
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-blue-100 text-blue-700">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <FolderKanban className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-2xl font-semibold">{sessions.length}</p>
-              <p className="text-xs text-muted-foreground">会话</p>
+              <p className="text-2xl font-semibold tabular-nums">{sessions.length}</p>
+              <p className="text-xs text-muted-foreground">活跃会话</p>
             </div>
           </div>
         </Link>
 
         <Link
           href="/agents"
-          className="rounded-lg border bg-card p-4 hover:bg-accent transition-colors"
+          className="rounded-2xl border border-border/80 bg-card p-5 hover:bg-accent/50 transition-colors shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none"
         >
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-green-100 text-green-700">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-700 dark:text-emerald-400">
               <Bot className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-2xl font-semibold">{agentCount}</p>
-              <p className="text-xs text-muted-foreground">智能体</p>
+              <p className="text-2xl font-semibold tabular-nums">{agentCount}</p>
+              <p className="text-xs text-muted-foreground">可用智能体</p>
             </div>
           </div>
         </Link>
@@ -444,13 +444,13 @@ export default function WorkspacePage() {
 
         {/* 搜索框 */}
         <div className="relative mb-3">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="搜索标题、项目、成员..."
-            className="w-full rounded-lg border bg-background pl-9 pr-8 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/20"
+            className="w-full rounded-xl border border-border/80 bg-card pl-10 pr-8 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/20 shadow-[0_1px_2px_rgba(31,29,26,0.03)] dark:shadow-none"
           />
           {searchQuery && (
             <button
@@ -480,8 +480,8 @@ export default function WorkspacePage() {
                   return (
                     <div
                       key={session.id}
-                      className={`group flex items-center gap-3 rounded-lg border bg-card px-3 py-2.5 transition-colors hover:bg-accent ${
-                        session.isPinned ? 'border-l-2 border-l-primary' : ''
+                      className={`group flex items-center gap-3 rounded-xl border border-border/80 bg-card px-3.5 py-3 transition-colors hover:bg-accent/60 shadow-[0_1px_2px_rgba(31,29,26,0.03)] dark:shadow-none ${
+                        session.isPinned ? 'border-l-[3px] border-l-primary' : ''
                       }`}
                     >
                       {canSelect && (

@@ -49,24 +49,24 @@ export default function AgentsPage() {
   }, [agents, search])
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-1 flex-col gap-6 p-6 md:p-8 max-w-5xl mx-auto w-full">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">智能体</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">智能体</h1>
           <p className="text-sm text-muted-foreground mt-1">
             选择或创建智能体，配置模型和技能，参与多智能体协作
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link href="/team">
-            <Button size="sm" variant="outline" className="gap-1">
+            <Button size="sm" variant="outline" className="gap-1.5 rounded-full">
               <Users className="h-4 w-4" /> 团队模板
             </Button>
           </Link>
-          <Button size="sm" variant="outline" className="gap-1" onClick={() => setShowImport(true)}>
+          <Button size="sm" variant="outline" className="gap-1.5 rounded-full" onClick={() => setShowImport(true)}>
             <Download className="h-4 w-4" /> 导入服务商
           </Button>
-          <Button size="sm" className="gap-1" onClick={() => setShowCreate(true)}>
+          <Button size="sm" className="gap-1.5 rounded-full" onClick={() => setShowCreate(true)}>
             <Plus className="h-4 w-4" /> 创建智能体
           </Button>
         </div>
@@ -75,20 +75,20 @@ export default function AgentsPage() {
       {/* Filter row */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input placeholder="搜索智能体..." className="pl-8 h-9" value={search} onChange={e => setSearch(e.target.value)} />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input placeholder="搜索智能体..." className="pl-9 h-9 rounded-xl bg-card border-border/80" value={search} onChange={e => setSearch(e.target.value)} />
         </div>
       </div>
 
       {/* Agent table */}
-      <div className="rounded-lg border overflow-hidden">
+      <div className="rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none overflow-hidden">
         <table className="w-full">
           <thead>
-            <tr className="border-b bg-muted/50">
-              <th className="px-4 py-2 text-xs font-medium text-muted-foreground text-left">智能体</th>
-              <th className="px-4 py-2 text-xs font-medium text-muted-foreground text-left">描述</th>
-              <th className="px-4 py-2 text-xs font-medium text-muted-foreground text-left">当前会话</th>
-              <th className="px-4 py-2 text-xs font-medium text-muted-foreground text-left">运行时</th>
+            <tr className="border-b border-border/80 bg-muted/40">
+              <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground text-left">智能体</th>
+              <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground text-left">描述</th>
+              <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground text-left">当前会话</th>
+              <th className="px-4 py-2.5 text-xs font-medium text-muted-foreground text-left">运行时</th>
             </tr>
           </thead>
           <tbody>
@@ -123,7 +123,7 @@ export default function AgentsPage() {
                     {workingCount > 0 ? (
                       <div className="flex items-center gap-1.5">
                         <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                        <span className="text-xs font-medium text-emerald-700">工作中</span>
+                        <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">工作中</span>
                         {workingCount > 1 && (
                           <span className="text-xs text-muted-foreground">· {workingCount} 个会话</span>
                         )}

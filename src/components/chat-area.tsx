@@ -33,7 +33,10 @@ import {
 import { SteerQueueBar } from './chat/steer-queue-bar'
 import { PlanConfirmCard, TEAM_REVIEW_PROMPT } from './chat/plan-confirm-card'
 import { ContextActionBar } from './chat/context-action-bar'
+import { BatchBroadcastCard } from './chat/batch-broadcast-card'
 import { parseArchitectPlanMessage } from '@/lib/plan-message-parser'
+import { buildExecutionBroadcast } from '@/lib/batch-progress-summary'
+import type { LiveActivitySnapshot } from '@/lib/live-task-activity'
 
 const ROLE_STYLES: Record<string, { bg: string; label: string }> = {
   user: {
@@ -68,12 +71,21 @@ interface HeaderTask {
   description: string
   status: string
   assignedAgentId?: string | null
+  dependencies?: string | null
   createdAt?: string
   updatedAt?: string
   trace?: string | null
 }
 
-export function ChatArea({ sessionId, sessionType }: { sessionId: string | null; sessionType?: string }) {
+export function ChatArea({
+  sessionId,
+  sessionType,
+  onLiveActivityChange,
+}: {
+  sessionId: string | null
+  sessionType?: string
+  onLiveActivityChange?: (snapshot: LiveActivitySnapshot) => void
+}) {
   const { messages, streaming, loading, send, stop, steer, dismissSteer, steerNotes, steering, loadMessages, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls } = useChat(sessionId)
   const [input, setInput] = useState('')
   const [agentNames, setAgentNames] = useState<string[]>([])
@@ -305,6 +317,23 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
 
   const systemEvents = useMemo(() => collectSystemEvents(messages, tasks), [messages, tasks])
   const chatItems = useMemo(() => groupMessagesForChat(messages), [messages])
+  const executionBroadcast = useMemo(
+    () => buildExecutionBroadcast(tasks, effectivePhase, agentIdToName),
+    [tasks, effectivePhase, agentIdToName],
+  )
+  const liveLabelByKey = useMemo(() => {
+    const map: Record<string, string> = { ...agentIdToName }
+    for (const t of tasks) {
+      const role = t.assignedAgentId ? agentIdToName[t.assignedAgentId] : undefined
+      if (role) map[t.id] = role
+    }
+    return map
+  }, [agentIdToName, tasks])
+
+  useEffect(() => {
+    onLiveActivityChange?.({ toolCalls, thinking, streaming })
+  }, [toolCalls, thinking, streaming, onLiveActivityChange])
+
   useEffect(() => {
     if (nearBottomRef.current) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -613,11 +642,38 @@ export function ChatArea({ sessionId, sessionType }: { sessionId: string | null;
               </div>
             )
           })}
+          {sessionId && (
+            <BatchBroadcastCard
+              summary={executionBroadcast}
+              sessionId={sessionId}
+              onOpenDiff={(taskId) => {
+                window.dispatchEvent(new CustomEvent('agenthub:inspect-task', {
+                  detail: { sessionId, taskId, mode: 'diff' },
+                }))
+              }}
+              onOpenTrace={(taskId) => {
+                window.dispatchEvent(new CustomEvent('agenthub:inspect-task', {
+                  detail: { sessionId, taskId, mode: 'trace' },
+                }))
+              }}
+              onOpenAcceptAll={() => {
+                window.dispatchEvent(new CustomEvent('agenthub:open-accept-all', {
+                  detail: { sessionId },
+                }))
+              }}
+              onOpenDag={() => {
+                window.dispatchEvent(new CustomEvent('agenthub:open-dag', {
+                  detail: { sessionId },
+                }))
+              }}
+            />
+          )}
           <LiveActivityStream
             thinking={thinking}
             toolCalls={toolCalls}
             streaming={streaming}
             agentColorMap={agentColorMap}
+            labelByKey={liveLabelByKey}
           />
           <div ref={bottomRef} />
         </div>

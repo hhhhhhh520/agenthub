@@ -27,14 +27,23 @@ export function DfgGraph({ edges, stateSignals }: Props) {
     return <p className="text-sm text-gray-500">无实际转移</p>
   }
   const edgeCountMax = Math.max(...edges.map(e => e.count))
-  const stroked = (c: number) => 1.5 + Math.min(4.5, (c / edgeCountMax) * 4.5)
+  const stroked = (c: number) =>
+    edgeCountMax <= 1 ? 1.8 : 1.5 + Math.min(2.3, (c / edgeCountMax) * 2.3)
   const stateText = (s: string) => STATE_LABELS[s] ?? s
 
   return (
     <svg viewBox="0 0 760 175" className="w-full" role="img" aria-label="directly-follows 流程图">
       <defs>
-        <marker id="dfg-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-          <path d="M0,0 L8,4 L0,8 z" fill="#6b7280" />
+        <marker
+          id="dfg-arrow"
+          markerWidth="8"
+          markerHeight="8"
+          refX="7"
+          refY="4"
+          orient="auto"
+          markerUnits="userSpaceOnUse"
+        >
+          <path d="M0,1 L7.5,4 L0,7 z" className="fill-muted-foreground" />
         </marker>
       </defs>
 
@@ -94,18 +103,23 @@ export function DfgGraph({ edges, stateSignals }: Props) {
               y={NODE_Y}
               width={NODE_W}
               height={NODE_H}
-              rx={8}
-              fill="#ffffff"
-              stroke={sig.escalateCount > 0 ? "#d97706" : sig.correctionCount > 0 ? "#2563eb" : "#d1d5db"}
-              strokeWidth={hot ? 2.5 : 1.5}
+              rx={10}
+              className={
+                sig.escalateCount > 0
+                  ? "fill-card stroke-amber-500 dark:stroke-amber-400"
+                  : sig.correctionCount > 0
+                    ? "fill-card stroke-primary"
+                    : "fill-card stroke-border"
+              }
+              strokeWidth={hot ? 2.2 : 1.5}
             />
-            <text x={CX(i)} y={NODE_Y + 25} textAnchor="middle" className="fill-gray-700 text-[13px]">
+            <text x={CX(i)} y={NODE_Y + 25} textAnchor="middle" className="fill-foreground text-[13px] font-medium">
               {stateText(s)}
             </text>
-            <text x={CX(i)} y={NODE_Y + NODE_H + 14} textAnchor="middle" className="fill-gray-400 text-xs">
+            <text x={CX(i)} y={NODE_Y + NODE_H + 14} textAnchor="middle" className="fill-muted-foreground text-xs">
               入{sig.visits}
-              {sig.escalateCount > 0 && <tspan className="fill-yellow-700"> 升{sig.escalateCount}</tspan>}
-              {sig.correctionCount > 0 && <tspan className="fill-blue-700"> 纠{sig.correctionCount}</tspan>}
+              {sig.escalateCount > 0 && <tspan className="fill-amber-600 dark:fill-amber-400"> 升{sig.escalateCount}</tspan>}
+              {sig.correctionCount > 0 && <tspan className="fill-primary"> 纠{sig.correctionCount}</tspan>}
             </text>
           </g>
         )

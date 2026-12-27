@@ -167,13 +167,13 @@ export function SessionSidebar({
     : `确定删除选中的 ${deleteTargets.length} 个会话吗？删除后无法恢复；正在运行的会话会删除失败并保留。`
 
   return (
-    <div className="flex w-64 shrink-0 flex-col overflow-hidden border-r bg-gray-50 dark:border-gray-700 dark:bg-gray-900">
-      <div className="space-y-2 border-b p-3">
+    <div className="flex w-64 shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar">
+      <div className="space-y-2 border-b border-border p-3">
         <div className="grid grid-cols-2 gap-2">
-          <Button onClick={onQuickStart} variant="outline" size="sm" aria-label="开始对话">
+          <Button onClick={onQuickStart} variant="outline" size="sm" className="rounded-xl" aria-label="开始对话">
             开始对话
           </Button>
-          <Button onClick={onCreateGroup} size="sm" aria-label="创建群聊">
+          <Button onClick={onCreateGroup} size="sm" className="rounded-xl" aria-label="创建群聊">
             创建群聊
           </Button>
         </div>
@@ -184,7 +184,7 @@ export function SessionSidebar({
             onChange={event => setQuery(event.target.value)}
             placeholder="搜索标题、项目、成员"
             aria-label="搜索会话"
-            className="w-full rounded-md border bg-background py-1.5 pl-8 pr-7 text-xs outline-none focus:ring-2 focus:ring-primary/20"
+            className="w-full rounded-xl border border-border/80 bg-background py-1.5 pl-8 pr-7 text-xs outline-none focus:ring-2 focus:ring-primary/20"
           />
           {query && (
             <button
@@ -277,7 +277,7 @@ export function SessionSidebar({
           ) : grouped.map(group => (
             <div key={group.key}>
               <div
-                className="mb-1 flex items-center justify-between px-2 text-xs font-medium text-gray-400 dark:text-gray-500"
+                className="mb-1 flex items-center justify-between px-2 text-xs font-medium text-muted-foreground"
                 title={group.projectDir || undefined}
               >
                 <span className="truncate">{group.label}</span>
@@ -291,10 +291,10 @@ export function SessionSidebar({
                   return (
                     <div
                       key={session.id}
-                      className={`group flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm select-none ${
+                      className={`group flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-sm select-none transition-colors ${
                         isActive
-                          ? 'bg-blue-100 text-blue-900 dark:bg-blue-900 dark:text-blue-100'
-                          : 'hover:bg-gray-100 dark:hover:bg-gray-800'
+                          ? 'bg-primary/12 text-foreground font-medium ring-1 ring-primary/20 dark:bg-primary/20'
+                          : 'hover:bg-accent/70'
                       }`}
                       onClick={() => managing ? toggleSelected(session.id) : onSelect(session.id)}
                       role="button"

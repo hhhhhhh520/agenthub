@@ -18,6 +18,8 @@ import {
   type DagOrientation,
 } from '@/lib/task-dag-layout'
 import type { TaskBoardTask } from '@/lib/task-board'
+import type { TaskLiveActivity } from '@/lib/live-task-activity'
+import { DagNodeLiveInspector } from '@/components/dag-node-live-inspector'
 
 export interface TaskDagCallbacks {
   onOpenDiff?: (taskId: string) => void
@@ -92,6 +94,8 @@ export interface TaskDagGraphProps extends TaskDagCallbacks {
   tasks: readonly TaskBoardTask[]
   agentNameById?: ReadonlyMap<string, string>
   reviewStatusById?: ReadonlyMap<string, string>
+  liveActivityByTaskId?: ReadonlyMap<string, TaskLiveActivity>
+  latestTraceByTaskId?: ReadonlyMap<string, string>
   orientation?: DagOrientation
   scale?: number
   showTransitiveEdges?: boolean
@@ -102,6 +106,8 @@ export function TaskDagGraph({
   tasks,
   agentNameById,
   reviewStatusById,
+  liveActivityByTaskId,
+  latestTraceByTaskId,
   orientation = 'vertical',
   scale = 1,
   showTransitiveEdges = false,
@@ -184,7 +190,7 @@ export function TaskDagGraph({
         )}
       </div>
 
-      <div className="overflow-auto rounded-md border bg-white dark:bg-gray-900/60 dark:border-gray-700 p-1">
+      <div className="overflow-auto rounded-xl border border-border/80 bg-card p-1">
         <svg
           width={svgWidth}
           height={svgHeight}
@@ -255,6 +261,10 @@ export function TaskDagGraph({
               const dimmed = !!connectedNodeIds && !connectedNodeIds.has(node.id)
               const isRunning = node.status === 'in_progress' || node.status === 'reviewing'
               const isHorizontal = orientation === 'horizontal'
+              const live = liveActivityByTaskId?.get(node.id)
+              const liveToolText = isRunning && live?.runningTool
+                ? `⚙ ${live.runningTool.toolName}`
+                : null
 
               return (
                 <g
@@ -311,11 +321,17 @@ export function TaskDagGraph({
                     <text
                       x={10}
                       y={isHorizontal ? 63 : 53}
-                      className="fill-gray-500 dark:fill-gray-400 text-xs"
+                      className={
+                        liveToolText
+                          ? 'fill-blue-600 dark:fill-blue-400 text-xs font-medium'
+                          : 'fill-gray-500 dark:fill-gray-400 text-xs'
+                      }
                     >
-                      {isHorizontal
-                        ? `${vis.label} · 依赖 ${node.dependencyIds.length}`
-                        : vis.label}
+                      {liveToolText
+                        ? truncateSvgLabel(liveToolText, isHorizontal ? 24 : 14)
+                        : isHorizontal
+                          ? `${vis.label} · 依赖 ${node.dependencyIds.length}`
+                          : vis.label}
                     </text>
                   </g>
                 </g>
@@ -334,6 +350,8 @@ export function TaskDagGraph({
       {selectedNode && (
         <DagNodeActionBar
           node={selectedNode}
+          liveActivity={liveActivityByTaskId?.get(selectedNode.id)}
+          latestTraceHint={latestTraceByTaskId?.get(selectedNode.id)}
           onOpenDiff={onOpenDiff}
           onOpenTrace={onOpenTrace}
           onRedo={onRedo}
@@ -345,11 +363,15 @@ export function TaskDagGraph({
 
 function DagNodeActionBar({
   node,
+  liveActivity,
+  latestTraceHint,
   onOpenDiff,
   onOpenTrace,
   onRedo,
 }: {
   node: DagNode
+  liveActivity?: TaskLiveActivity
+  latestTraceHint?: string
 } & TaskDagCallbacks) {
   const vis = getNodeVisual(node.status, node.reviewStatus)
   const canDiff = !node.isSystem && !!node.reviewStatus && node.reviewStatus !== 'not_applicable' && !!onOpenDiff
@@ -358,14 +380,14 @@ function DagNodeActionBar({
   return (
     <div
       data-testid="dag-selected-bar"
-      className="rounded-md border bg-white dark:bg-gray-800 dark:border-gray-700 p-2.5 space-y-2 text-xs"
+      className="rounded-xl border border-border/80 bg-card p-3 space-y-2 text-xs shadow-[0_1px_2px_rgba(31,29,26,0.03)] dark:shadow-none"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="font-medium text-gray-900 dark:text-gray-100 break-words">
+          <div className="font-medium text-foreground break-words">
             #{node.index} {node.title}
           </div>
-          <div className="mt-0.5 text-gray-500 dark:text-gray-400">
+          <div className="mt-0.5 text-muted-foreground">
             {node.agentName || '未分配'} · 第 {node.layer + 1} 层 · 依赖 {node.dependencyIds.length} 项 · 下游 {node.dependentIds.length} 项
           </div>
         </div>
@@ -373,6 +395,11 @@ function DagNodeActionBar({
           {vis.label}
         </Badge>
       </div>
+      <DagNodeLiveInspector
+        node={node}
+        liveActivity={liveActivity}
+        latestTraceHint={latestTraceHint}
+      />
       <div className="flex flex-wrap gap-1.5">
         {canDiff && (
           <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => onOpenDiff(node.id)}>
@@ -400,6 +427,8 @@ export interface TaskDagDialogProps extends TaskDagCallbacks {
   tasks: readonly TaskBoardTask[]
   agentNameById?: ReadonlyMap<string, string>
   reviewStatusById?: ReadonlyMap<string, string>
+  liveActivityByTaskId?: ReadonlyMap<string, TaskLiveActivity>
+  latestTraceByTaskId?: ReadonlyMap<string, string>
 }
 
 export function TaskDagDialog({
@@ -408,6 +437,8 @@ export function TaskDagDialog({
   tasks,
   agentNameById,
   reviewStatusById,
+  liveActivityByTaskId,
+  latestTraceByTaskId,
   onOpenDiff,
   onOpenTrace,
   onRedo,
@@ -466,6 +497,8 @@ export function TaskDagDialog({
           tasks={tasks}
           agentNameById={agentNameById}
           reviewStatusById={reviewStatusById}
+          liveActivityByTaskId={liveActivityByTaskId}
+          latestTraceByTaskId={latestTraceByTaskId}
           orientation="horizontal"
           scale={scale}
           showTransitiveEdges={showTransitive}

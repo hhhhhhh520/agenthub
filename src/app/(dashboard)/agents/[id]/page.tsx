@@ -86,17 +86,17 @@ export default function AgentDetailPage() {
   }
 
   if (loading) {
-    return <div className="flex-1 flex items-center justify-center text-gray-400">加载中...</div>
+    return <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">加载中...</div>
   }
   if (!agent) {
-    return <div className="flex-1 flex items-center justify-center text-gray-400">智能体不存在</div>
+    return <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">智能体不存在</div>
   }
 
   const capabilities: string[] = (() => { try { return JSON.parse(agent.capabilities) } catch { return [] } })()
   const displayModel = agent.model || defaultModel || 'CLI 默认模型'
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6 max-w-4xl">
+    <div className="flex flex-1 flex-col gap-6 p-6 md:p-8 max-w-4xl mx-auto w-full">
       {/* Header */}
       <div className="flex items-center gap-3">
         <Link href="/agents" className="text-muted-foreground hover:text-foreground">
@@ -107,66 +107,66 @@ export default function AgentDetailPage() {
             {name.charAt(0)}
           </AvatarFallback>
         </Avatar>
-        <div className="flex-1">
-          <h1 className="text-lg font-semibold">{name}</h1>
-          <p className="text-xs text-muted-foreground">{agent.expertise}</p>
+        <div className="flex-1 min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight">{name}</h1>
+          <p className="text-xs text-muted-foreground truncate">{agent.expertise}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <Badge variant="outline" className="text-xs">{platformLabel(agent.platform)}</Badge>
           <Badge variant="outline" className="text-xs">{displayModel}</Badge>
         </div>
       </div>
 
       {/* Sections */}
-      <div className="space-y-6">
+      <div className="space-y-4">
         {/* Basic info */}
-        <section>
+        <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none">
           <h2 className="text-sm font-medium mb-3">基本信息</h2>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-xs text-muted-foreground mb-1 block">名称</label>
-              <Input value={name} onChange={e => setName(e.target.value)} className="h-8 text-sm" />
+              <Input value={name} onChange={e => setName(e.target.value)} className="h-9 text-sm rounded-xl" />
             </div>
             <div>
               <label className="text-xs text-muted-foreground mb-1 block">模型</label>
-              <Input value={model} onChange={e => setModel(e.target.value)} placeholder={defaultModel || 'CLI 默认模型'} className="h-8 text-sm" />
+              <Input value={model} onChange={e => setModel(e.target.value)} placeholder={defaultModel || 'CLI 默认模型'} className="h-9 text-sm rounded-xl" />
             </div>
           </div>
         </section>
 
         {/* Capabilities */}
-        <section>
+        <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none">
           <h2 className="text-sm font-medium mb-3">能力标签</h2>
           <div className="flex flex-wrap gap-2">
             {capabilities.map((cap) => (
               <Badge key={cap} variant="secondary" className="text-xs">{cap}</Badge>
             ))}
-            <Button variant="outline" size="sm" className="h-6 text-xs gap-1">
+            <Button variant="outline" size="sm" className="h-6 text-xs gap-1 rounded-full">
               + 添加
             </Button>
           </div>
         </section>
 
         {/* System Prompt */}
-        <section>
+        <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none">
           <h2 className="text-sm font-medium mb-3">System Prompt</h2>
           <Textarea
             value={systemPrompt}
             onChange={e => setSystemPrompt(e.target.value)}
             rows={6}
-            className="text-sm font-mono"
+            className="text-sm font-mono rounded-xl"
           />
-          <div className="flex justify-end mt-2">
-            <Button size="sm" className="gap-1" onClick={handleSave} disabled={saving}>
+          <div className="flex justify-end mt-3">
+            <Button size="sm" className="gap-1.5 rounded-full px-4" onClick={handleSave} disabled={saving}>
               {saved ? <><Check className="h-3 w-3" /> 已保存</> : saving ? '保存中...' : <><Save className="h-3 w-3" /> 保存</>}
             </Button>
           </div>
         </section>
 
         {/* Platform & Model */}
-        <section>
+        <section className="rounded-2xl border border-border/80 bg-card p-5 shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none">
           <h2 className="text-sm font-medium mb-3">运行信息</h2>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-xs text-muted-foreground mb-1 block">平台</label>
               <div className="text-sm">{agent.platform === 'opencode' ? 'OpenCode CLI' : agent.platform === 'codex' ? 'Codex CLI' : 'Claude Code CLI'}</div>

@@ -68,25 +68,25 @@ export default function AnalyticsPage() {
 
   if (error) {
     return (
-      <div className="p-6">
-        <h1 className="text-xl font-semibold">流程分析</h1>
-        <p className="mt-4 text-red-600">加载失败：{error}</p>
+      <div className="p-6 md:p-8 max-w-5xl mx-auto w-full">
+        <h1 className="text-2xl font-semibold tracking-tight">流程分析</h1>
+        <p className="mt-4 text-sm text-destructive">加载失败：{error}</p>
       </div>
     )
   }
   if (!data) {
     return (
-      <div className="p-6">
-        <h1 className="text-xl font-semibold">流程分析</h1>
-        <p className="mt-4 text-gray-500">加载中...</p>
+      <div className="p-6 md:p-8 max-w-5xl mx-auto w-full">
+        <h1 className="text-2xl font-semibold tracking-tight">流程分析</h1>
+        <p className="mt-4 text-sm text-muted-foreground">加载中...</p>
       </div>
     )
   }
   if (data.tracedSessions === 0) {
     return (
-      <div className="p-6">
-        <h1 className="text-xl font-semibold">流程分析</h1>
-        <p className="mt-4 text-gray-500">暂无带决策轨迹的会话。跑一个协作流程后，这里会展示 conformance 指标与流程变体。</p>
+      <div className="p-6 md:p-8 max-w-5xl mx-auto w-full">
+        <h1 className="text-2xl font-semibold tracking-tight">流程分析</h1>
+        <p className="mt-4 text-sm text-muted-foreground">暂无带决策轨迹的会话。跑一个协作流程后，这里会展示 conformance 指标与流程变体。</p>
       </div>
     )
   }
@@ -95,18 +95,18 @@ export default function AnalyticsPage() {
   const ratioPct = (conformance.ratio * 100).toFixed(1)
 
   return (
-    <div className="p-6 space-y-8">
+    <div className="p-6 md:p-8 max-w-5xl mx-auto w-full space-y-8">
       <header>
-        <h1 className="text-xl font-semibold">流程分析</h1>
-        <p className="mt-1 text-sm text-gray-500">
+        <h1 className="text-2xl font-semibold tracking-tight">流程分析</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
           基于 {data.tracedSessions}/{data.totalSessions} 个会话的决策轨迹（AgentFlow 流程挖掘：directly-follows 图 + 变体聚类 + conformance）
         </p>
       </header>
 
       {/* 1. conformance 指标 */}
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">Conformance（转移一致性）</h2>
-        <div className="flex flex-wrap gap-3">
+      <section className="space-y-4">
+        <h2 className="text-base font-semibold">Conformance（转移一致性）</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <Stat label="一致性" value={`${ratioPct}%`} hint={`${conformance.conforming}/${conformance.total}`} />
           <Stat label="升级(LLM 越界被拦)" value={String(conformance.escalateCount)} hint="A 的核心信号" />
           <Stat label="纠正" value={String(conformance.correctionCount)} hint="守卫/规范重定向" />
@@ -114,81 +114,87 @@ export default function AnalyticsPage() {
           <Stat label="转移总数" value={String(conformance.total)} />
         </div>
         {conformance.violations.length > 0 && (
-          <table className="mt-4 w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-gray-500">
-                <th className="py-2 pr-4" title="跨会话条目的全局下标（与单会话追踪页的逐会话序号不同）">全局#</th>
-                <th className="py-2 pr-4">类型</th>
-                <th className="py-2 pr-4">转移</th>
-                <th className="py-2 pr-4">会话</th>
-                <th className="py-2">详情</th>
-              </tr>
-            </thead>
-            <tbody>
-              {conformance.violations.map(v => {
-                const vc = VIOLATION_LABELS[v.kind] ?? { text: v.kind, color: "bg-gray-100 text-gray-700" }
-                return (
-                  <tr key={v.index} className="border-b">
-                    <td className="py-2 pr-4 text-gray-500">{v.index}</td>
-                    <td className="py-2 pr-4"><Badge className={vc.color}>{vc.text}</Badge></td>
-                    <td className="py-2 pr-4 font-mono">{stateLabel(v.from)} + {v.action} → {stateLabel(v.to)}</td>
-                    <td className="py-2 pr-4">
-                      {v.sessionId ? (
-                        <Link href={`/analytics/sessions/${v.sessionId}`} className="font-mono text-xs text-blue-600 hover:underline">
-                          {v.sessionId.slice(0, 8)}…
-                        </Link>
-                      ) : (
-                        <span className="text-gray-400">—</span>
-                      )}
-                    </td>
-                    <td className="py-2 text-gray-600">{v.detail}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          <div className="rounded-2xl border border-border/80 bg-card overflow-hidden shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border/80 bg-muted/40 text-left text-xs text-muted-foreground">
+                  <th className="py-2.5 pl-4 pr-3 font-medium" title="跨会话条目的全局下标（与单会话追踪页的逐会话序号不同）">全局#</th>
+                  <th className="py-2.5 pr-3 font-medium">类型</th>
+                  <th className="py-2.5 pr-3 font-medium">转移</th>
+                  <th className="py-2.5 pr-3 font-medium">会话</th>
+                  <th className="py-2.5 pr-4 font-medium">详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                {conformance.violations.map(v => {
+                  const vc = VIOLATION_LABELS[v.kind] ?? { text: v.kind, color: "bg-muted text-muted-foreground" }
+                  return (
+                    <tr key={v.index} className="border-b border-border/60 last:border-0 hover:bg-accent/40 transition-colors">
+                      <td className="py-2.5 pl-4 pr-3 text-muted-foreground tabular-nums">{v.index}</td>
+                      <td className="py-2.5 pr-3"><Badge className={vc.color}>{vc.text}</Badge></td>
+                      <td className="py-2.5 pr-3 font-mono text-xs">{stateLabel(v.from)} + {v.action} → {stateLabel(v.to)}</td>
+                      <td className="py-2.5 pr-3">
+                        {v.sessionId ? (
+                          <Link href={`/analytics/sessions/${v.sessionId}`} className="font-mono text-xs text-primary hover:underline">
+                            {v.sessionId.slice(0, 8)}…
+                          </Link>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-4 text-muted-foreground">{v.detail}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 
       {/* 2. directly-follows 图 */}
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">Directly-Follows 图（流程转移频次）</h2>
-        <DfgGraph edges={process.edges} stateSignals={process.stateSignals} />
-        <h3 className="mb-2 mt-4 text-sm font-medium text-gray-600">边表明细</h3>
+      <section className="space-y-4">
+        <h2 className="text-base font-semibold">Directly-Follows 图（流程转移频次）</h2>
+        <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none">
+          <DfgGraph edges={process.edges} stateSignals={process.stateSignals} />
+        </div>
+        <h3 className="text-sm font-medium text-muted-foreground">边表明细</h3>
         {process.edges.length === 0 ? (
-          <p className="text-sm text-gray-500">无实际转移</p>
+          <p className="text-sm text-muted-foreground">无实际转移</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-gray-500">
-                <th className="py-2 pr-4">#</th>
-                <th className="py-2 pr-4">从</th>
-                <th className="py-2 pr-4">动作</th>
-                <th className="py-2 pr-4">到</th>
-                <th className="py-2">次数</th>
-              </tr>
-            </thead>
-            <tbody>
-              {process.edges.map((e, i) => (
-                <tr key={`${e.from}>${e.to}`} className="border-b">
-                  <td className="py-2 pr-4 text-gray-500">{i + 1}</td>
-                  <td className="py-2 pr-4">{stateLabel(e.from)}</td>
-                  <td className="py-2 pr-4 font-mono text-gray-600">→</td>
-                  <td className="py-2 pr-4">{stateLabel(e.to)}</td>
-                  <td className="py-2"><Badge>{e.count}</Badge></td>
+          <div className="rounded-2xl border border-border/80 bg-card overflow-hidden shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border/80 bg-muted/40 text-left text-xs text-muted-foreground">
+                  <th className="py-2.5 pl-4 pr-3 font-medium">#</th>
+                  <th className="py-2.5 pr-3 font-medium">从</th>
+                  <th className="py-2.5 pr-3 font-medium">动作</th>
+                  <th className="py-2.5 pr-3 font-medium">到</th>
+                  <th className="py-2.5 pr-4 font-medium">次数</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {process.edges.map((e, i) => (
+                  <tr key={`${e.from}>${e.to}`} className="border-b border-border/60 last:border-0 hover:bg-accent/40 transition-colors">
+                    <td className="py-2.5 pl-4 pr-3 text-muted-foreground tabular-nums">{i + 1}</td>
+                    <td className="py-2.5 pr-3">{stateLabel(e.from)}</td>
+                    <td className="py-2.5 pr-3 font-mono text-muted-foreground">→</td>
+                    <td className="py-2.5 pr-3">{stateLabel(e.to)}</td>
+                    <td className="py-2.5 pr-4"><Badge variant="secondary">{e.count}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-        <div className="mt-4">
-          <h3 className="mb-2 text-sm font-medium text-gray-600">每状态信号（升级/纠正叠加在图上）</h3>
+        <div>
+          <h3 className="mb-2 text-sm font-medium text-muted-foreground">每状态信号（升级/纠正叠加在图上）</h3>
           <div className="flex flex-wrap gap-2">
             {Object.entries(process.stateSignals).map(([state, s]) => (
-              <span key={state} className="rounded border px-2 py-1 text-xs text-gray-600">
+              <span key={state} className="rounded-xl border border-border/80 bg-card px-2.5 py-1 text-xs text-muted-foreground">
                 {stateLabel(state)}：入 {s.visits}
-                {s.escalateCount > 0 && <span className="ml-1 text-yellow-700">升 {s.escalateCount}</span>}
-                {s.correctionCount > 0 && <span className="ml-1 text-blue-700">纠 {s.correctionCount}</span>}
+                {s.escalateCount > 0 && <span className="ml-1 text-amber-600 dark:text-amber-400">升 {s.escalateCount}</span>}
+                {s.correctionCount > 0 && <span className="ml-1 text-primary">纠 {s.correctionCount}</span>}
               </span>
             ))}
           </div>
@@ -196,25 +202,25 @@ export default function AnalyticsPage() {
       </section>
 
       {/* 3. 流程变体 */}
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">流程变体（{variants.length}）</h2>
-        <div className="space-y-3">
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">流程变体（{variants.length}）</h2>
+        <div className="space-y-2.5">
           {variants.map(v => (
-            <div key={v.id} className="rounded border p-3">
+            <div key={v.id} className="rounded-2xl border border-border/80 bg-card p-4 shadow-[0_1px_2px_rgba(31,29,26,0.03)] dark:shadow-none">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge>{v.id}</Badge>
+                <Badge variant="secondary">{v.id}</Badge>
                 <span className="text-sm font-medium">{v.stateSeq.length === 0 ? "（无推进）" : v.stateSeq.map(stateLabel).join(" → ")}</span>
-                <span className="text-sm text-gray-500">× {v.count}</span>
-                {v.correctionCount > 0 && <Badge className="bg-blue-100 text-blue-800">纠正 {v.correctionCount}</Badge>}
-                {v.escalateCount > 0 && <Badge className="bg-yellow-100 text-yellow-800">升级 {v.escalateCount}</Badge>}
+                <span className="text-sm text-muted-foreground tabular-nums">× {v.count}</span>
+                {v.correctionCount > 0 && <Badge className="bg-primary/12 text-primary">纠正 {v.correctionCount}</Badge>}
+                {v.escalateCount > 0 && <Badge className="bg-amber-500/15 text-amber-800 dark:text-amber-300">升级 {v.escalateCount}</Badge>}
               </div>
-              <p className="mt-1 text-xs text-gray-400">
+              <p className="mt-1.5 text-xs text-muted-foreground">
                 会话：
                 {v.sessionIds.length > 0
                   ? v.sessionIds.map((sid, si) => (
                       <span key={sid}>
                         {si > 0 && "、"}
-                        <Link href={`/analytics/sessions/${sid}`} className="font-mono text-blue-600 hover:underline">
+                        <Link href={`/analytics/sessions/${sid}`} className="font-mono text-primary hover:underline">
                           {sid.slice(0, 8)}…
                         </Link>
                       </span>
@@ -227,20 +233,20 @@ export default function AnalyticsPage() {
       </section>
 
       {/* 4. 会话列表（§4.1 G5：会话 → 单会话追踪视图的导航入口） */}
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">会话（{data.sessions.length}）</h2>
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">会话（{data.sessions.length}）</h2>
         {data.sessions.length === 0 ? (
-          <p className="text-sm text-gray-500">无带决策轨迹的会话</p>
+          <p className="text-sm text-muted-foreground">无带决策轨迹的会话</p>
         ) : (
-          <div className="max-h-72 space-y-1 overflow-y-auto rounded border p-2">
+          <div className="max-h-72 space-y-1 overflow-y-auto rounded-2xl border border-border/80 bg-card p-2 shadow-[0_1px_2px_rgba(31,29,26,0.03)] dark:shadow-none">
             {data.sessions.map(s => (
               <Link
                 key={s.id}
                 href={`/analytics/sessions/${s.id}`}
-                className="block rounded px-2 py-1 text-sm hover:bg-gray-50"
+                className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm hover:bg-accent/60 transition-colors"
               >
-                <span>{s.title || "（无标题）"}</span>
-                <span className="ml-2 font-mono text-xs text-gray-400">{s.id.slice(0, 8)}…</span>
+                <span className="truncate">{s.title || "（无标题）"}</span>
+                <span className="shrink-0 font-mono text-xs text-muted-foreground">{s.id.slice(0, 8)}…</span>
               </Link>
             ))}
           </div>
@@ -252,10 +258,10 @@ export default function AnalyticsPage() {
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded border px-4 py-3">
-      <div className="text-2xl font-semibold">{value}</div>
-      <div className="text-xs text-gray-500">{label}</div>
-      {hint && <div className="mt-0.5 text-xs text-gray-400">{hint}</div>}
+    <div className="rounded-2xl border border-border/80 bg-card px-4 py-3.5 shadow-[0_1px_2px_rgba(31,29,26,0.03)] dark:shadow-none">
+      <div className="text-2xl font-semibold tabular-nums">{value}</div>
+      <div className="text-xs text-muted-foreground mt-0.5">{label}</div>
+      {hint && <div className="mt-0.5 text-xs text-muted-foreground/80">{hint}</div>}
     </div>
   )
 }

@@ -48,10 +48,10 @@ export default function TeamSettingsPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6 max-w-4xl">
+    <div className="flex flex-1 flex-col gap-6 p-6 md:p-8 max-w-5xl mx-auto w-full">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
             <Users className="h-6 w-6 text-primary" />
             团队协作与通知
           </h1>
@@ -60,7 +60,7 @@ export default function TeamSettingsPage() {
           </p>
         </div>
         {auth?.enabled && (
-          <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={handleLogout}>
+          <Button variant="outline" size="sm" className="gap-1.5 text-xs rounded-full" onClick={handleLogout}>
             <LogOut className="h-3.5 w-3.5" />
             退出登录
           </Button>
@@ -68,12 +68,12 @@ export default function TeamSettingsPage() {
       </div>
 
       {readOnly && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
           当前使用<strong>只读令牌</strong>访问：可浏览工作区、下载团队模板和查看账本，但无法修改配置或触发任务执行。
         </div>
       )}
 
-      <section className="rounded-lg border bg-card p-5 space-y-3">
+      <section className="rounded-2xl border border-border/80 bg-card p-5 space-y-3 shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Shield className="h-4 w-4 text-emerald-600" />

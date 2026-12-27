@@ -6,6 +6,7 @@ import { ChatArea } from '@/components/chat-area'
 import { AgentPanel } from '@/components/agent-panel'
 import { CreateGroupDialog } from '@/components/create-group-dialog'
 import { useSessions } from '@/lib/hooks/use-sessions'
+import type { LiveActivitySnapshot } from '@/lib/live-task-activity'
 
 const PANEL_WIDTH_KEY = 'agenthub:right-panel-width'
 const DEFAULT_PANEL_WIDTH = 320
@@ -18,7 +19,12 @@ function ChatContent() {
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH)
   const [panelCollapsed, setPanelCollapsed] = useState(false)
   const [resizing, setResizing] = useState(false)
+  const [liveActivity, setLiveActivity] = useState<LiveActivitySnapshot | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setLiveActivity(null)
+  }, [activeId])
 
   useEffect(() => {
     try {
@@ -87,7 +93,11 @@ function ChatContent() {
         }}
       />
       <div ref={containerRef} className="flex-1 flex min-w-0 overflow-hidden">
-        <ChatArea sessionId={activeId} sessionType={sessions.find(s => s.id === activeId)?.type} />
+        <ChatArea
+          sessionId={activeId}
+          sessionType={sessions.find(s => s.id === activeId)?.type}
+          onLiveActivityChange={setLiveActivity}
+        />
         {panelCollapsed && (
           <div className="border-l border-border bg-sidebar/80 flex flex-col items-center py-2.5 px-1 shrink-0">
             <button
@@ -115,6 +125,7 @@ function ChatContent() {
           <AgentPanel
             sessionId={activeId}
             width={panelWidth}
+            liveActivity={liveActivity}
             onCollapse={() => setPanelCollapsed(true)}
             onPrivateChat={async (agentId, agentName) => {
               // 从来源会话继承 projectDir（否则私聊 agent 的 workDir 回落 process.cwd()，"失忆"用户工作目录）
