@@ -24,6 +24,10 @@ export interface ComposeDependencyPrefixResult {
 
 const TRUNCATION_NOTE = '[...部分依赖摘要已按配额截断；上游契约与字段以骨架或工作区文件为准]\n\n'
 const SKELETON_LABEL = '[上游真实代码/契约签名骨架（以实际代码为准，严禁猜测字段名）]'
+const MAX_TRUNCATED_NAME_CHARS = 120
+const OVERFLOW_SUMMARY_RATIO = 0.2
+const OVERFLOW_SUMMARY_CAP_PER_DEP = 320
+const MIN_BUDGET_FOR_SUMMARY_RESERVE = 600
 
 function skeletonSection(skeleton: string): string {
   return `${SKELETON_LABEL}\n${skeleton}`
@@ -60,6 +64,37 @@ function truncateTo(text: string, maxChars: number): string {
 }
 
 /**
+ * Water-filling fair-share allocator: shorter items keep their full length and
+ * unused quota flows to longer items instead of being discarded.
+ */
+function allocateFairShares<T>(
+  items: T[],
+  getLength: (item: T) => number,
+  totalBudget: number,
+): Map<T, number> {
+  const alloc = new Map<T, number>()
+  if (items.length === 0 || totalBudget <= 0) return alloc
+  const sorted = [...items].sort((a, b) => getLength(a) - getLength(b))
+  let remainingBudget = totalBudget
+  let remainingCount = sorted.length
+  for (const item of sorted) {
+    const len = getLength(item)
+    const share = Math.floor(remainingBudget / remainingCount)
+    const granted = Math.min(len, share)
+    alloc.set(item, granted)
+    remainingBudget -= granted
+    remainingCount -= 1
+  }
+  return alloc
+}
+
+function compactName(name: string): string {
+  if (name.length <= MAX_TRUNCATED_NAME_CHARS) return name
+  const head = truncateTo(name, MAX_TRUNCATED_NAME_CHARS - 1)
+  return head ? `${head}…` : name.slice(0, MAX_TRUNCATED_NAME_CHARS)
+}
+
+/**
  * Compose the `<dependency>...</dependency>` prefix so its total length stays
  * within `maxChars` (including separators and trailing newlines) when possible.
  */
@@ -85,14 +120,22 @@ export function composeDependencyPrefix(
     }
   }
 
+  // Compact overlong task descriptions in XML `name` attributes when truncating
+  // so 500-char task descriptions across many deps do not starve actual payloads.
+  const rendered: DependencyBlockParts[] = active.map(d => ({
+    ...d,
+    name: compactName(d.name),
+  }))
+
   const noteReserve = Math.min(TRUNCATION_NOTE.length, Math.max(0, maxChars))
-  const blockBudget = Math.max(0, maxChars - noteReserve - 2 * (active.length - 1) - 2)
-  const overheadTotal = active.reduce((sum, d) => sum + blockOverhead(d), 0)
+  const blockBudget = Math.max(0, maxChars - noteReserve - 2 * (rendered.length - 1) - 2)
+  const overheadTotal = rendered.reduce((sum, d) => sum + blockOverhead(d), 0)
   const contentBudget = Math.max(0, blockBudget - overheadTotal)
 
-  const withSkeleton = active.filter(d => !!d.skeleton)
-  const withSummary = active.filter(d => !!d.summary)
+  const withSkeleton = rendered.filter(d => !!d.skeleton)
+  const withSummary = rendered.filter(d => !!d.summary)
   const skeletonTotal = withSkeleton.reduce((sum, d) => sum + (d.skeleton?.length ?? 0), 0)
+  const summaryTotal = withSummary.reduce((sum, d) => sum + (d.summary?.length ?? 0), 0)
 
   const skeletons = new Map<DependencyBlockParts, string>()
   const summaries = new Map<DependencyBlockParts, string>()
@@ -102,7 +145,7 @@ export function composeDependencyPrefix(
     // compact dependency snippets as fit rather than silently dropping every dependency.
     const MIN_SNIPPET = 40
     let remainingBudget = Math.max(0, maxChars - noteReserve - 2)
-    for (const d of active) {
+    for (const d of rendered) {
       const compactOverhead = blockOverhead({
         name: d.name,
         schemaAttr: d.schemaAttr,
@@ -128,22 +171,43 @@ export function composeDependencyPrefix(
   } else if (skeletonTotal <= contentBudget) {
     for (const d of withSkeleton) skeletons.set(d, d.skeleton!)
     const remaining = contentBudget - skeletonTotal
-    const perSummary = withSummary.length > 0 ? Math.floor(remaining / withSummary.length) : 0
+    const shares = allocateFairShares(withSummary, d => d.summary!.length, remaining)
     for (const d of withSummary) {
-      const sliced = truncateTo(d.summary!, perSummary)
+      const sliced = truncateTo(d.summary!, shares.get(d) ?? 0)
       if (sliced) summaries.set(d, sliced)
     }
   } else if (withSkeleton.length > 0) {
-    // Extremely large skeleton set: split the remaining budget equally.
-    const perSkeleton = Math.floor(contentBudget / withSkeleton.length)
+    // Skeletons alone exceed contentBudget: reserve a modest bounded slice for
+    // upstream prose summaries so downstream tasks still see what was implemented
+    // and verified, then water-fill skeletons and summaries with zero wasted quota.
+    const summaryReserve = withSummary.length > 0 && contentBudget >= MIN_BUDGET_FOR_SUMMARY_RESERVE
+      ? Math.min(
+          summaryTotal,
+          Math.floor(contentBudget * OVERFLOW_SUMMARY_RATIO),
+          withSummary.length * OVERFLOW_SUMMARY_CAP_PER_DEP,
+        )
+      : 0
+    const skeletonBudget = Math.max(0, contentBudget - summaryReserve)
+    const skelShares = allocateFairShares(withSkeleton, d => d.skeleton!.length, skeletonBudget)
+    let usedSkeleton = 0
     for (const d of withSkeleton) {
-      const sliced = truncateTo(d.skeleton!, perSkeleton)
-      if (sliced) skeletons.set(d, sliced)
+      const sliced = truncateTo(d.skeleton!, skelShares.get(d) ?? 0)
+      if (sliced) {
+        skeletons.set(d, sliced)
+        usedSkeleton += sliced.length
+      }
     }
-    // No budget left for prose summaries when skeletons alone overflow.
+    const summaryBudget = Math.max(0, contentBudget - usedSkeleton)
+    if (summaryBudget > 0 && withSummary.length > 0) {
+      const sumShares = allocateFairShares(withSummary, d => d.summary!.length, summaryBudget)
+      for (const d of withSummary) {
+        const sliced = truncateTo(d.summary!, sumShares.get(d) ?? 0)
+        if (sliced) summaries.set(d, sliced)
+      }
+    }
   }
 
-  const rebuilt = active
+  const rebuilt = rendered
     .map(d => buildBlock({
       name: d.name,
       schemaAttr: d.schemaAttr,

@@ -61,9 +61,21 @@ export interface SessionLedgerSummary {
   totalDurationMs: number
   totalInputTokens: number
   totalOutputTokens: number
+  totalCachedReadTokens: number
+  /** Non-cached input + output tokens (falls back to totalTokens - cachedReadTokens when breakdown is absent). */
+  totalUncachedTokens: number
   totalTokens: number
   totalCostUsd: number
-  byModel: Record<string, { attempts: number; durationMs: number; totalTokens: number; costUsd: number }>
+  byModel: Record<string, {
+    attempts: number
+    durationMs: number
+    inputTokens: number
+    outputTokens: number
+    cachedReadTokens: number
+    uncachedTokens: number
+    totalTokens: number
+    costUsd: number
+  }>
   byTask: Record<string, { attempts: number; lastOutcome: TaskAttemptOutcome; durationMs: number; totalTokens: number }>
 }
 
@@ -197,6 +209,8 @@ export function summarizeSessionLedger(records: TaskAttemptRecord[]): SessionLed
   let totalDurationMs = 0
   let totalInputTokens = 0
   let totalOutputTokens = 0
+  let totalCachedReadTokens = 0
+  let totalUncachedTokens = 0
   let totalTokens = 0
   let totalCostUsd = 0
 
@@ -211,19 +225,38 @@ export function summarizeSessionLedger(records: TaskAttemptRecord[]): SessionLed
     const dur = Math.max(0, r.durationMs || 0)
     const inTok = r.usage?.inputTokens ?? 0
     const outTok = r.usage?.outputTokens ?? 0
+    const cachedTok = r.usage?.cachedReadTokens ?? 0
     const totTok = r.usage?.totalTokens ?? (inTok + outTok)
+    const uncachedTok = (r.usage?.inputTokens !== undefined || r.usage?.outputTokens !== undefined)
+      ? (inTok + outTok)
+      : Math.max(0, totTok - cachedTok)
     const cost = r.usage?.costUsd ?? 0
 
     totalDurationMs += dur
     totalInputTokens += inTok
     totalOutputTokens += outTok
+    totalCachedReadTokens += cachedTok
+    totalUncachedTokens += uncachedTok
     totalTokens += totTok
     totalCostUsd += cost
 
     const modelKey = [r.platform || 'unknown', r.model || 'default'].join('/')
-    const mEntry = byModel[modelKey] ?? { attempts: 0, durationMs: 0, totalTokens: 0, costUsd: 0 }
+    const mEntry = byModel[modelKey] ?? {
+      attempts: 0,
+      durationMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedReadTokens: 0,
+      uncachedTokens: 0,
+      totalTokens: 0,
+      costUsd: 0,
+    }
     mEntry.attempts += 1
     mEntry.durationMs += dur
+    mEntry.inputTokens += inTok
+    mEntry.outputTokens += outTok
+    mEntry.cachedReadTokens += cachedTok
+    mEntry.uncachedTokens += uncachedTok
     mEntry.totalTokens += totTok
     mEntry.costUsd = Number((mEntry.costUsd + cost).toFixed(6))
     byModel[modelKey] = mEntry
@@ -252,6 +285,8 @@ export function summarizeSessionLedger(records: TaskAttemptRecord[]): SessionLed
     totalDurationMs,
     totalInputTokens,
     totalOutputTokens,
+    totalCachedReadTokens,
+    totalUncachedTokens,
     totalTokens,
     totalCostUsd: Number(totalCostUsd.toFixed(6)),
     byModel,

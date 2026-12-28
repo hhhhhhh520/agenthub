@@ -116,8 +116,11 @@ describe('Stage B1 — Immutable Run/Attempt ledger, ACP usage & budget guard', 
     expect(summary.firstTryPassTasks).toBe(1) // t-fe passed on 1st try; t-be failed first
     expect(summary.totalDurationMs).toBe(23_000)
     expect(summary.totalTokens).toBe(4100)
+    expect(summary.totalCachedReadTokens).toBe(0)
+    expect(summary.totalUncachedTokens).toBe(4100)
     expect(summary.totalCostUsd).toBe(0.025)
     expect(summary.byModel['opencode/opencode-go/deepseek-v4.1-flash'].attempts).toBe(2)
+    expect(summary.byModel['opencode/opencode-go/deepseek-v4.1-flash'].uncachedTokens).toBe(2600)
     expect(summary.byTask['t-be'].lastOutcome).toBe('completed')
 
     const underBudget = checkSessionBudget(records, { maxTokens: 5000, maxCostUsd: 0.1, maxAttempts: 10 })
@@ -147,6 +150,69 @@ describe('Stage B1 — Immutable Run/Attempt ledger, ACP usage & budget guard', 
       costUsd: 0.006,
     })
     expect(extractAcpUsage({ stopReason: 'end_turn' })).toBeNull()
+  })
+
+  it('separates cachedReadTokens from uncached input/output tokens in session and per-model summaries', () => {
+    const summary = summarizeSessionLedger([
+      {
+        version: 1,
+        attemptId: 'att-cache-1',
+        runId: 'run-1',
+        sessionId: 'sess-cache',
+        taskId: 't-1',
+        taskDescription: '后端切片',
+        agentName: '后端工程师',
+        platform: 'opencode',
+        model: 'opencode-go/deepseek-v4.1-flash',
+        attemptNumber: 1,
+        startedAt: '2026-12-28T10:00:00.000Z',
+        finishedAt: '2026-12-28T10:05:00.000Z',
+        durationMs: 300_000,
+        outcome: 'completed',
+        usage: {
+          inputTokens: 91_236,
+          outputTokens: 33_935,
+          cachedReadTokens: 2_975_744,
+          totalTokens: 3_128_712,
+          costUsd: 0,
+        },
+      },
+      {
+        version: 1,
+        attemptId: 'att-cache-2',
+        runId: 'run-1',
+        sessionId: 'sess-cache',
+        taskId: 't-2',
+        taskDescription: '前端切片',
+        agentName: '前端工程师',
+        platform: 'opencode',
+        model: 'opencode-go/deepseek-v4.1-flash',
+        attemptNumber: 1,
+        startedAt: '2026-12-28T10:05:00.000Z',
+        finishedAt: '2026-12-28T10:07:00.000Z',
+        durationMs: 120_000,
+        outcome: 'completed',
+        usage: {
+          inputTokens: 19_157,
+          outputTokens: 2_752,
+          cachedReadTokens: 1_040_384,
+          totalTokens: 1_069_323,
+          costUsd: 0,
+        },
+      },
+    ])
+
+    expect(summary.totalInputTokens).toBe(110_393)
+    expect(summary.totalOutputTokens).toBe(36_687)
+    expect(summary.totalUncachedTokens).toBe(147_080)
+    expect(summary.totalCachedReadTokens).toBe(4_016_128)
+    expect(summary.totalTokens).toBe(4_198_035)
+    const modelStat = summary.byModel['opencode/opencode-go/deepseek-v4.1-flash']
+    expect(modelStat.inputTokens).toBe(110_393)
+    expect(modelStat.outputTokens).toBe(36_687)
+    expect(modelStat.uncachedTokens).toBe(147_080)
+    expect(modelStat.cachedReadTokens).toBe(4_016_128)
+    expect(modelStat.totalTokens).toBe(4_198_035)
   })
 })
 

@@ -110,3 +110,52 @@ export function listExistingProjectFiles(
 
   return files
 }
+
+const SOURCE_FILE_EXT_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|rb|php|vue|svelte|css|scss|less|sql)$/i
+const DEFAULT_LARGE_FILE_MIN_LINES = 600
+const DEFAULT_LARGE_FILE_MIN_BYTES = 12_000
+const DEFAULT_LARGE_FILE_MAX_BYTES = 1_000_000
+const DEFAULT_LARGE_FILE_MAX_RESULTS = 10
+
+export interface LargeSourceFileHint {
+  path: string
+  lines: number
+}
+
+/**
+ * Identify oversized existing source files (>=600 lines) in a brownfield repo
+ * so the architect prompt can nudge extracting cohesive helper modules instead
+ * of appending hundreds of new lines to an already-bloated monolith.
+ */
+export function detectLargeSourceFiles(
+  projectDir?: string | null,
+  existingFiles: readonly string[] = [],
+  opts?: { minLines?: number; maxResults?: number },
+): LargeSourceFileHint[] {
+  const dir = projectDir?.trim()
+  if (!dir || existingFiles.length === 0) return []
+  const minLines = Math.max(100, opts?.minLines ?? DEFAULT_LARGE_FILE_MIN_LINES)
+  const maxResults = Math.max(1, opts?.maxResults ?? DEFAULT_LARGE_FILE_MAX_RESULTS)
+  const minBytes = minLines >= DEFAULT_LARGE_FILE_MIN_LINES ? DEFAULT_LARGE_FILE_MIN_BYTES : 0
+  const hits: LargeSourceFileHint[] = []
+
+  for (const relPath of existingFiles) {
+    if (!SOURCE_FILE_EXT_RE.test(relPath)) continue
+    try {
+      const full = join(/* turbopackIgnore: true */ dir, ...relPath.split('/'))
+      const st = statSync(full)
+      if (!st.isFile() || st.size < minBytes || st.size > DEFAULT_LARGE_FILE_MAX_BYTES) continue
+      const content = readFileSync(full, 'utf8')
+      const lines = content.split(/\r?\n/).length
+      if (lines >= minLines) {
+        hits.push({ path: relPath, lines })
+      }
+    } catch {
+      // Ignore unreadable files
+    }
+  }
+
+  return hits
+    .sort((a, b) => b.lines - a.lines || a.path.localeCompare(b.path))
+    .slice(0, maxResults)
+}

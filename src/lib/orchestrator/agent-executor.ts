@@ -376,10 +376,16 @@ export async function executeTaskBatch(
             '以下是 orchestrator 本轮注入的权威输入(依赖产出 + 任务边界 + 任务描述)。\n' +
             '如与你之前会话历史冲突,**以下内容为准**,历史记录作废。\n\n'
           const AUTHORITATIVE_FOOTER = '\n</authoritative_input>'
-          const MAX_PROMPT_LEN = hasCodeSkeleton ? 12_000 : 4_000
+          const isVerifyOrMultiDep = task.id.startsWith('verify-') || depParts.length >= 2
+          const MAX_PROMPT_LEN = hasCodeSkeleton || isVerifyOrMultiDep ? 12_000 : 4_000
           const wrapperLen = AUTHORITATIVE_HEADER.length + AUTHORITATIVE_FOOTER.length
           const tailLen = (fileConstraint + sharedTruthConstraint + projectMemoryConstraint + steerConstraint + safeDescription + schemaHint + completionGuard).length
-          const depBudget = Math.max(0, MAX_PROMPT_LEN - wrapperLen - tailLen)
+          // Guarantee multi-dep and verify-* tasks a bounded dependency floor so a long
+          // task description / browser-smoke instructions never zero out upstream context.
+          const minDepBudget = depParts.length > 0 && (hasCodeSkeleton || isVerifyOrMultiDep)
+            ? Math.min(4_000, depParts.length * 600)
+            : 0
+          const depBudget = Math.max(minDepBudget, MAX_PROMPT_LEN - wrapperLen - tailLen)
           const composedDeps = composeDependencyPrefix(depParts, depBudget)
           if (composedDeps.truncated) {
             console.warn(

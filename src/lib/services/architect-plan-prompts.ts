@@ -342,6 +342,8 @@ export function buildArchitectPlanPrompt(opts: {
   specPath?: string
   /** Optional project-local skills / cross-session lesson memory snippet. */
   projectMemory?: string
+  /** Oversized existing source files (>=600 lines) in brownfield repos. */
+  largeExistingFiles?: Array<{ path: string; lines: number }>
   agents: AgentCapabilityInput[]
 }): string {
   const roleTable = formatAgentCapabilityTable(opts.agents)
@@ -355,13 +357,16 @@ export function buildArchitectPlanPrompt(opts: {
   const memorySection = opts.projectMemory?.trim()
     ? `\n\n项目技能与历史经验（规划与拆解须遵循）：\n<project_memory>\n${opts.projectMemory.trim()}\n</project_memory>`
     : ''
+  const largeFilesSection = opts.largeExistingFiles && opts.largeExistingFiles.length > 0
+    ? `\n\n工作区已有较大源码文件（≥600 行，扩展新功能时优先拆出高内聚辅助模块/子组件，原文件仅做薄接线，勿继续堆砌成超大单体）：\n${opts.largeExistingFiles.map(f => `- ${f.path} (${f.lines} 行)`).join('\n')}`
+    : ''
 
   return `你是本项目的软件架构师。请根据用户需求与工作区规格，输出两部分内容：
 第一部分：简洁清晰的架构设计说明（architecture.md，包含技术栈、目录与模块边界、核心接口/数据契约、SSE 事件与字段名；不要在工作区写代码文件）。
 第二部分：在回复末尾附上严格的 \`\`\`json 代码块（plan.json），供计划编译器做硬校验后派发执行。
 
 用户需求：
-${opts.requestText}${specSection}${derivedSpecSection}${memorySection}
+${opts.requestText}${specSection}${derivedSpecSection}${memorySection}${largeFilesSection}
 
 当前会话可用角色及工具权限（硬约束）：
 ${roleTable}
@@ -382,7 +387,7 @@ ${roleTable}
    - 验收命令的 **cwd 若不为 "."**，该目录须已在工作区存在或在该任务及其依赖闭包的声明文件中出现（如 cwd="frontend"）。
 5. **技术栈一致性约束**：技术方案（techStack）必须与各任务 declared_files 的文件后缀一致及验收命令匹配（例如单栈声明 Node.js+TypeScript 则用 .ts/.tsx，不得写成其他技术栈（如 Python）；全栈项目则如实写清后端与前端各自技术栈，各任务的 declared_files 后缀分别与对应子栈一致）。
 6. **Schema-First 跨栈契约前置**：全栈项目若让前端任务与后端任务并行执行，必须先设立一个前置共享接口契约任务（落盘 \`docs/api-contract.md\`、\`openapi.json\` 或共享类型文件，明确所有接口路径、请求/响应字段名、SSE 事件格式，可设 \`tests: "not-required"\` + \`testsReason\`）并让前后端共同依赖它；或者让前端直接依赖后端接口任务（系统会自动把后端真实代码签名骨架注入前端上下文）。无共享前置契约的裸并行前后端将被直接报 \`MISSING_CROSS_STACK_CONTRACT\` 拦截。
-7. **任务粒度（业务垂直切片）**：按可独立验证的业务功能垂直切片拆解，业务功能任务建议 ≤6 个源文件（另加对应测试文件），不要把「聊天流 + 多组件 + 完整样式 + 多份测试」全塞进同一个任务；工程骨架/配置绑定任务可包含较多小配置文件，但任何非 verify 任务的 declared_files 都不得报超过 16 个文件（硬上限 >16 报 \`TASK_TOO_LARGE\`）。同时避免拆得过碎无法独立跑通验收；前端/后端各自一对互斥 allowed_scopes 时优先按目录边界并行。
+7. **任务粒度（业务垂直切片与存量防膨胀）**：按可独立验证的业务功能垂直切片拆解，业务功能任务建议 ≤6 个源文件（另加对应测试文件），不要把「聊天流 + 多组件 + 完整样式 + 多份测试」全塞进同一个任务；工程骨架/配置绑定任务可包含较多小配置文件，但任何非 verify 任务的 declared_files 都不得报超过 16 个文件（硬上限 >16 报 \`TASK_TOO_LARGE\`）。在存量仓库中扩展已有较大文件（如超过 600 行）时，应优先拆出独立的高内聚辅助模块或子组件文件，原大文件仅保留薄入口/胶水接线，避免单体文件持续膨胀。同时避免拆得过碎无法独立跑通验收；前端/后端各自一对互斥 allowed_scopes 时优先按目录边界并行。
 8. **结构化产出与 blocked_reason**：output_schema 用于结构化汇报（默认 soft，不再把末尾 JSON 块当作硬校验门槛）；blocked_reason 仅在「阻断当前任务自身验收的真实缺陷/外部阻塞」时填写，属于后续下游任务的未实现功能一律留空字符串 ""，不要因下游功能尚未实现而填 blocked_reason。
 
 请在回复最后严格按以下 JSON 结构输出代码块（不要省略 \`\`\`json 围栏）：

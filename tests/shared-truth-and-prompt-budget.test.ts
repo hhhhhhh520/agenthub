@@ -250,4 +250,75 @@ describe('Phase 2.10 P0: executeTaskBatch prompt wiring (architecture pointer + 
     // No architecture file for this session -> no shared truth block.
     expect(prompt).not.toContain('[共享事实源]')
   })
+
+  it('water-fills overflowing skeletons and reserves bounded upstream summaries instead of dropping summaryChars to 0', () => {
+    const bigSkeleton = 'BIG_SKEL_START:' + 'S'.repeat(3_600) + ':BIG_SKEL_END'
+    const smallSkeleton = 'SMALL_SKEL_EXACT_INTACT'
+    const deps = [
+      { name: '后端切片 1', schemaAttr: '', skeleton: bigSkeleton, summary: 'SUM_1_START: 已完成历史列表与迁移' + '甲'.repeat(600) },
+      { name: '前端切片 2', schemaAttr: '', skeleton: smallSkeleton, summary: 'SUM_2_START: 已完成前端组件与单测' + '乙'.repeat(600) },
+    ]
+    const res = composeDependencyPrefix(deps, 2_800)
+    expect(res.truncated).toBe(true)
+    expect(res.prefix.length).toBeLessThanOrEqual(2_800)
+    // Short skeleton stays 100% intact; unused quota water-fills into bigSkeleton.
+    expect(res.prefix).toContain('SMALL_SKEL_EXACT_INTACT')
+    expect(res.prefix).toContain('BIG_SKEL_START:')
+    // Even though skeletons alone overflowed, both summaries still keep a bounded slice (>0).
+    expect(res.summaryChars).toBeGreaterThan(200)
+    expect(res.prefix).toContain('SUM_1_START: 已完成历史列表与迁移')
+    expect(res.prefix).toContain('SUM_2_START: 已完成前端组件与单测')
+  })
+
+  it('compacts overlong XML dependency names across 5 deps and guarantees verify-* a non-zero dependency budget', async () => {
+    const longTaskDesc = '详尽的跨层功能任务说明，含多个接口路径、数据库字段与前后联调验收细则——'.repeat(12)
+    const priorResults = new Map<string, string>()
+    const priorMeta = new Map<string, { description: string; codeSkeleton?: string; outputSchema?: string }>()
+    const depIds: string[] = []
+    for (let i = 1; i <= 5; i++) {
+      const id = `dep-${i}`
+      depIds.push(id)
+      priorResults.set(id, `DEP_${i}_DONE: 新增接口与测试全部通过，共 ${i * 10} 条用例`)
+      priorMeta.set(id, {
+        description: `任务 #${i} ${longTaskDesc}`,
+        codeSkeleton: `### mod_${i}.py\ndef route_${i}(): ...\n` + 'x'.repeat(800),
+      })
+    }
+
+    // Direct budget test with 5 huge-named deps under tight cap: never drops to 0.
+    const direct = composeDependencyPrefix(
+      depIds.map(id => ({
+        name: priorMeta.get(id)!.description,
+        schemaAttr: '',
+        skeleton: priorMeta.get(id)!.codeSkeleton,
+        summary: priorResults.get(id),
+      })),
+      3_500,
+    )
+    expect(direct.prefix.length).toBeLessThanOrEqual(3_500)
+    expect(direct.skeletonChars).toBeGreaterThan(500)
+    expect(direct.summaryChars).toBeGreaterThan(100)
+    expect(direct.prefix).toContain('DEP_1_DONE')
+    expect(direct.prefix).toContain('DEP_5_DONE')
+
+    // End-to-end verify-* task with a long 4,500-char description and NO skeletons:
+    // previously MAX_PROMPT_LEN=4000 caused depBudget=0 and wiped all 5 upstream results.
+    const noSkelMeta = new Map(depIds.map(id => [id, { description: `任务 #${id} ${longTaskDesc}` }]))
+    const captured = await runBatch({
+      chatSessionId: 'sess-verify-5deps',
+      tasks: [{
+        id: 'verify-brownfield-1',
+        description: '[系统验证任务] ' + '请核查全部代码与浏览器双视口冒烟验收细节。'.repeat(220),
+        assignedAgent: '开发',
+        dependencies: depIds,
+        declaredFiles: [],
+        batch: 0,
+      }],
+      priorResults,
+      priorMeta: noSkelMeta,
+    })
+    const verifyPrompt = captured[0].prompt
+    expect(verifyPrompt).toContain('DEP_1_DONE')
+    expect(verifyPrompt).toContain('DEP_5_DONE')
+  })
 })

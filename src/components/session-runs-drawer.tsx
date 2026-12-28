@@ -52,9 +52,20 @@ export interface SessionRunsPayload {
     totalDurationMs: number
     totalInputTokens: number
     totalOutputTokens: number
+    totalCachedReadTokens?: number
+    totalUncachedTokens?: number
     totalTokens: number
     totalCostUsd: number
-    byModel: Record<string, { attempts: number; durationMs: number; totalTokens: number; costUsd: number }>
+    byModel: Record<string, {
+      attempts: number
+      durationMs: number
+      inputTokens?: number
+      outputTokens?: number
+      cachedReadTokens?: number
+      uncachedTokens?: number
+      totalTokens: number
+      costUsd: number
+    }>
   }
   budget: {
     ok: boolean
@@ -78,7 +89,7 @@ export interface SessionRunsPayload {
     resultChannel?: 'mcp' | 'text'
     proofOk?: boolean
     failureFingerprint?: string
-    usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number; costUsd?: number }
+    usage?: { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number; totalTokens?: number; costUsd?: number }
     error?: string
   }>
 }
@@ -118,6 +129,19 @@ function formatTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`
   return String(Math.round(n))
+}
+
+function resolveUncachedTokens(usage?: {
+  inputTokens?: number
+  outputTokens?: number
+  cachedReadTokens?: number
+  totalTokens?: number
+}): number {
+  if (!usage) return 0
+  if (usage.inputTokens !== undefined || usage.outputTokens !== undefined) {
+    return (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
+  }
+  return Math.max(0, (usage.totalTokens ?? 0) - (usage.cachedReadTokens ?? 0))
 }
 
 function formatClock(iso: string): string {
@@ -183,6 +207,13 @@ export function SessionRunsDrawer({
   const firstTryRate = data && data.summary.uniqueTasks > 0
     ? Math.round((data.summary.firstTryPassTasks / data.summary.uniqueTasks) * 100)
     : null
+  const summaryCachedTokens = data?.summary.totalCachedReadTokens ?? 0
+  const summaryUncachedTokens = data
+    ? (data.summary.totalUncachedTokens
+      ?? (data.summary.totalInputTokens > 0 || data.summary.totalOutputTokens > 0
+        ? data.summary.totalInputTokens + data.summary.totalOutputTokens
+        : Math.max(0, data.summary.totalTokens - summaryCachedTokens)))
+    : 0
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -296,14 +327,29 @@ export function SessionRunsDrawer({
                       {data.summary.totalRuns} 轮运行
                     </div>
                   </div>
-                  <div className="rounded-lg border bg-card p-2.5">
+                  <div
+                    className="rounded-lg border bg-card p-2.5"
+                    data-testid="runs-token-card"
+                    title={
+                      summaryCachedTokens > 0
+                        ? `非缓存输入 ${data.summary.totalInputTokens.toLocaleString('en-US')} / 输出 ${data.summary.totalOutputTokens.toLocaleString('en-US')} / Prompt 缓存读取 ${summaryCachedTokens.toLocaleString('en-US')} / 总计 ${data.summary.totalTokens.toLocaleString('en-US')}`
+                        : undefined
+                    }
+                  >
                     <div className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Cpu className="h-3 w-3" /> 累计 Token
+                      <Cpu className="h-3 w-3" /> {summaryCachedTokens > 0 ? '非缓存 Token' : '累计 Token'}
                     </div>
-                    <div className="text-base font-semibold mt-0.5">{formatTokens(data.summary.totalTokens)}</div>
+                    <div className="text-base font-semibold mt-0.5">
+                      {formatTokens(summaryCachedTokens > 0 ? summaryUncachedTokens : data.summary.totalTokens)}
+                    </div>
                     <div className="text-xs text-muted-foreground">
                       入 {formatTokens(data.summary.totalInputTokens)} / 出 {formatTokens(data.summary.totalOutputTokens)}
                     </div>
+                    {summaryCachedTokens > 0 && (
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        缓存读 {formatTokens(summaryCachedTokens)} · 总 {formatTokens(data.summary.totalTokens)}
+                      </div>
+                    )}
                   </div>
                   <div className="rounded-lg border bg-card p-2.5">
                     <div className="text-xs text-muted-foreground flex items-center gap-1">
@@ -322,15 +368,23 @@ export function SessionRunsDrawer({
                   <div className="rounded-lg border bg-card p-3 space-y-2">
                     <div className="text-xs font-medium">分模型消耗分布</div>
                     <div className="space-y-1.5">
-                      {modelEntries.map(([modelKey, stat]) => (
-                        <div key={modelKey} className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-mono text-xs truncate" title={modelKey}>{modelKey}</span>
-                          <span className="text-muted-foreground shrink-0">
-                            {stat.attempts} 次 · {formatDuration(stat.durationMs)}
-                            {stat.totalTokens > 0 ? ` · ${formatTokens(stat.totalTokens)} tok` : ''}
-                          </span>
-                        </div>
-                      ))}
+                      {modelEntries.map(([modelKey, stat]) => {
+                        const modelCached = stat.cachedReadTokens ?? 0
+                        const modelUncached = stat.uncachedTokens ?? Math.max(0, stat.totalTokens - modelCached)
+                        return (
+                          <div key={modelKey} className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-mono text-xs truncate" title={modelKey}>{modelKey}</span>
+                            <span className="text-muted-foreground shrink-0">
+                              {stat.attempts} 次 · {formatDuration(stat.durationMs)}
+                              {modelCached > 0
+                                ? ` · ${formatTokens(modelUncached)} 非缓存（缓存读 ${formatTokens(modelCached)}）`
+                                : stat.totalTokens > 0
+                                  ? ` · ${formatTokens(stat.totalTokens)} tok`
+                                  : ''}
+                            </span>
+                          </div>
+                        )
+                      })}
                     </div>
                   </div>
                 )}
@@ -375,7 +429,15 @@ export function SessionRunsDrawer({
                           <div className="text-xs text-muted-foreground flex flex-wrap gap-x-2.5 gap-y-0.5">
                             <span>{item.agentName}</span>
                             {item.model && <span className="font-mono">{item.model}</span>}
-                            {item.usage?.totalTokens ? <span>{formatTokens(item.usage.totalTokens)} tok</span> : null}
+                            {item.usage?.cachedReadTokens ? (
+                              <span
+                                title={`输入 ${(item.usage.inputTokens ?? 0).toLocaleString('en-US')} / 输出 ${(item.usage.outputTokens ?? 0).toLocaleString('en-US')} / 缓存读 ${item.usage.cachedReadTokens.toLocaleString('en-US')} / 总计 ${(item.usage.totalTokens ?? 0).toLocaleString('en-US')}`}
+                              >
+                                {formatTokens(resolveUncachedTokens(item.usage))} 非缓存（缓存读 {formatTokens(item.usage.cachedReadTokens)}）
+                              </span>
+                            ) : item.usage?.totalTokens ? (
+                              <span>{formatTokens(item.usage.totalTokens)} tok</span>
+                            ) : null}
                             <span>{formatClock(item.finishedAt)}</span>
                           </div>
                           {item.failureFingerprint && (

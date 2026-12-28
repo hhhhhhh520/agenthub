@@ -8,7 +8,11 @@ import {
   buildArchitectRepairPrompt,
   MAX_SPEC_PROMPT_CHARS,
 } from '@/lib/services/architect-plan-prompts'
-import { listExistingProjectFiles, readProjectSpecIfPresent } from '@/lib/services/project-spec'
+import {
+  detectLargeSourceFiles,
+  listExistingProjectFiles,
+  readProjectSpecIfPresent,
+} from '@/lib/services/project-spec'
 import {
   isPathInAllowedScopes,
   normalizeScopePattern,
@@ -562,5 +566,37 @@ describe('Brownfield existing-file awareness in plan satisfiability', () => {
     expect(found).toContain('frontend/src/App.tsx')
     expect(found.some(f => f.includes('node_modules') || f.includes('__pycache__') || f.startsWith('.git'))).toBe(false)
     expect(listExistingProjectFiles(join(tempDir, 'nonexistent'))).toEqual([])
+  })
+
+  it('detectLargeSourceFiles flags >=600-line source files and injects modularization hint into architect prompt', () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'agenthub-large-files-'))
+    mkdirSync(join(tempDir, 'backend', 'app', 'services'), { recursive: true })
+    mkdirSync(join(tempDir, 'docs'), { recursive: true })
+    const bigPy = Array.from({ length: 650 }, (_, i) => `def helper_${i}(): return "padding_payload_${i}"`).join('\n')
+    const smallPy = 'def tiny(): return 1\n'
+    const bigMd = Array.from({ length: 700 }, (_, i) => `- doc line ${i} with enough padding text`).join('\n')
+    writeFileSync(join(tempDir, 'backend', 'app', 'services', 'interview.py'), bigPy, 'utf8')
+    writeFileSync(join(tempDir, 'backend', 'app', 'services', 'small.py'), smallPy, 'utf8')
+    writeFileSync(join(tempDir, 'docs', 'notes.md'), bigMd, 'utf8')
+
+    const existing = listExistingProjectFiles(tempDir)
+    const large = detectLargeSourceFiles(tempDir, existing)
+    expect(large).toEqual([{ path: 'backend/app/services/interview.py', lines: 650 }])
+
+    const promptWithLarge = buildArchitectPlanPrompt({
+      requestText: '扩展面试历史与断点续面',
+      largeExistingFiles: large,
+      agents: AGENTS,
+    })
+    expect(promptWithLarge).toContain('工作区已有较大源码文件（≥600 行')
+    expect(promptWithLarge).toContain('backend/app/services/interview.py (650 行)')
+    expect(promptWithLarge).toContain('原大文件仅保留薄入口/胶水接线')
+
+    const promptClean = buildArchitectPlanPrompt({
+      requestText: '全新绿地项目',
+      largeExistingFiles: [],
+      agents: AGENTS,
+    })
+    expect(promptClean).not.toContain('工作区已有较大源码文件（≥600 行')
   })
 })

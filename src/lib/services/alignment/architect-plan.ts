@@ -18,7 +18,11 @@ import { saveSessionArchitecture } from '@/lib/contracts/session-artifacts'
 import { buildProjectMemoryPromptBlock } from '@/lib/contracts/project-memory'
 import { expirePendingSteerNotes } from '@/lib/contracts/session-steer'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
-import { listExistingProjectFiles, readProjectSpecIfPresent } from '../project-spec'
+import {
+  detectLargeSourceFiles,
+  listExistingProjectFiles,
+  readProjectSpecIfPresent,
+} from '../project-spec'
 import type { AgentConfig } from '@/lib/adapter/types'
 import type { SendEvent } from '../review'
 import {
@@ -83,6 +87,7 @@ export async function handleArchitectPlan(
     const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
     const specInfo = readProjectSpecIfPresent(session?.projectDir)
     const existingFiles = listExistingProjectFiles(session?.projectDir)
+    const largeExistingFiles = detectLargeSourceFiles(session?.projectDir, existingFiles)
     const specText = specInfo?.text
     const specPath = specInfo?.relativePath
     const projectMemory = buildProjectMemoryPromptBlock({
@@ -94,6 +99,7 @@ export async function handleArchitectPlan(
       specText,
       specPath,
       projectMemory,
+      largeExistingFiles,
       agents,
     })
 
