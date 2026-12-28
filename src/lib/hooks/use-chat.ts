@@ -137,7 +137,27 @@ export function useChat(sessionId: string | null) {
       return
     }
 
+    if (event.type === 'run_finished') {
+      streamBufferRef.current = {}
+      setStreaming({})
+      setThinking({})
+      setToolCalls([])
+      setLoading(false)
+      return
+    }
+
     if (event.type === 'done') {
+      if (event.replay) {
+        // Replayed terminal frame from /events?live=1 (30s buffer): clear loading and
+        // reconcile from DB instead of appending a duplicate assistant bubble.
+        delete streamBufferRef.current[event.agentId]
+        setStreaming(prev => { const next = { ...prev }; delete next[event.agentId]; return next })
+        setThinking(prev => { const next = { ...prev }; delete next[event.agentId]; return next })
+        setToolCalls(prev => prev.filter(tc => tc.agentId !== event.agentId))
+        setLoading(false)
+        void loadMessages()
+        return
+      }
       // Bug fix: extract message from orchestrator decision JSON if present
       let content = event.content
       if (event.agentId === 'orchestrator') {
@@ -181,6 +201,15 @@ export function useChat(sessionId: string | null) {
       setThinking(prev => { const next = { ...prev }; delete next[event.agentId]; return next })
       setToolCalls(prev => prev.filter(tc => tc.agentId !== event.agentId))
     } else if (event.type === 'error') {
+      if (event.replay) {
+        delete streamBufferRef.current[event.agentId]
+        setStreaming(prev => { const next = { ...prev }; delete next[event.agentId]; return next })
+        setThinking(prev => { const next = { ...prev }; delete next[event.agentId]; return next })
+        setToolCalls(prev => prev.filter(tc => tc.agentId !== event.agentId))
+        setLoading(false)
+        void loadMessages()
+        return
+      }
       setMessages(prev => [...prev, {
         id: crypto.randomUUID(),
         role: 'orchestrator',
@@ -307,7 +336,7 @@ export function useChat(sessionId: string | null) {
         }, 100)
       }
     }
-  }, [sessionId])
+  }, [sessionId, loadMessages])
 
   // P3 #21: 切换会话必须中止旧流并清空瞬时状态，避免 A 会话的 streaming/权限/
   // 思考块/工具调用串到 B；游标同时切到 B 的 lastSeq（或 0），不能继承 A。
@@ -379,7 +408,8 @@ export function useChat(sessionId: string | null) {
           ) {
             setLoading(true)
           } else if (
-            (event.type === 'awaiting_user_input' && Boolean(event.content?.trim()))
+            event.type === 'run_finished'
+            || (event.type === 'awaiting_user_input' && Boolean(event.content?.trim()))
             || (event.type === 'phase_transition' && event.content === 'done')
             || (event.agentId === 'orchestrator' && (event.type === 'done' || event.type === 'error'))
           ) {

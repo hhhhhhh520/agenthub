@@ -45,10 +45,13 @@ export function useSessionTasksPoller(sessionId: string | null, effectivePhase: 
     }
 
     load()
+    const onTasksChanged = () => load()
+    window.addEventListener('agenthub:tasks-changed', onTasksChanged)
     if (effectivePhase !== 'alignment' && effectivePhase !== 'execution') {
       return () => {
         cancelled = true
         controller.abort()
+        window.removeEventListener('agenthub:tasks-changed', onTasksChanged)
       }
     }
 
@@ -57,6 +60,7 @@ export function useSessionTasksPoller(sessionId: string | null, effectivePhase: 
       cancelled = true
       controller.abort()
       clearInterval(timer)
+      window.removeEventListener('agenthub:tasks-changed', onTasksChanged)
     }
   }, [sessionId, effectivePhase])
 

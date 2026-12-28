@@ -130,6 +130,8 @@ export function startSessionRun(params: StartSessionRunParams): SessionRunHandle
       if (activeRuns.get(sessionId)?.runId === runId) {
         activeRuns.delete(sessionId)
       }
+      // Notify detached `/events?live=1` subscribers (e.g. single-agent reload) that the run finished.
+      emitBus({ agentId: 'orchestrator', type: 'run_finished', content: status })
       resolveBeforeLockRelease()
       releaseLock()
       // If a /stop returned 202 while an acceptance command or long cleanup was finishing,

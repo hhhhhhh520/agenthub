@@ -79,7 +79,9 @@ ${context}
       apiKey: orch.apiKey || undefined,
       id: orch.id,
       workDir: ANALYSIS_WORKDIR,
-      permissionMode: permissionMode || 'default',
+      // Orchestrator decision is a pure JSON routing call with empty onChunk; never
+      // pass 'default' permission mode here or a tool prompt would hang for 6 minutes.
+      permissionMode: undefined,
     },
     fullPrompt,
     '',

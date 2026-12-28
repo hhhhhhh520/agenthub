@@ -91,11 +91,26 @@ export async function GET(
         enqueueSafe(`id: ${row.seq}\ndata: ${JSON.stringify(payload)}\n\n`)
       }
 
+      const deliveredAhead = new Set<number>()
+
+      const advanceContiguousCursor = () => {
+        while (deliveredAhead.has(cursor + 1)) {
+          deliveredAhead.delete(cursor + 1)
+          cursor += 1
+        }
+      }
+
       const dispatchBusEvent = (ev: SessionBusEvent) => {
         if (closed) return
         if (typeof ev.seq === 'number') {
-          if (ev.seq <= cursor) return
-          cursor = ev.seq
+          if (ev.seq <= cursor || deliveredAhead.has(ev.seq)) return
+          if (ev.seq === cursor + 1) {
+            cursor = ev.seq
+            advanceContiguousCursor()
+          } else {
+            // Preserve gap so DB catch-up can still backfill (cursor, ev.seq) without skipping rows.
+            deliveredAhead.add(ev.seq)
+          }
           enqueueSafe(`id: ${ev.seq}\ndata: ${JSON.stringify(ev)}\n\n`)
           return
         }
@@ -166,8 +181,21 @@ export async function GET(
           if (closed || request.signal.aborted) return
           for (const row of rows) {
             if (row.seq <= cursor) continue
+            if (deliveredAhead.has(row.seq)) {
+              deliveredAhead.delete(row.seq)
+              if (row.seq === cursor + 1) {
+                cursor = row.seq
+                advanceContiguousCursor()
+              }
+              continue
+            }
             send(row, false)
-            cursor = row.seq
+            if (row.seq === cursor + 1) {
+              cursor = row.seq
+              advanceContiguousCursor()
+            } else {
+              deliveredAhead.add(row.seq)
+            }
           }
         } catch {
           // 轮询失败静默

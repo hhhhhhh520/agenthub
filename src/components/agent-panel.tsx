@@ -101,6 +101,7 @@ export function AgentPanel({
   const [redoDescription, setRedoDescription] = useState('')
   const [redoLoading, setRedoLoading] = useState(false)
   const [redoPollFast, setRedoPollFast] = useState(false)
+  const [taskRefreshTick, setTaskRefreshTick] = useState(0)
   const sessionIdRef = useRef<string | null>(sessionId)
   const agentsAbortRef = useRef<AbortController | null>(null)
   const redoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -177,7 +178,7 @@ export function AgentPanel({
       redoFast: redoPollFast,
     })
     return () => poller.stop()
-  }, [sessionId, redoPollFast])
+  }, [sessionId, redoPollFast, taskRefreshTick])
 
   useEffect(() => {
     if (!sessionId) return
@@ -195,7 +196,7 @@ export function AgentPanel({
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [sessionId, tasks.length, runsDrawerOpen])
+  }, [sessionId, tasks.length, runsDrawerOpen, taskRefreshTick])
 
   useEffect(() => {
     if (!sessionId) return
@@ -745,13 +746,19 @@ export function AgentPanel({
         onOpenChange={(open) => { if (!open) setDiffTask(null) }}
         sessionId={sessionId || ''}
         taskId={diffTask?.id || null}
-        onReviewed={() => setRedoPollFast(v => !v)}
+        onReviewed={() => {
+          setTaskRefreshTick(t => t + 1)
+          window.dispatchEvent(new Event('agenthub:tasks-changed'))
+        }}
       />
       <AcceptAllDialog
         open={acceptAllOpen}
         onOpenChange={setAcceptAllOpen}
         sessionId={sessionId || ''}
-        onAccepted={() => setRedoPollFast(v => !v)}
+        onAccepted={() => {
+          setTaskRefreshTick(t => t + 1)
+          window.dispatchEvent(new Event('agenthub:tasks-changed'))
+        }}
       />
       <TaskDagDialog
         open={dagDialogOpen}

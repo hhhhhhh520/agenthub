@@ -3,6 +3,7 @@ import { acquireSessionLock } from '@/lib/session-lock'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
 import { isU14Enabled } from '@/lib/u14/config'
 import { rejectTask, ReviewActionError } from '@/lib/u14/actions'
+import { sessionEventBus } from '@/lib/services/session-event-bus'
 
 export async function POST(
   _request: Request,
@@ -28,6 +29,9 @@ export async function POST(
       return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能拒绝任务' }, { status: 409 })
     }
     const result = await rejectTask(sessionId, taskId)
+    if (result.phaseReverted) {
+      sessionEventBus.publish(sessionId, { agentId: 'orchestrator', type: 'phase_transition', content: 'execution' })
+    }
     return NextResponse.json({ ok: true, taskId, ...result }, { status: result.recoveryPending ? 202 : 200 })
   } catch (err) {
     if (err instanceof ReviewActionError) {

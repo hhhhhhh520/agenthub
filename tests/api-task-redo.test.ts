@@ -7,6 +7,7 @@ import {
   saveTaskContract,
   type TaskContract,
 } from '@/lib/contracts/task-contract'
+import { buildPlanId, formatPlanMessage, PLAN_APPROVAL_PREFIX } from '@/lib/services/alignment/plan-protocol'
 
 const {
   mockTaskFindUnique, mockTaskUpdate, mockTaskFindMany, mockTaskUpdateMany,
@@ -400,15 +401,13 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
     expect(mockHandleExecution).not.toHaveBeenCalled()
   })
 
-  it('P2 T4: 5 个合法态 idle/align_arch/align_qa/exec/done 的 redo 均放行并执行', async () => {
-    const legalStates = [
+  it('P2 T4 + P1-6: idle/exec/done 及已批准的 align_arch/align_qa 放行，未批准的 align_arch/align_qa 拒绝 400', async () => {
+    const directStates = [
       { phase: 'idle', phaseStep: '' },
-      { phase: 'alignment', phaseStep: 'architect_plan' },
-      { phase: 'alignment', phaseStep: 'agent_qa' },
       { phase: 'execution', phaseStep: '' },
       { phase: 'done', phaseStep: '' },
     ]
-    for (const s of legalStates) {
+    for (const s of directStates) {
       mockHandleExecution.mockClear()
       mockTaskFindUnique
         .mockReset()
@@ -416,11 +415,48 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
         .mockResolvedValueOnce({ id: 't1', status: 'completed' })
       mockSessionFindUnique.mockReset().mockResolvedValue(s)
       mockSessionUpdate.mockReset()
-      mockTaskFindMany.mockReset().mockResolvedValue([])
+      mockTaskFindMany.mockReset().mockResolvedValue([{ id: 't1' }])
+      mockMessageFindMany.mockReset().mockResolvedValue([])
       mockTaskUpdate.mockReset().mockResolvedValue({})
 
       const res = await POST(makeReq(), params)
       expect(res.status).toBe(200)
+      expect(mockHandleExecution).toHaveBeenCalledTimes(1)
+    }
+
+    const alignStates = [
+      { phase: 'alignment', phaseStep: 'architect_plan' },
+      { phase: 'alignment', phaseStep: 'agent_qa' },
+    ]
+    const planId = buildPlanId(['t1'])
+    for (const s of alignStates) {
+      // Unapproved plan in alignment -> 400 PLAN_NOT_APPROVED
+      mockHandleExecution.mockClear()
+      mockTaskFindUnique
+        .mockReset()
+        .mockResolvedValueOnce({ id: 't1', sessionId: 's1', status: 'failed', description: 'x', assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]' })
+      mockSessionFindUnique.mockReset().mockResolvedValue(s)
+      mockTaskFindMany.mockReset().mockResolvedValue([{ id: 't1' }])
+      mockMessageFindMany.mockReset().mockResolvedValue([])
+      const denied = await POST(makeReq(), params)
+      expect(denied.status).toBe(400)
+      expect((await denied.json()).error).toBe('PLAN_NOT_APPROVED')
+      expect(mockHandleExecution).not.toHaveBeenCalled()
+
+      // Explicitly approved plan -> 200 and executes
+      mockTaskFindUnique
+        .mockReset()
+        .mockResolvedValueOnce({ id: 't1', sessionId: 's1', status: 'failed', description: 'x', assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]' })
+        .mockResolvedValueOnce({ id: 't1', status: 'completed' })
+      mockSessionFindUnique.mockReset().mockResolvedValue(s)
+      mockTaskFindMany.mockReset().mockResolvedValue([{ id: 't1' }])
+      mockMessageFindMany.mockReset().mockResolvedValue([
+        { role: 'agent', agentId: '架构师', rawContent: formatPlanMessage('plan', planId) },
+        { role: 'user', rawContent: '确认执行' },
+        { role: 'system', rawContent: `${PLAN_APPROVAL_PREFIX}${planId}` },
+      ])
+      const allowed = await POST(makeReq(), params)
+      expect(allowed.status).toBe(200)
       expect(mockHandleExecution).toHaveBeenCalledTimes(1)
     }
   })

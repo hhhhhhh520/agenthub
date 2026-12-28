@@ -958,7 +958,7 @@ describe('多轮对齐 verify 条件式', () => {
     )
   })
 
-  it.each(['completed', 'in_progress', 'failed'])('老 verify %s → 新建本轮 verify，不碰老的', async (st) => {
+  it.each(['completed', 'in_progress'])('老 verify %s → 新建本轮 verify，不碰老的', async (st) => {
     setup()
     mocks.mockDecomposeTasks.mockResolvedValue([codeTask2])
     mocks.mockTaskFindFirst.mockResolvedValue({ id: 'verify-old', status: st, dependencies: '["code-1"]' })
@@ -971,6 +971,23 @@ describe('多轮对齐 verify 条件式', () => {
     expect(verifyCalls[0][0].data.dependencies).toBe(JSON.stringify(['code-2']))
     expect(verifyCalls[0][0].data.description).toContain('实现支付接口')
     expect(verifyCalls[0][0].data.description).not.toContain('实现登录接口')
+  })
+
+  it('P1-5: 老 verify failed → 重置为 pending 并纳入本轮验证，避免永久阻塞 done', async () => {
+    setup()
+    mocks.mockDecomposeTasks.mockResolvedValue([codeTask2])
+    mocks.mockTaskFindFirst.mockResolvedValue({ id: 'verify-old', status: 'failed', dependencies: '["code-1"]' })
+    mocks.mockTaskFindMany.mockResolvedValue([
+      { id: 'code-1', description: '实现登录接口', declaredFiles: '["src/api/login.ts"]' },
+    ])
+
+    await handleArchitectPlan('加个支付功能', 'sess1', agents, mocks.mockSendEvent)
+
+    expect(mocks.mockTaskUpdate).toHaveBeenCalledTimes(1)
+    expect(mocks.mockTaskUpdate.mock.calls[0][0]).toMatchObject({
+      where: { id: 'verify-old' },
+      data: expect.objectContaining({ status: 'pending', result: null, correctionCount: 0 }),
+    })
   })
 })
 

@@ -342,11 +342,12 @@ export async function handleArchitectPlan(
         if (!existingVerify) {
           await createVerify(codeTasks)
           verifyNotice = `已自动创建验证任务：将验证 ${codeTasks.length} 个代码任务的产出物`
-        } else if (existingVerify.status === 'pending') {
+        } else if (existingVerify.status === 'pending' || existingVerify.status === 'failed' || existingVerify.status === 'blocked') {
           const oldDeps: string[] = JSON.parse(existingVerify.dependencies || '[]')
           const fresh = codeTasks.filter(t => !oldDeps.includes(t.id))
-          if (fresh.length > 0) {
-            const oldTasks = await tx.task.findMany({ where: { id: { in: oldDeps } } })
+          const needsReset = existingVerify.status !== 'pending'
+          if (fresh.length > 0 || needsReset) {
+            const oldTasks = oldDeps.length > 0 ? await tx.task.findMany({ where: { id: { in: oldDeps } } }) : []
             const covered = [
               ...oldTasks.map(t => ({ id: t.id, description: t.description, declaredFiles: JSON.parse(t.declaredFiles || '[]') as string[] })),
               ...fresh,
@@ -354,11 +355,15 @@ export async function handleArchitectPlan(
             await tx.task.update({
               where: { id: existingVerify.id },
               data: {
+                status: 'pending',
+                ...(needsReset ? { result: null, correctionCount: 0 } : {}),
                 dependencies: JSON.stringify([...oldDeps, ...fresh.map(t => t.id)]),
                 description: buildVerifyDescription(covered),
               },
             })
-            verifyNotice = `验证任务已扩展：新增 ${fresh.length} 个代码任务纳入验证`
+            verifyNotice = fresh.length > 0
+              ? `验证任务已扩展：新增 ${fresh.length} 个代码任务纳入验证`
+              : `已重置原验证任务并纳入新一轮验证`
           }
         } else {
           await createVerify(codeTasks)

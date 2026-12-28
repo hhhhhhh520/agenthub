@@ -7,6 +7,7 @@ import { MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
 import { TIMEOUT } from '@/lib/orchestrator/timeout'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { extractJsonCandidates } from '@/lib/contracts/json-extract'
+import { resolveAlignmentWorkDir } from '@/lib/services/alignment/work-dir'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
 
 export type SendEvent = (data: { agentId: string; type: string; content: string; messageId?: string; data?: { requestId?: string; toolName?: string; toolInput?: Record<string, unknown>; quality?: string } }) => void
@@ -19,7 +20,7 @@ export async function reviewResult(
   sessionId: string,
   sendEvent: SendEvent,
   retryContext?: {
-    agent: { name: string; systemPrompt: string; platform: string; model?: string; baseUrl?: string; apiKey?: string; id?: string; tools?: string }
+    agent: { name: string; systemPrompt: string; platform: string; model?: string; baseUrl?: string; apiKey?: string; id?: string; tools?: string; permissionMode?: string }
     currentRetry?: number
     chatSessionId?: string
     projectDir?: string
@@ -157,9 +158,8 @@ export async function delegateToAgent(
   sendEvent({ agentId: agent.name, type: 'status', content: '执行中...' })
 
   const session = await prisma.session.findUnique({ where: { id: sessionId } })
-  const workDir = session?.projectDir && session.projectDir.trim()
-    ? session.projectDir.trim()
-    : process.cwd()
+  const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
+  const effectivePermissionMode = session?.permissionMode || 'default'
 
   // 从 SessionMember 读取 cliSessionId 用于会话恢复
   const member = await prisma.sessionMember.findUnique({
@@ -167,7 +167,7 @@ export async function delegateToAgent(
   })
 
   const { result } = await executeSingleAgent(
-    { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, tools: agent.tools, workDir, permissionMode: session?.permissionMode || 'default', sessionId: member?.cliSessionId || undefined },
+    { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, tools: agent.tools, workDir, permissionMode: effectivePermissionMode, sessionId: member?.cliSessionId || undefined },
     taskMessage,
     '',  // 不传 context，CLI 通过 session 恢复管理历史
     (agentId, chunk) => {
@@ -192,7 +192,7 @@ export async function delegateToAgent(
   let finalResult = result
   let finalMessageId: string | undefined = savedMsg?.id
   const { quality } = await reviewResult(result, taskMessage, sessionId, sendEvent, {
-    agent: { name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, id: agent.id, tools: agent.tools },
+    agent: { name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, id: agent.id, tools: agent.tools, permissionMode: effectivePermissionMode },
     currentRetry: 0,
     chatSessionId: sessionId,
     projectDir: workDir,

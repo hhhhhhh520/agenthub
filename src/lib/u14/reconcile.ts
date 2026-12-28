@@ -4,9 +4,9 @@ import { dirname, join } from 'path'
 import { prisma } from '@/lib/db'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { readMeta, writeMeta, clearOperation, git, getWorkspacePaths } from '@/lib/u14/workspace'
-import { destroySessionWorkspace, destroyTaskWorkspace, retryPendingWorkspaceCleanups } from '@/lib/u14/lifecycle'
+import { cleanupSessionExternalArtifacts, destroySessionWorkspace, destroyTaskWorkspace, retryPendingWorkspaceCleanups } from '@/lib/u14/lifecycle'
 import { withReviewStatus } from '@/lib/u14/review'
-import { assertAcceptPathSafe, samePath } from '@/lib/u14/paths'
+import { assertAcceptPathSafe, RESERVED_WORKSPACE_DIRS, samePath } from '@/lib/u14/paths'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
 
 interface OperationLog {
@@ -79,9 +79,25 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
   const root = getWorkspaceRoot()
   if (!existsSync(root)) return
 
+  // Sweep orphaned per-session artifacts under contracts/, proofs/, runs/ whose session no longer exists.
+  for (const bucket of ['contracts', 'proofs', 'runs'] as const) {
+    const bucketDir = join(root, bucket)
+    if (!existsSync(bucketDir)) continue
+    try {
+      for (const sub of readdirSync(bucketDir, { withFileTypes: true })) {
+        if (!sub.isDirectory()) continue
+        if (!validSessionIds.has(sub.name)) {
+          cleanupSessionExternalArtifacts(sub.name, root)
+        }
+      }
+    } catch {
+      // Best-effort orphan sweep
+    }
+  }
+
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
-    if (entry.name === 'contracts' || entry.name === 'proofs') continue
+    if (RESERVED_WORKSPACE_DIRS.has(entry.name)) continue
     const entryPath = join(root, entry.name)
     try {
       if (lstatSync(entryPath).isSymbolicLink()) continue

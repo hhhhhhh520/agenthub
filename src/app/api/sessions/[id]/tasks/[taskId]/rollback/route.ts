@@ -3,6 +3,7 @@ import { acquireSessionLock } from '@/lib/session-lock'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
 import { isU14Enabled } from '@/lib/u14/config'
 import { rollbackTask, ReviewActionError } from '@/lib/u14/actions'
+import { sessionEventBus } from '@/lib/services/session-event-bus'
 
 export async function POST(
   request: Request,
@@ -29,6 +30,9 @@ export async function POST(
     }
     const body = await request.json().catch(() => ({}))
     const result = await rollbackTask(sessionId, taskId, { cascade: body?.cascade === true })
+    if (result.phaseReverted) {
+      sessionEventBus.publish(sessionId, { agentId: 'orchestrator', type: 'phase_transition', content: 'execution' })
+    }
     return NextResponse.json({ ok: true, taskId, ...result }, { status: result.recoveryPending ? 202 : 200 })
   } catch (err) {
     if (err instanceof ReviewActionError) {

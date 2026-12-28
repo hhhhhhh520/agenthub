@@ -14,6 +14,19 @@ export function getWorkspaceRoot(workspaceRoot?: string): string {
   return resolve(configured || join(tmpdir(), 'agenthub-workspaces'))
 }
 
+/**
+ * Top-level subdirectories inside `<workspaceRoot>` that store shared platform
+ * artifacts rather than individual U14 session worktree roots.
+ */
+export const RESERVED_WORKSPACE_DIRS: ReadonlySet<string> = new Set([
+  'contracts',
+  'proofs',
+  'runs',
+  'memory',
+  'projects',
+  '.opencode-isolated-config',
+])
+
 function isWithin(candidate: string, base: string): boolean {
   const c = process.platform === 'win32' ? candidate.toLowerCase() : candidate
   const b = process.platform === 'win32' ? base.toLowerCase() : base

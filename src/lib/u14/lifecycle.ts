@@ -9,6 +9,7 @@
  * `removeSessionWorkspace` directly.
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processRegistry } from '@/lib/adapter/process-registry'
 import { terminateProcessesForTask } from '@/lib/adapter/process-tree'
@@ -420,11 +421,39 @@ export function isTaskCleanupPending(
   }
 }
 
+const SAFE_ARTIFACT_SID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+
+/**
+ * Remove per-session external artifact directories (`contracts/<sid>`,
+ * `proofs/<sid>`, `runs/<sid>`, and `<tmpdir>/agenthub-scratch/<sid>`).
+ * Best-effort: never throws on missing/locked files.
+ */
+export function cleanupSessionExternalArtifacts(sessionId: string, workspaceRoot?: string): void {
+  if (!SAFE_ARTIFACT_SID_RE.test(sessionId) || sessionId === '.' || sessionId === '..') return
+  const root = workspaceRoot || getWorkspaceRoot()
+  const targets = [
+    join(root, 'contracts', sessionId),
+    join(root, 'proofs', sessionId),
+    join(root, 'runs', sessionId),
+    join(tmpdir(), 'agenthub-scratch', sessionId),
+  ]
+  for (const dir of targets) {
+    try {
+      if (existsSync(dir)) {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 })
+      }
+    } catch {
+      // Best-effort artifact cleanup
+    }
+  }
+}
+
 /**
  * Destroy an entire session workspace safely:
  * 1. Cancel session-owned processes
  * 2. Reap processes & remove every task worktree under `<root>/tasks`
  * 3. Remove the session workspace root (still refuses unfinished review journals)
+ * 4. Remove per-session external artifacts (contracts/proofs/runs/scratch)
  */
 export async function destroySessionWorkspace(opts: {
   sessionId: string
@@ -457,4 +486,5 @@ export async function destroySessionWorkspace(opts: {
   }
 
   await removeSessionWorkspace(opts.sessionId, workspaceRoot)
+  cleanupSessionExternalArtifacts(opts.sessionId, workspaceRoot)
 }

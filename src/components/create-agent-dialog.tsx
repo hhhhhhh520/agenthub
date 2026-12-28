@@ -26,6 +26,8 @@ interface AgentData {
   accentColor: string
   capabilities: string
   tools?: string
+  isPreset?: boolean
+  isOrchestrator?: boolean
 }
 
 const AVAILABLE_TOOLS = [
@@ -77,6 +79,7 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
   const [loading, setLoading] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
+  const [isPresetLocked, setIsPresetLocked] = useState(false)
   const [providers, setProviders] = useState<Provider[]>([])
   const [selectedProviderId, setSelectedProviderId] = useState('')
   const [showCreateProvider, setShowCreateProvider] = useState(false)
@@ -98,6 +101,7 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
 
     if (!editAgent) {
       setDetailLoading(false)
+      setIsPresetLocked(false)
       return
     }
 
@@ -110,6 +114,7 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
       setBaseUrl(src.baseUrl || '')
       setApiKey('')
       setAccentColor(src.accentColor || '#6366f1')
+      setIsPresetLocked(Boolean(src.isPreset || src.isOrchestrator))
       try { setCapabilities(JSON.parse(src.capabilities)) } catch { setCapabilities([]) }
       try {
         const parsed = JSON.parse(src.tools || '[]')
@@ -205,6 +210,7 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
     setError('')
     setDetailError('')
     setDetailLoading(false)
+    setIsPresetLocked(false)
     setSelectedProviderId('')
     setOcModels([])
     setModelSearch('')
@@ -270,11 +276,13 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
         body: JSON.stringify(body),
       })
       if (res.status === 409) {
-        setError('智能体名称已存在')
+        const errData = await res.json().catch(() => ({})) as { message?: string; error?: string }
+        setError(errData.message || errData.error || '智能体名称已存在')
         return
       }
       if (!res.ok) {
-        setError(isEdit ? '更新失败' : '创建失败')
+        const errData = await res.json().catch(() => ({})) as { message?: string; error?: string }
+        setError(errData.message || errData.error || (isEdit ? '更新失败' : '创建失败'))
         return
       }
       const data = await res.json()
@@ -325,8 +333,12 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
               onChange={e => setName(e.target.value)}
               onBlur={() => markTouched('name')}
               placeholder="如：前端工程师"
+              disabled={isEdit && isPresetLocked}
               className={inputClass('name', name)}
             />
+            {isEdit && isPresetLocked && (
+              <p className="text-xs text-muted-foreground mt-1">预设角色名称已锁定，避免破坏编排与任务拆解路由</p>
+            )}
             {fieldError('name', name) && <p className="text-xs text-red-500 mt-1">{fieldError('name', name)}</p>}
           </div>
           <div>

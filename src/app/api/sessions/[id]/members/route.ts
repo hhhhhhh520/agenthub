@@ -84,13 +84,41 @@ export async function DELETE(
 
   const member = await prisma.sessionMember.findUnique({
     where: { sessionId_agentId: { sessionId, agentId } },
+    include: { agent: { select: { isOrchestrator: true } } },
   })
   if (!member) {
     return NextResponse.json({ error: 'Member not found' }, { status: 404 })
   }
 
-  if (member.role === 'orchestrator') {
+  if (member.role === 'orchestrator' || member.agent?.isOrchestrator) {
     return NextResponse.json({ error: 'Cannot remove orchestrator' }, { status: 403 })
+  }
+
+  if (typeof prisma.session?.findUnique === 'function' && typeof prisma.sessionMember?.count === 'function') {
+    const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { type: true } })
+    if (session?.type === 'private') {
+      const remaining = await prisma.sessionMember.count({
+        where: { sessionId, agent: { isOrchestrator: false } },
+      })
+      if (remaining <= 1) {
+        return NextResponse.json(
+          { error: 'CANNOT_REMOVE_PRIVATE_AGENT', message: '私聊会话必须保留至少一名对话智能体。' },
+          { status: 409 },
+        )
+      }
+    }
+  }
+
+  if (typeof prisma.task?.count === 'function') {
+    const inFlight = await prisma.task.count({
+      where: { sessionId, assignedAgentId: agentId, status: { in: ['in_progress', 'reviewing'] } },
+    })
+    if (inFlight > 0) {
+      return NextResponse.json(
+        { error: 'AGENT_HAS_IN_FLIGHT_TASKS', message: '该成员在当前会话仍有执行中的任务，请先停止或等待完成后再移除。' },
+        { status: 409 },
+      )
+    }
   }
 
   await prisma.sessionMember.delete({

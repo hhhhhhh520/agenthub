@@ -11,6 +11,7 @@ import { isSessionDeleting } from '@/lib/session-lifecycle'
 import { hasLoneSurrogates } from '@/lib/utils'
 import { getExecutionDeadlineMs } from '@/lib/contracts/workspace-config'
 import { isNonRegenerableMessage, resolveRegenerateInput } from '@/lib/message-regenerate'
+import { resolveAlignmentWorkDir } from '@/lib/services/alignment/work-dir'
 import type { TaskAttachment } from '@/lib/adapter/types'
 
 export async function POST(
@@ -117,17 +118,11 @@ export async function POST(
 
     const permissionMode = currentSession.permissionMode as 'default' | 'auto'
     // U14: never fall back to process.cwd() (the application source tree).
-    // Task-type sessions require an explicit projectDir; direct/private chats
-    // get an empty scratch directory so they cannot overwrite AgentHub itself.
+    // Direct chats / regenerate / @mention / private sessions without a projectDir
+    // get an isolated per-session scratch directory so ACP never receives an empty workDir.
     const trimmedDir = currentSession.projectDir?.trim()
-    let workDir = trimmedDir || ''
-    if (!workDir && currentSession.type !== 'group') {
-      const { tmpdir } = await import('os')
-      const { join } = await import('path')
-      workDir = join(tmpdir(), 'agenthub-scratch', sessionId)
-      const { mkdirSync } = await import('fs')
-      mkdirSync(workDir, { recursive: true })
-    }
+    const directWorkDir = resolveAlignmentWorkDir(sessionId, trimmedDir)
+    const workDir = trimmedDir || ''
 
     // /permission command
     if (message.trim().startsWith('/permission')) {
@@ -298,12 +293,12 @@ export async function POST(
                   : original.attachments) as TaskAttachment[]
 
                 const { result } = await executeSingleAgent(
-                  { id: agent?.id, name: agentName, systemPrompt: agent?.systemPrompt || '', platform: agent?.platform || 'claude-code', model: agent?.model || undefined, baseUrl: agent?.baseUrl, apiKey: agent?.apiKey, tools: agent?.tools, workDir, permissionMode },
+                  { id: agent?.id, name: agentName, systemPrompt: agent?.systemPrompt || '', platform: agent?.platform || 'claude-code', model: agent?.model || undefined, baseUrl: agent?.baseUrl, apiKey: agent?.apiKey, tools: agent?.tools, workDir: directWorkDir, permissionMode },
                   resolvedInput.prompt,
                   resolvedInput.context,
                   (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),
                   sessionId,
-                  workDir,
+                  directWorkDir,
                   regenAttachments
                 )
 
@@ -317,17 +312,17 @@ export async function POST(
                 sendEvent({ agentId: agentName, type: 'done', content: result, messageId: regenerate })
               }
             } else if (mentionAll && existingAgents.length > 0) {
-              await handleMentionAllDiscussion(message, sessionId, existingAgents, sendEvent, workDir)
+              await handleMentionAllDiscussion(message, sessionId, existingAgents, sendEvent, directWorkDir)
             } else if (targetAgent) {
               const agent = existingAgents.find(a => a.name === targetAgent)
               if (!agent) {
                 sendEvent({ agentId: 'orchestrator', type: 'error', content: `未找到名为 ${targetAgent} 的 Agent` })
               } else {
-                await handleDirectAgentChat(agent, message, sessionId, sendEvent, workDir, permissionMode, msgAttachments)
+                await handleDirectAgentChat(agent, message, sessionId, sendEvent, directWorkDir, permissionMode, msgAttachments)
               }
             } else if (currentSession.type === 'private' && existingAgents.length > 0) {
               try {
-                await handleDirectAgentChat(existingAgents[0], message, sessionId, sendEvent, workDir, permissionMode, msgAttachments)
+                await handleDirectAgentChat(existingAgents[0], message, sessionId, sendEvent, directWorkDir, permissionMode, msgAttachments)
               } catch (err) {
                 // 用户点停止/删除触发的取消应走外层统一「执行已停止」分支，不闪现 error 帧。
                 if (isSessionCancelled(sessionId)) throw err

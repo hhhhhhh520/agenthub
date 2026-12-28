@@ -203,10 +203,20 @@ export function ChatArea({
         })
         .catch(() => {})
     }
+    const refreshSessionMeta = () => {
+      fetch(`/api/sessions/${sessionId}`, { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then((session: SessionMeta | null) => {
+          if (!cancelled && session) setSessionMeta(session)
+        })
+        .catch(() => {})
+    }
     window.addEventListener('agenthub:members-changed', refreshMembers)
+    window.addEventListener('agenthub:tasks-changed', refreshSessionMeta)
     return () => {
       cancelled = true
       window.removeEventListener('agenthub:members-changed', refreshMembers)
+      window.removeEventListener('agenthub:tasks-changed', refreshSessionMeta)
     }
   }, [sessionId, applyMembers])
 

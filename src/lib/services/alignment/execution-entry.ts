@@ -54,9 +54,8 @@ export async function ensureExecutableState(
   sessionId: string,
   opts?: { recordExecuteTrace?: boolean },
 ): Promise<EnsureExecutableStateResult> {
-  const [session, taskCount, taskRows, messages] = await Promise.all([
+  const [session, taskRows, messages] = await Promise.all([
     prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true, phaseStep: true } }),
-    prisma.task.count({ where: { sessionId } }),
     prisma.task.findMany({ where: { sessionId }, select: { id: true } }),
     prisma.message.findMany({
       where: { sessionId },
@@ -64,6 +63,9 @@ export async function ensureExecutableState(
       select: { role: true, agentId: true, rawContent: true },
     }),
   ])
+  const taskCount = typeof prisma.task?.count === 'function'
+    ? await prisma.task.count({ where: { sessionId } })
+    : (taskRows?.length ?? 0)
   if (!session) return { ok: false, reason: '会话不存在' }
   if (taskCount === 0) return { ok: false, reason: '没有可执行任务' }
 

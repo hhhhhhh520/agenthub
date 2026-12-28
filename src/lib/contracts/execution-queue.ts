@@ -191,7 +191,7 @@ export function markQueueRunFinished(input: {
  */
 export function reconcileStaleQueueRuns(
   workspaceRoot?: string,
-  opts?: { nowMs?: number; currentPid?: number },
+  opts?: { nowMs?: number; currentPid?: number; validSessionIds?: ReadonlySet<string> },
 ): { interruptedSessionIds: string[] } {
   const root = workspaceRoot || getWorkspaceRoot()
   const runsDir = join(root, 'runs')
@@ -199,6 +199,7 @@ export function reconcileStaleQueueRuns(
 
   const nowMs = opts?.nowMs ?? Date.now()
   const currentPid = opts?.currentPid ?? process.pid
+  const validSessionIds = opts?.validSessionIds
   const interruptedSessionIds: string[] = []
 
   let entries: string[] = []
@@ -210,6 +211,7 @@ export function reconcileStaleQueueRuns(
 
   for (const sessionId of entries) {
     if (!SAFE_ID_RE.test(sessionId)) continue
+    if (validSessionIds && !validSessionIds.has(sessionId)) continue
     try {
       const state = readQueueState(sessionId, root)
       if (!state || state.status !== 'running') continue

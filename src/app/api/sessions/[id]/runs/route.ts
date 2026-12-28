@@ -6,6 +6,8 @@ import {
   summarizeSessionLedger,
 } from '@/lib/contracts/run-ledger'
 import { readQueueState } from '@/lib/contracts/execution-queue'
+import { isSessionRunning } from '@/lib/services/session-runner'
+import { isSessionLocked } from '@/lib/session-lock'
 
 /**
  * GET /api/sessions/[id]/runs
@@ -30,7 +32,11 @@ export async function GET(
   const attempts = readSessionLedger(id)
   const summary = summarizeSessionLedger(attempts)
   const budget = checkSessionBudget(attempts)
-  const queueState = readQueueState(id)
+  const rawQueueState = readQueueState(id)
+  const isActive = isSessionRunning(id) || isSessionLocked(id)
+  const queueState = rawQueueState && rawQueueState.status === 'running' && !isActive
+    ? { ...rawQueueState, status: 'interrupted' as const, activeBatchTaskIds: [] }
+    : rawQueueState
   const resumable = Boolean(
     queueState && (queueState.status === 'interrupted' || queueState.status === 'paused_deadline'),
   )

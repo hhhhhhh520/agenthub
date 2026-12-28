@@ -9,16 +9,17 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
   try {
     const { prisma } = await import('@/lib/db')
+    const sessions = await prisma.session.findMany({ select: { id: true, projectDir: true } })
+    const validIds = new Set(sessions.map(s => s.id))
+
     // §3.3: 中断恢复先于孤儿清扫（状态收敛是廉价 DB 写，先让会话回到可续跑状态）
     try {
       const { reconcileInterruptedSessions } = await import('@/lib/services/reconcile')
-      await reconcileInterruptedSessions()
+      await reconcileInterruptedSessions(validIds)
     } catch {
       // reconcile best-effort：DB 未就绪等情况直接跳过（下次启动重试）
     }
     const { cleanupOrphanShadowGits } = await import('@/lib/services/shadow-git')
-    const sessions = await prisma.session.findMany({ select: { id: true, projectDir: true } })
-    const validIds = new Set(sessions.map(s => s.id))
 
     // U14: clean orphan workspaces and recover interrupted Accept/Rollback operations.
     try {

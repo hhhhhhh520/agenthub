@@ -40,6 +40,7 @@ import {
 import {
   markQueueRunFinished,
   markQueueRunStarted,
+  readQueueState,
   renewQueueLease,
   type QueueRunStatus,
 } from '@/lib/contracts/execution-queue'
@@ -57,10 +58,10 @@ import { notifySessionExecutionOutcome } from '@/lib/services/webhook-dispatch'
 import { buildTaskAttemptDescription } from '@/lib/execution/retry-input'
 import { extractUpstreamCodeSkeleton } from '@/lib/execution/code-skeleton'
 import {
-  buildTransientInterruptionNote,
-  classifyTransientRuntimeFailure,
-  lastTraceErrorMessage,
-} from '@/lib/execution/transient-failure'
+  clearActiveBatchMeta,
+  recoverTransientlyFailedTasksU14,
+  reviveBlockedTasksU14,
+} from './u14/pipeline-helpers'
 import {
   changedPaths,
   dependencyClosure,
@@ -157,6 +158,11 @@ export async function handleExecutionU14(
   const reviews = reviewByTask(tasks)
 
   const countCompleted = () => tasks.filter(t => t.status === 'completed').length
+  let priorQueueStatus: QueueRunStatus | undefined
+  try {
+    priorQueueStatus = readQueueState(sessionId, workspaceRoot)?.status
+  } catch { /* best effort */ }
+  let queueFinalized = false
   try {
     markQueueRunStarted({
       sessionId,
@@ -167,6 +173,8 @@ export async function handleExecutionU14(
     })
   } catch { /* best effort durable checkpoint */ }
   const finalizeQueue = (status: Exclude<QueueRunStatus, 'running'>, lastError?: string) => {
+    if (queueFinalized) return
+    queueFinalized = true
     const completedCount = countCompleted()
     try {
       markQueueRunFinished({
@@ -180,7 +188,8 @@ export async function handleExecutionU14(
       })
       expirePendingSteerNotes(sessionId, workspaceRoot)
     } catch { /* best effort */ }
-    if (status !== 'cancelled' && status !== 'interrupted') {
+    const duplicateBudgetAlert = status === 'budget_exceeded' && priorQueueStatus === 'budget_exceeded'
+    if (status !== 'cancelled' && status !== 'interrupted' && !duplicateBudgetAlert) {
       void notifySessionExecutionOutcome({
         sessionId,
         event: status,
@@ -227,83 +236,6 @@ export async function handleExecutionU14(
     for (const t of tasks) reviews.set(t.id, parseReviewState(t.trace, { hasWorkspace: !!t.trace?.includes('review') }))
   }
 
-  /**
-   * Resume tasks that previously failed due to a transient runtime interruption
-   * (ACP idle timeout / per-task timeout / ACP process exit). Never revives
-   * sensitive-boundary, contract, capability, stop-loss, or exhausted tasks.
-   */
-  const recoverTransientlyFailedTasks = async (): Promise<number> => {
-    if (Date.now() > deadline) return 0
-    let recovered = 0
-    for (const task of tasks) {
-      if (task.status !== 'failed') continue
-      if (cleanupDeferredTaskIds.has(task.id)) continue
-      const depsReady = parseList(task.dependencies).every(dep => tasks.find(x => x.id === dep)?.status === 'completed')
-      if (!depsReady) continue
-      const reason = lastTraceErrorMessage(task.trace)
-      const transient = classifyTransientRuntimeFailure(reason)
-      if (!transient) continue
-      const resolved = resolveContractForTask(sessionId, task, workspaceRoot)
-      if (!resolved.ok) continue
-      const maxCorrections = Math.min(resolved.contract.budget.maxCorrections, MAX_CORRECTION_RETRIES)
-      const retryCount = task.correctionCount ?? 0
-      if (retryCount >= maxCorrections) continue
-
-      const expectedPath = join(getWorkspacePaths(sessionId, workspaceRoot).tasksDir, task.id)
-      const rememberedBase = baseShaByTaskId.get(task.id)
-      const canReuseWorktree = !!task.workspacePath
-        && !!rememberedBase
-        && existsSync(task.workspacePath)
-        && samePath(task.workspacePath, expectedPath)
-        && isReusableTaskWorktree(task.workspacePath, task.id, rememberedBase)
-      const resumeMode: 'incremental' | 'reset' = canReuseWorktree ? 'incremental' : 'reset'
-      const note = buildTransientInterruptionNote(reason, transient)
-      const correctionTrace = appendTrace(task.trace || '[]', {
-        ts: new Date().toISOString(),
-        event: 'correction',
-        message: note,
-        attempt: retryCount + 1,
-        mode: resumeMode,
-        transientKind: transient.kind,
-      })
-      const resumed = await prisma.task.updateMany({
-        where: { id: task.id, status: 'failed' },
-        data: { status: 'pending', correctionCount: retryCount + 1, trace: correctionTrace },
-      })
-      if (resumed.count !== 1) continue
-      task.status = 'pending'
-      task.correctionCount = retryCount + 1
-      task.trace = correctionTrace
-      reviews.set(task.id, null)
-      await prisma.message.create({
-        data: {
-          role: 'orchestrator',
-          rawContent: `Orchestrator 纠偏（${resumeMode === 'incremental' ? '增量续跑' : '重建续跑'}）：任务 "${task.description}" ${note}`,
-          sessionId,
-        },
-      })
-      sendEvent({
-        agentId: 'orchestrator',
-        type: 'text',
-        content: `任务 ${task.id} 上次因瞬时运行失败（${transient.label}）中断，已按${resumeMode === 'incremental' ? '增量续跑' : '重建续跑'}恢复为 pending（第 ${retryCount + 1} 次）`,
-      })
-      sendEvent({
-        agentId: 'orchestrator',
-        type: 'task_status',
-        content: JSON.stringify({
-          taskId: task.id,
-          status: 'pending',
-          retryCount: retryCount + 1,
-          mode: resumeMode,
-          reason: 'transient_runtime_failure',
-          transientKind: transient.kind,
-        }),
-      })
-      recovered++
-    }
-    return recovered
-  }
-
   const resetBatch = async (ids: string[]) => {
     const actuallyReset: string[] = []
     for (const id of ids) {
@@ -337,6 +269,8 @@ export async function handleExecutionU14(
   }
 
   const MAX_VERIFICATION_ROUNDS = Math.max(1, MAX_CORRECTION_RETRIES)
+  let unexpectedError: unknown = null
+  try {
   for (let verificationRound = 0; verificationRound < MAX_VERIFICATION_ROUNDS; verificationRound++) {
     iteration = 0
     while (iteration < maxIterations) {
@@ -353,13 +287,24 @@ export async function handleExecutionU14(
         // Best-effort sweep
       }
 
+      await reviveBlockedTasksU14({ tasks, sendEvent })
+
       const candidateReady = tasks.filter(t => {
         if (t.status !== 'pending') return false
         if (cleanupDeferredTaskIds.has(t.id)) return false
         return parseList(t.dependencies).every(dep => tasks.find(x => x.id === dep)?.status === 'completed')
       })
       if (candidateReady.length === 0) {
-        const recovered = await recoverTransientlyFailedTasks()
+        const recovered = await recoverTransientlyFailedTasksU14({
+          sessionId,
+          workspaceRoot,
+          deadline,
+          tasks,
+          cleanupDeferredTaskIds,
+          baseShaByTaskId,
+          reviews,
+          sendEvent,
+        })
         if (recovered > 0) {
           await refreshTasks()
           continue
@@ -777,6 +722,7 @@ export async function handleExecutionU14(
         sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务已结束，但进入完成状态失败：${phase.reason || '未知错误'}` })
         return
       }
+      sendEvent({ agentId: 'orchestrator', type: 'phase_transition', content: 'done' })
     }
     if (allDone) {
       finalizeQueue('completed')
@@ -786,5 +732,15 @@ export async function handleExecutionU14(
       sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束，部分任务未完成' })
     }
     return
+  }
+  } catch (err) {
+    unexpectedError = err
+    throw err
+  } finally {
+    clearActiveBatchMeta(sessionId, workspaceRoot)
+    if (!queueFinalized) {
+      const errMsg = unexpectedError instanceof Error ? unexpectedError.message : (unexpectedError ? String(unexpectedError) : '执行异常中止')
+      finalizeQueue(isSessionCancelled(sessionId) ? 'cancelled' : 'failed', errMsg)
+    }
   }
 }

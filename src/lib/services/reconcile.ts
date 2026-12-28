@@ -26,7 +26,7 @@ import { reconcileStaleQueueRuns } from '@/lib/contracts/execution-queue'
 const INTERRUPTED_TASK_STATUSES = ['in_progress', 'reviewing'] as const
 
 /** 启动收敛：返回实际重置的任务数（count=0 表示残留已被其他写者收敛，弃权不留痕） */
-export async function reconcileInterruptedSessions(): Promise<number> {
+export async function reconcileInterruptedSessions(validSessionIds?: ReadonlySet<string>): Promise<number> {
   // working 状态圆点残留无条件收敛（UI 可见的"假工作中"）——成员残留与任务残留不必然
   // 共存（对齐/讨论期崩溃零任务、GET stuck reset 恢复过的会话只清任务、两次写之间崩溃），
   // 不能被任务残留的早退门禁锁死（审查 F1）。启动期单实例无活跃流，置 idle 恒安全。
@@ -36,7 +36,7 @@ export async function reconcileInterruptedSessions(): Promise<number> {
   })
 
   try {
-    const queueRes = reconcileStaleQueueRuns()
+    const queueRes = reconcileStaleQueueRuns(undefined, validSessionIds ? { validSessionIds } : undefined)
     for (const sid of queueRes.interruptedSessionIds) {
       console.warn(`[startup] 执行队列租约回收：会话 ${sid} 标记为 interrupted，可断点续跑`)
     }

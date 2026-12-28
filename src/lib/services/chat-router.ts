@@ -4,6 +4,7 @@ import { reasonToString } from '@/lib/orchestrator/reason'
 import { buildContextFromHistory } from './context-builder'
 import { reviewResult, delegateToAgent, runMultiAgentDiscussion } from './review'
 import { handlePMConfirm, handleArchitectPlan, handleAgentQA, transitionToExecution, isCodeTask, recordPlanApproval } from './alignment'
+import { resolveAlignmentWorkDir } from './alignment/work-dir'
 import type { SendEvent } from './review'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
@@ -387,9 +388,7 @@ ${agentList || '（无）'}
 重要：直接回复自然语言文本，不要返回 JSON 格式。不要包含 action、target、reason 等字段。`
 
   const session = await prisma.session.findUnique({ where: { id: sessionId } })
-  const workDir = session?.projectDir && session.projectDir.trim()
-    ? session.projectDir.trim()
-    : process.cwd()
+  const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
 
   const orchConfig = await getOrchestratorAgent()
   const orchAgent = await prisma.agent.findFirst({ where: { isOrchestrator: true }, select: { id: true } })

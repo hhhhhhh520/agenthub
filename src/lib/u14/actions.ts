@@ -337,7 +337,7 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   return { recoveryPending: !(removed && pathCleared) }
 }
 
-export async function rejectTask(sessionId: string, taskId: string): Promise<{ recoveryPending: boolean }> {
+export async function rejectTask(sessionId: string, taskId: string): Promise<{ recoveryPending: boolean; phaseReverted?: boolean }> {
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
   await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
@@ -381,16 +381,18 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<{ r
       data: { status: 'blocked', trace: depTrace, workspacePath: null },
     })
   }
+  let phaseReverted = false
   const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true } })
   if (session?.phase === 'done') {
     const phase = await transitionPhase(sessionId, 'execute')
     if (!phase.ok) cleanupOk = false
+    else phaseReverted = true
   }
   if (cleanupOk) clearOperation(sessionId, workspaceRoot)
-  return { recoveryPending: !cleanupOk }
+  return { recoveryPending: !cleanupOk, phaseReverted }
 }
 
-export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<{ recoveryPending: boolean }> {
+export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<{ recoveryPending: boolean; phaseReverted?: boolean }> {
   const { review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
   const projectDir = await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
@@ -534,11 +536,13 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
       data: { status: 'blocked', trace: depTrace, workspacePath: null },
     })
   }
+  let phaseReverted = false
   const s = await prisma.session.findUnique({ where: { id: sessionId }, select: { phase: true } })
   if (s?.phase === 'done') {
     const phase = await transitionPhase(sessionId, 'execute')
     if (!phase.ok) cleanupOk = false
+    else phaseReverted = true
   }
   if (cleanupOk) clearOperation(sessionId, workspaceRoot)
-  return { recoveryPending: !cleanupOk }
+  return { recoveryPending: !cleanupOk, phaseReverted }
 }

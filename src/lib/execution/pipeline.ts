@@ -7,6 +7,7 @@ import {
 import { executeTaskBatch, type PriorTaskMeta } from '@/lib/orchestrator'
 import { enforceFileOverlap } from '@/lib/orchestrator/scheduler'
 import { getGitSnapshotDetailed } from '@/lib/services/shadow-git'
+import { resolveAlignmentWorkDir } from '@/lib/services/alignment/work-dir'
 import { invalidateCliSession } from '@/lib/services/cli-session'
 import type { AgentConfig } from '@/lib/adapter/types'
 import { transitionPhase, MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
@@ -54,9 +55,7 @@ export async function handleExecution(
   }
 
   const session = await prisma.session.findUnique({ where: { id: sessionId } })
-  const projectRoot = session?.projectDir && session.projectDir.trim()
-    ? session.projectDir.trim()
-    : process.cwd()
+  const projectRoot = resolveAlignmentWorkDir(sessionId, session?.projectDir)
 
   const scheduledTasks = tasks.map(t => ({
     id: t.id,
@@ -650,6 +649,7 @@ export async function handleExecution(
       sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'escalate' })
       return
     }
+    sendEvent({ agentId: 'orchestrator', type: 'phase_transition', content: 'done' })
   }
 
   // ISSUE-011 F2: 部分失败/遗留时诚实收尾,不静默停在 execution。

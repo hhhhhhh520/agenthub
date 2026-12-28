@@ -141,10 +141,11 @@ export async function processBatchReviewAndCompletion(
       event: 'error',
       message: msg,
     })
-    await prisma.task.updateMany({
+    const res = await prisma.task.updateMany({
       where: { id: taskId, status: { in: ['in_progress', 'reviewing'] } },
       data: { status: 'failed', trace: failedTrace },
     })
+    if (res.count !== 1) return
     task.status = 'failed'
     task.trace = failedTrace
     sensitiveFailedIds.add(taskId)
@@ -154,8 +155,10 @@ export async function processBatchReviewAndCompletion(
 
   for (const taskId of batchIds) {
     if (isSessionCancelled(sessionId)) break
-    const task = tasks.find(t => t.id === taskId)!
-    const info = worktreeInfo.get(taskId)!
+    const task = tasks.find(t => t.id === taskId)
+    if (!task || task.status !== 'in_progress') continue
+    const info = worktreeInfo.get(taskId)
+    if (!info) continue
     try {
       const ownDeclared = parseList(task.declaredFiles)
       const otherDeclared = tasks.filter(t => t.id !== taskId).flatMap(t => parseList(t.declaredFiles))
@@ -200,9 +203,13 @@ export async function processBatchReviewAndCompletion(
   for (const taskId of batchIds) {
     if (isSessionCancelled(sessionId)) break
     if (sensitiveFailedIds.has(taskId)) continue
-    const task = tasks.find(t => t.id === taskId)!
-    const info = worktreeInfo.get(taskId)!
-    const contract = contractByTaskId.get(taskId)!
+    const task = tasks.find(t => t.id === taskId)
+    // A sibling task's 2B blocked_reason rollback earlier in this loop may have already
+    // reset/invalidated this task and removed its worktree; never misclassify it as failed.
+    if (!task || task.status !== 'in_progress') continue
+    const info = worktreeInfo.get(taskId)
+    const contract = contractByTaskId.get(taskId)
+    if (!info || !contract) continue
     const allowedScopes = contract.capabilities.allowedScopes
 
     try {

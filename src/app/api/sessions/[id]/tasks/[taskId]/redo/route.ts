@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { handleExecution } from '@/lib/services/execution'
+import { ensureExecutableState } from '@/lib/services/alignment'
 import { invalidateCliSession } from '@/lib/services/cli-session'
 import { startSessionRun } from '@/lib/services/session-runner'
 import { acquireSessionLock } from '@/lib/session-lock'
@@ -23,6 +24,7 @@ import {
   type TaskContractDeliverable,
 } from '@/lib/contracts/task-contract'
 import { clearStructuredTaskResult } from '@/lib/contracts/task-result-channel'
+import { isVerificationTaskId } from '@/lib/contracts/verification-spec'
 
 const TEST_FILE_RE = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[a-z0-9]+$/i
 
@@ -198,6 +200,18 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   if (!gate.ok) {
     return NextResponse.json({ error: '会话处于需求确认阶段，无法直接重做，请先完成对齐' }, { status: 400 })
   }
+  // In alignment (align_arch / align_qa), redo must not bypass the explicit plan-approval gate.
+  let alreadyAtExec = false
+  if (state === 'align_arch' || state === 'align_qa') {
+    const ensured = await ensureExecutableState(sessionId, { recordExecuteTrace: true })
+    if (!ensured.ok) {
+      return NextResponse.json(
+        { error: 'PLAN_NOT_APPROVED', message: `当前计划尚未批准，无法直接重做：${ensured.reason}` },
+        { status: 400 },
+      )
+    }
+    alreadyAtExec = ensured.atExec
+  }
 
   // U14: a failed task may still own its old worktree. Reusing the same task id
   // would make createTaskWorktree fail with "already exists"; clean it before
@@ -226,9 +240,11 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   // P2 待办③: 闸门放行后先推进 phase 进 exec（在 reset 之前，fail-closed——transitionPhase 失败则
   // 500 拒绝，不留"reset 了但 phase 没进 exec"的中间态；no-agent 早退路径因此 phase 也一致）。
   // handleExecution 结束的 allDone→done 转移必须从 exec 出发（此前 phase 可能停在对齐态，allDone 时 fail-closed 拒写 done）
-  const phaseRes = await transitionPhase(sessionId, 'execute')
-  if (!phaseRes.ok) {
-    return NextResponse.json({ error: '会话状态校验失败，无法执行重做' }, { status: 500 })
+  if (!alreadyAtExec) {
+    const phaseRes = await transitionPhase(sessionId, 'execute')
+    if (!phaseRes.ok) {
+      return NextResponse.json({ error: '会话状态校验失败，无法执行重做' }, { status: 500 })
+    }
   }
 
   // 2. ❌-2 修复:重置 task 状态(同时复用 description 修改);cliSessionId 失效走
@@ -423,7 +439,7 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   //    - 动作 6: declaredFiles 敏感越界硬失败 / 普通越界软警告
   //    - 动作 7: 失败/纠偏时 cliSessionId invalidate
   //    - 动作 8: <authoritative_input> 包装权威输入
-  if (!task.assignedAgentId) {
+  if (!task.assignedAgentId && !isVerificationTaskId(taskId)) {
     return NextResponse.json({
       taskId,
       status: 'pending',
@@ -431,9 +447,22 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     })
   }
 
-  // 加载所有 agent 信息(handleExecution 需要这个列表)
-  const agents = await prisma.agent.findMany()
-  const agentsForHandle = agents.map(a => ({
+  // Prefer session members (scoped to current session) with fallback for legacy/mock callers.
+  let rawAgents: Array<{
+    id: string; name: string; systemPrompt: string; platform: string
+    expertise?: string | null; model?: string | null; baseUrl?: string | null; apiKey?: string | null; tools?: string | null
+  }> = []
+  if (typeof prisma.sessionMember?.findMany === 'function') {
+    const members = await prisma.sessionMember.findMany({
+      where: { sessionId },
+      include: { agent: true },
+    })
+    rawAgents = members.filter(m => m.agent && !m.agent.isOrchestrator).map(m => m.agent)
+  }
+  if (rawAgents.length === 0) {
+    rawAgents = await prisma.agent.findMany()
+  }
+  const agentsForHandle = rawAgents.map(a => ({
     id: a.id,
     name: a.name,
     systemPrompt: a.systemPrompt,
@@ -453,6 +482,7 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     sessionId,
     releaseLock: () => {},
     execute: async (sendEvent) => {
+      sendEvent({ agentId: 'orchestrator', type: 'phase_transition', content: 'execution' })
       try {
         await handleExecution('[redo]', sessionId, agentsForHandle, sendEvent)
       } catch (err) {
