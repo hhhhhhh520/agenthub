@@ -1,5 +1,6 @@
 'use client'
 import { useState, useCallback, useRef, useEffect } from 'react'
+import { toast } from 'sonner'
 import { createSeqGate, recordLastSeq, loadLastSeq } from '@/lib/events-replay'
 import { createRequestEpoch } from '@/lib/hooks/latest-request'
 
@@ -236,6 +237,10 @@ export function useChat(sessionId: string | null) {
       // Task status updates are handled by the agent panel polling
     } else if (event.type === 'session') {
       // CLI session ID - don't display, just ignore
+    } else if (event.type === 'members_changed') {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('agenthub:members-changed'))
+      }
     } else if (event.type === 'steer_queued') {
       try {
         const payload = JSON.parse(event.content) as { note?: SteerNoteItem; messageId?: string }
@@ -458,8 +463,9 @@ export function useChat(sessionId: string | null) {
         if (!isCurrentRequest()) return
         let errorMsg = `请求失败 (${res.status})`
         try {
-          const errData = await res.json()
-          if (errData.error) errorMsg = errData.error
+          const errData = await res.json() as { message?: string; error?: string }
+          if (errData.message) errorMsg = errData.message
+          else if (errData.error) errorMsg = errData.error
         } catch {}
         setMessages(prev => [...prev, {
           id: crypto.randomUUID(),
@@ -537,16 +543,25 @@ export function useChat(sessionId: string | null) {
     if (!sessionId) return
     const target = pendingPermissions.find(p => p.requestId === requestId)
     if (!target) return
-    await fetch(`/api/sessions/${sessionId}/permission`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        requestId,
-        behavior,
-        agentId: target.agentId,
-      }),
-    })
-    setPendingPermissions(prev => prev.filter(p => p.requestId !== requestId))
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}/permission`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId,
+          behavior,
+          agentId: target.agentId,
+        }),
+      })
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({})) as { message?: string; error?: string }
+        toast.error(errData.message || errData.error || `提交审批失败 (${res.status})`)
+        return
+      }
+      setPendingPermissions(prev => prev.filter(p => p.requestId !== requestId))
+    } catch {
+      toast.error('网络异常，审批提交失败，请重试')
+    }
   }, [sessionId, pendingPermissions])
 
   const steer = useCallback(async (content: string, targetTaskId?: string): Promise<{ ok: boolean; error?: string }> => {

@@ -14,7 +14,11 @@ chcp 65001 > $null
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $LogsDir = Join-Path $RepoRoot 'logs'
-$PidFile = Join-Path $RepoRoot '.agenthub-server.pid'
+$PidFile = if ($Port -eq 3000) {
+  Join-Path $RepoRoot '.agenthub-server.pid'
+} else {
+  Join-Path $RepoRoot ".agenthub-server-$Port.pid"
+}
 $OutLog = Join-Path $LogsDir 'agenthub-server.log'
 $ErrLog = Join-Path $LogsDir 'agenthub-server.err.log'
 $BuildLog = Join-Path $LogsDir 'agenthub-build.log'
@@ -23,8 +27,9 @@ if ($Lan) {
   $HostAddr = '0.0.0.0'
 }
 
-$ProbeUrl = "http://127.0.0.1:$Port/api/auth/status"
-$AppUrl = "http://127.0.0.1:$Port"
+$ProbeHost = if ($HostAddr -eq '0.0.0.0' -or $HostAddr -eq '::') { '127.0.0.1' } else { $HostAddr }
+$ProbeUrl = "http://$ProbeHost`:$Port/api/auth/status"
+$AppUrl = "http://$ProbeHost`:$Port"
 
 function Show-ErrorNotice {
   param([string]$Title, [string]$Message)
@@ -44,14 +49,22 @@ function Show-ErrorNotice {
   }
 }
 
-function Test-AgentHubReady {
+function Get-AgentHubAuthStatus {
   param([string]$Url)
   try {
     $res = Invoke-RestMethod -Uri $Url -Method Get -TimeoutSec 2 -ErrorAction Stop
-    return ($null -ne $res -and $null -ne $res.PSObject.Properties['enabled'])
+    if ($null -ne $res -and $null -ne $res.PSObject.Properties['enabled']) {
+      return $res
+    }
   } catch {
-    return $false
+    return $null
   }
+  return $null
+}
+
+function Test-AgentHubReady {
+  param([string]$Url)
+  return ($null -ne (Get-AgentHubAuthStatus -Url $Url))
 }
 
 function Get-ListeningPid {
@@ -113,10 +126,23 @@ function Invoke-LoggedStep {
 }
 
 try {
-  # 1. Reuse already-running AgentHub instance unless -Rebuild was requested
-  if (Test-AgentHubReady -Url $ProbeUrl) {
-    if ($Rebuild) {
-      Write-Output "[AgentHub] 检测到端口 $Port 正在运行旧实例，准备停止并重新构建..."
+  # 1. Reuse already-running AgentHub instance only when host & auth mode match and -Rebuild was not requested
+  $existingStatus = Get-AgentHubAuthStatus -Url $ProbeUrl
+  if ($null -ne $existingStatus) {
+    $wantAuth = (-not [string]::IsNullOrWhiteSpace($env:AGENTHUB_ACCESS_TOKEN)) -or (-not [string]::IsNullOrWhiteSpace($env:AGENTHUB_READONLY_TOKEN))
+    $runningAuth = [bool]$existingStatus.enabled
+    $recordedHost = $null
+    if (Test-Path -LiteralPath $PidFile) {
+      try {
+        $prevMeta = Get-Content -LiteralPath $PidFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($prevMeta.port -eq $Port -and $prevMeta.host) { $recordedHost = [string]$prevMeta.host }
+      } catch { }
+    }
+    $hostMismatch = ($null -ne $recordedHost -and $recordedHost -ne $HostAddr) -or ($Lan -and $recordedHost -ne '0.0.0.0')
+    $authMismatch = ($wantAuth -ne $runningAuth)
+
+    if ($Rebuild -or $hostMismatch -or $authMismatch) {
+      Write-Output "[AgentHub] 检测到端口 $Port 存在配置不一致或待重建实例（Rebuild=$Rebuild, hostMismatch=$hostMismatch, authMismatch=$authMismatch），正在重启..."
       & (Join-Path $PSScriptRoot 'stop-agenthub.ps1') -Port $Port -Quiet
       Start-Sleep -Milliseconds 600
     } else {
@@ -140,15 +166,27 @@ try {
   }
   $nodeExe = $nodeCmd.Source
 
-  # 4. Ensure dependencies, Prisma client, SQLite schema, and Next.js build
+  # 4. Ensure .env fallback, dependencies, Prisma client, SQLite schema (+ seed), and Next.js build
+  if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot '.env')) -and [string]::IsNullOrWhiteSpace($env:DATABASE_URL)) {
+    $env:DATABASE_URL = 'file:./dev.db'
+  }
   if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot 'node_modules\next\dist\bin\next'))) {
     Invoke-LoggedStep -Label '安装项目依赖' -Command 'npm install --registry=https://registry.npmmirror.com' -LogPath $BuildLog
   }
   if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot 'src\generated\prisma'))) {
     Invoke-LoggedStep -Label '生成 Prisma Client' -Command 'npx prisma generate' -LogPath $BuildLog
   }
+  $needsSeed = $false
   if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot 'dev.db'))) {
     Invoke-LoggedStep -Label '初始化本地 SQLite 数据库' -Command 'npx prisma db push' -LogPath $BuildLog
+    $needsSeed = $true
+  }
+  if ($needsSeed -and (Test-Path -LiteralPath (Join-Path $RepoRoot 'prisma\seed.ts'))) {
+    try {
+      Invoke-LoggedStep -Label '初始化预设智能体数据' -Command 'npx tsx prisma/seed.ts' -LogPath $BuildLog
+    } catch {
+      Write-Warning "预设智能体初始化跳过：$($_.Exception.Message)"
+    }
   }
   if ($Rebuild -or -not (Test-Path -LiteralPath (Join-Path $RepoRoot '.next\BUILD_ID'))) {
     Invoke-LoggedStep -Label '构建生产版本 (npm run build)' -Command 'npm run build' -LogPath $BuildLog
@@ -177,9 +215,10 @@ try {
 
   # 6. Background silent launch
   New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null
+  $quotedNextBin = "`"$nextBin`""
   $server = Start-Process `
     -FilePath $nodeExe `
-    -ArgumentList @($nextBin, 'start', '-H', $HostAddr, '-p', "$Port") `
+    -ArgumentList @($quotedNextBin, 'start', '-H', $HostAddr, '-p', "$Port") `
     -WorkingDirectory $RepoRoot `
     -WindowStyle Hidden `
     -RedirectStandardOutput $OutLog `

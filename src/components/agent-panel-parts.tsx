@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
@@ -97,4 +98,64 @@ export function summarizeLatestTraceEntry(entries: readonly TraceEntry[]): strin
     return `${label} · ${clean.length > 72 ? `${clean.slice(0, 71)}…` : clean}`
   }
   return label
+}
+
+export async function runRedoTaskRequest(params: {
+  sessionId: string
+  taskId: string
+  description: string
+  sessionIdRef: { current: string | null }
+  redoTimerRef: { current: ReturnType<typeof setTimeout> | null }
+  setRedoLoading: (v: boolean) => void
+  setRedoPollFast: (v: boolean) => void
+}): Promise<void> {
+  const { sessionId, taskId, description, sessionIdRef, redoTimerRef, setRedoLoading, setRedoPollFast } = params
+  setRedoLoading(true)
+  setRedoPollFast(true)
+  try {
+    const redoRes = await fetch(`/api/sessions/${sessionId}/tasks/${taskId}/redo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ description }),
+    })
+    if (!redoRes.ok) {
+      const errData = await redoRes.json().catch(() => null) as { message?: string; error?: string } | null
+      setRedoPollFast(false)
+      toast.error(errData?.message || errData?.error || '重做请求失败')
+      return
+    }
+  } catch (e) {
+    console.error('Redo request failed:', e)
+    toast.error('重做请求失败')
+  } finally {
+    setRedoLoading(false)
+  }
+
+  let checkRetries = 0
+  const checkDone = async () => {
+    if (sessionIdRef.current !== sessionId) return
+    checkRetries++
+    if (checkRetries > 30) {
+      setRedoPollFast(false)
+      toast.error('任务状态检查超时，请手动刷新')
+      return
+    }
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}/tasks`)
+      const nextTasks = await res.json() as Array<{ id: string; status: string }>
+      if (sessionIdRef.current !== sessionId) return
+      const t = Array.isArray(nextTasks) ? nextTasks.find(item => item.id === taskId) : undefined
+      if (t && (t.status === 'completed' || t.status === 'failed' || t.status === 'blocked')) {
+        setRedoPollFast(false)
+      } else {
+        redoTimerRef.current = setTimeout(checkDone, 1000)
+      }
+    } catch {
+      if (sessionIdRef.current === sessionId) {
+        redoTimerRef.current = setTimeout(checkDone, 1000)
+      }
+    }
+  }
+  if (redoTimerRef.current) clearTimeout(redoTimerRef.current)
+  redoTimerRef.current = setTimeout(checkDone, 1000)
 }

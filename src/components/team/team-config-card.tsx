@@ -103,7 +103,8 @@ export function TeamConfigCard({ readOnly }: { readOnly: boolean }) {
           action: 'import_from_project',
           sessionId: selectedSessionId,
           overwriteModel,
-          syncProjectFiles,
+          // Files already live inside the same repo; avoid overwriting local MEMORY.md/skills with an older snapshot.
+          syncProjectFiles: false,
         }),
       })
       const json = await res.json().catch(() => ({})) as { created?: string[]; updated?: string[]; message?: string; error?: string }

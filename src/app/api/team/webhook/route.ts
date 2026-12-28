@@ -66,13 +66,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'INVALID_JSON', message: '无法解析 JSON 请求体' }, { status: 400 })
   }
 
-  const targetUrl = typeof body.url === 'string' && body.url.trim() ? body.url.trim() : effective.url
+  const explicitUrl = typeof body.url === 'string' && body.url.trim() ? body.url.trim() : ''
+  const targetUrl = explicitUrl || effective.url
   if (!targetUrl) {
     return NextResponse.json({ error: 'NO_WEBHOOK_URL', message: '请先填写并保存 Webhook URL' }, { status: 400 })
   }
-  const targetSecret = typeof body.secret === 'string' && body.secret.trim()
-    ? body.secret.trim()
-    : effective.secret
+  const explicitSecret = typeof body.secret === 'string' && body.secret.trim() ? body.secret.trim() : ''
+  // Never leak the persisted HMAC secret to an unverified temporary URL that differs from the saved URL.
+  const isSameAsSavedUrl = !explicitUrl || explicitUrl === effective.url
+  const targetSecret = explicitSecret || (isSameAsSavedUrl ? effective.secret : '')
   const targetFormat = (typeof body.format === 'string' ? body.format : effective.format) as WebhookFormat
 
   const result = await dispatchWebhook(

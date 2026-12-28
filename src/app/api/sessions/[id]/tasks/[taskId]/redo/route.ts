@@ -420,8 +420,14 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
           return dep?.status === 'completed'
         })
         if (depsReady) {
-          const res = await prisma.task.updateMany({ where: { id: t.id, status: 'blocked' }, data: { status: 'pending' } })
-          if (res.count === 1) {
+          const depInv = await invalidateCliSession({
+            taskId: t.id,
+            sessionId,
+            agentId: t.assignedAgentId,
+            expectedFrom: 'blocked',
+            taskData: { status: 'pending' },
+          })
+          if (depInv.applied) {
             unblockedSet.add(t.id)
             progressed = true
           }

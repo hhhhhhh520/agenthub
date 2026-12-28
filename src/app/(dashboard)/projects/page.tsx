@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Plus, Bot, Clock } from "lucide-react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 
 interface Session {
@@ -41,14 +42,21 @@ export default function ProjectsPage() {
   }, [])
 
   const handleCreateProject = async () => {
-    const res = await fetch("/api/sessions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: "新项目", type: "group" }),
-    })
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "新项目", type: "group", useDefaultWorkspace: true }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({})) as { message?: string; error?: string }
+        toast.error(err.message || err.error || `创建项目失败 (${res.status})`)
+        return
+      }
       const session = await res.json()
       router.push(`/chat?session=${session.id}`)
+    } catch {
+      toast.error("网络异常，创建项目失败")
     }
   }
 
@@ -73,7 +81,7 @@ export default function ProjectsPage() {
           {sessions.map((session) => (
             <Link
               key={session.id}
-              href={`/projects/${session.id}`}
+              href={`/chat?session=${encodeURIComponent(session.id)}`}
               className="rounded-2xl border border-border/80 bg-card p-4 hover:bg-accent/50 transition-colors group shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none"
             >
               <div className="flex items-start justify-between gap-2 mb-2">

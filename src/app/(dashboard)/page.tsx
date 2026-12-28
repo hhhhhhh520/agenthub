@@ -92,13 +92,15 @@ export default function WorkspacePage() {
     void refreshSessions()
   }, [refreshSessions])
 
-  // 首次设置检测
+  // 首次设置检测（只读口令访问者不弹引导，避免写入 config 触发 403）
   useEffect(() => {
     if (setupChecked) return
-    fetch('/api/config?key=setupCompleted')
-      .then(r => r.json())
-      .then(data => {
-        if (data.value !== 'true') setShowSetup(true)
+    Promise.all([
+      fetch('/api/config?key=setupCompleted').then(r => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{ value?: string }>,
+      fetch('/api/auth/status', { cache: 'no-store' }).then(r => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{ role?: string }>,
+    ])
+      .then(([cfg, auth]) => {
+        if (auth?.role !== 'readonly' && cfg?.value !== 'true') setShowSetup(true)
         setSetupChecked(true)
       })
       .catch(() => setSetupChecked(true))

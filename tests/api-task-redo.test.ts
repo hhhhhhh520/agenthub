@@ -307,12 +307,13 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
     const res = await POST(makeReq(), params)
     expect(res.status).toBe(200)
 
-    // 解锁写必须是 updateMany 且 where 带 status:'blocked' 前置（invalidate 的 t1 写 where.id='t1' 不混入）
+    // 解锁写必须是 updateMany 且 where 带 status 前置并同步失效 cliSessionId（P2-1）
     const unblockWrite = mockTaskUpdateMany.mock.calls.find(
       c => c[0].data?.status === 'pending' && c[0].where?.id === 't2'
     )
     expect(unblockWrite).toBeTruthy()
-    expect(unblockWrite![0].where).toEqual({ id: 't2', status: 'blocked' })
+    expect(unblockWrite![0].where).toEqual({ id: 't2', status: { in: ['blocked'] } })
+    expect(unblockWrite![0].data).toMatchObject({ status: 'pending', cliSessionId: null })
   })
 
   it('§3.2 B6: 任务状态已变化（invalidate applied=false）→ 409 不重做', async () => {

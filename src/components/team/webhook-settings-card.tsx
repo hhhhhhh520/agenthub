@@ -57,27 +57,40 @@ export function WebhookSettingsCard({ readOnly }: { readOnly: boolean }) {
     setEvents(prev => (prev.includes(ev) ? prev.filter(x => x !== ev) : [...prev, ev]))
   }
 
-  const handleSave = async () => {
+  const handleSave = async (opts?: { clearSecret?: boolean; clearUrl?: boolean }) => {
     if (readOnly) return
     setSaving(true)
     try {
+      const payload: Record<string, unknown> = {
+        format,
+        events,
+        enabled: opts?.clearUrl ? false : enabled,
+      }
+      if (opts?.clearUrl) payload.url = ''
+      else if (url.trim()) payload.url = url.trim()
+      if (opts?.clearSecret) payload.clearSecret = true
+      else if (secret.trim()) payload.secret = secret.trim()
+
       const res = await fetch('/api/team/webhook', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...(url.trim() ? { url: url.trim() } : {}),
-          ...(secret.trim() ? { secret: secret.trim() } : {}),
-          format,
-          events,
-          enabled,
-        }),
+        body: JSON.stringify(payload),
       })
       const json = await res.json().catch(() => ({})) as WebhookDisplayPayload & { message?: string; error?: string }
       if (!res.ok) throw new Error(json.message || json.error || '保存失败')
       setDisplay(json)
+      setFormat(json.format || 'auto')
+      if (Array.isArray(json.events)) setEvents(json.events)
+      setEnabled(Boolean(json.enabled))
       setUrl('')
       setSecret('')
-      toast.success('Webhook 通知配置已保存')
+      toast.success(
+        opts?.clearUrl
+          ? '已清空 Webhook URL 并停用推送'
+          : opts?.clearSecret
+            ? '已清除已保存的签名密钥'
+            : 'Webhook 通知配置已保存',
+      )
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存 Webhook 配置失败')
     } finally {
@@ -222,7 +235,7 @@ export function WebhookSettingsCard({ readOnly }: { readOnly: boolean }) {
         <Button
           size="sm"
           className="h-8 text-xs gap-1.5"
-          onClick={handleSave}
+          onClick={() => void handleSave()}
           disabled={saving || readOnly || lockedByEnv}
         >
           <Save className="h-3.5 w-3.5" />
@@ -238,6 +251,28 @@ export function WebhookSettingsCard({ readOnly }: { readOnly: boolean }) {
           <Send className="h-3.5 w-3.5" />
           {testing ? '发送中...' : '发送测试通知'}
         </Button>
+        {display?.hasSecret && !lockedByEnv && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 text-xs text-muted-foreground hover:text-destructive"
+            onClick={() => void handleSave({ clearSecret: true })}
+            disabled={saving || readOnly}
+          >
+            清除密钥
+          </Button>
+        )}
+        {display?.configured && !lockedByEnv && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 text-xs text-muted-foreground hover:text-destructive"
+            onClick={() => void handleSave({ clearUrl: true })}
+            disabled={saving || readOnly}
+          >
+            清除 URL
+          </Button>
+        )}
       </div>
     </section>
   )

@@ -15,6 +15,17 @@ import { clearEventLogSession } from '@/lib/services/event-log'
 import { sessionEventBus } from '@/lib/services/session-event-bus'
 import { isPermissionMode } from '@/lib/permission-mode'
 import { samePath } from '@/lib/u14/paths'
+import { ACCESS_COOKIE_NAME, evaluateAccessRequest } from '@/lib/contracts/access-auth'
+
+function readCookieValue(header: string | null, name: string): string | null {
+  if (!header) return null
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=')
+    if (idx < 0) continue
+    if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim())
+  }
+  return null
+}
 
 export async function GET(
   request: Request,
@@ -43,11 +54,20 @@ export async function GET(
     return NextResponse.json({ error: 'Session not found' }, { status: 404 })
   }
 
-  // 断点续跑：仅在会话无活跃执行锁/后台 Runner 时重置超过 5 分钟未更新的卡死任务
+  const accessDecision = evaluateAccessRequest({
+    pathname: `/api/sessions/${id}`,
+    method: 'GET',
+    authorizationHeader: request.headers.get('authorization'),
+    cookieValue: readCookieValue(request.headers.get('cookie'), ACCESS_COOKIE_NAME),
+  })
+  const isReadOnlyViewer = request.headers.get('x-agenthub-access-role') === 'readonly'
+    || (accessDecision.enabled && accessDecision.role === 'readonly')
+
+  // 断点续跑：仅在非只读请求且会话无活跃执行锁/后台 Runner 时重置超过 5 分钟未更新的卡死任务
   // （避免把正在执行长耗时验收命令的 reviewing/in_progress 任务误打回 pending）。
   const STUCK_THRESHOLD_MS = 5 * 60 * 1000
   let recoveredCount = 0
-  if (!isSessionLocked(id) && !isSessionRunning(id)) {
+  if (!isReadOnlyViewer && !isSessionLocked(id) && !isSessionRunning(id)) {
     const stuckTasks = await prisma.task.findMany({
       where: {
         sessionId: id,

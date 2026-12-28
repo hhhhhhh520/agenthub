@@ -3,6 +3,7 @@ import { acquireSessionLock } from '@/lib/session-lock'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
 import { isU14Enabled } from '@/lib/u14/config'
 import { rejectTask, ReviewActionError } from '@/lib/u14/actions'
+import { invalidateCliSession } from '@/lib/services/cli-session'
 import { sessionEventBus } from '@/lib/services/session-event-bus'
 
 export async function POST(
@@ -29,6 +30,16 @@ export async function POST(
       return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能拒绝任务' }, { status: 409 })
     }
     const result = await rejectTask(sessionId, taskId)
+    for (const dep of result.invalidatedDescendants ?? []) {
+      try {
+        await invalidateCliSession({
+          taskId: dep.taskId,
+          sessionId,
+          agentId: dep.agentId,
+          expectedFrom: 'blocked',
+        })
+      } catch { /* best effort downstream CLI session invalidation */ }
+    }
     if (result.phaseReverted) {
       sessionEventBus.publish(sessionId, { agentId: 'orchestrator', type: 'phase_transition', content: 'execution' })
     }

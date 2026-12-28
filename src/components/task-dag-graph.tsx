@@ -374,8 +374,8 @@ function DagNodeActionBar({
   latestTraceHint?: string
 } & TaskDagCallbacks) {
   const vis = getNodeVisual(node.status, node.reviewStatus)
-  const canDiff = !node.isSystem && !!node.reviewStatus && node.reviewStatus !== 'not_applicable' && !!onOpenDiff
-  const canRedo = (node.status === 'failed' || node.status === 'blocked' || node.status === 'completed') && !!onRedo
+  const canDiff = !node.isSystem && (node.reviewStatus === 'pending' || node.reviewStatus === 'accepted') && !!onOpenDiff
+  const canRedo = (node.status === 'failed' || node.status === 'blocked') && !!onRedo
 
   return (
     <div

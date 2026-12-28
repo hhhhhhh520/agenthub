@@ -18,7 +18,7 @@ interface Provider {
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onImport: (config: { provider: string; agentId?: string }) => void | Promise<void>
+  onImport: (config: { provider: string; agentId?: string; agentType?: string }) => void | Promise<void>
   agentId?: string
 }
 
@@ -31,9 +31,11 @@ export function ProviderImportDialog({ open, onOpenChange, onImport, agentId }: 
     if (!open) return
     setLoading(true)
     fetch('/api/providers')
-      .then(r => r.json())
+      .then(r => (r.ok ? r.json() : []))
       .then(data => {
-        if (Array.isArray(data)) setProviders(data)
+        if (Array.isArray(data)) {
+          setProviders(data.filter((p: Provider) => Boolean(p.apiKey && p.apiKey.trim())))
+        }
       })
       .catch((err) => { console.error(err); toast.error('加载服务商列表失败') })
       .finally(() => setLoading(false))
@@ -43,7 +45,7 @@ export function ProviderImportDialog({ open, onOpenChange, onImport, agentId }: 
     if (importing) return
     setImporting(true)
     try {
-      await onImport({ provider: provider.name, agentId })
+      await onImport({ provider: provider.name, agentId, agentType: provider.agentType })
       toast.success(`已导入 ${provider.displayName}`)
       onOpenChange(false)
     } catch (err) {

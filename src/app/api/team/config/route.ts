@@ -23,9 +23,19 @@ async function resolveSessionProjectDir(sessionId?: string | null): Promise<{ pr
   return { projectDir: session.projectDir.trim(), title: session.title }
 }
 
+const PRESET_ROLE_NAMES = new Set([
+  '产品经理',
+  '架构师',
+  '前端工程师',
+  '后端工程师',
+  '测试工程师',
+  'UI设计师',
+  'UI 设计师',
+])
+
 async function applyTeamAgentsToDb(
   bundle: TeamConfigBundle,
-  opts: { overwriteModel?: boolean } = {},
+  opts: { overwriteModel?: boolean; overwritePlatform?: boolean } = {},
 ): Promise<{ created: string[]; updated: string[] }> {
   const created: string[] = []
   const updated: string[] = []
@@ -34,26 +44,29 @@ async function applyTeamAgentsToDb(
     const existing = await prisma.agent.findUnique({ where: { name: tpl.name } })
     if (existing) {
       if (existing.isOrchestrator) continue
+      const nextPlatform = opts.overwritePlatform ? tpl.platform : existing.platform
+      const nextTools = JSON.stringify(tpl.tools)
       const promptChanged = existing.systemPrompt !== tpl.systemPrompt
-      const platformChanged = existing.platform !== tpl.platform
+      const platformChanged = existing.platform !== nextPlatform
+      const toolsChanged = existing.tools !== nextTools
       const nextModel = opts.overwriteModel
         ? (tpl.model ?? '')
         : (existing.model || tpl.model || '')
 
-      // Strictly preserve existing local `apiKey` and `baseUrl`.
+      // Strictly preserve existing local `apiKey`, `baseUrl`, and (by default) local `platform`.
       await prisma.agent.update({
         where: { id: existing.id },
         data: {
           expertise: tpl.expertise,
           systemPrompt: tpl.systemPrompt,
-          platform: tpl.platform,
+          platform: nextPlatform,
           model: nextModel,
           ...(tpl.accentColor ? { accentColor: tpl.accentColor } : {}),
           capabilities: JSON.stringify(tpl.capabilities),
-          tools: JSON.stringify(tpl.tools),
+          tools: nextTools,
         },
       })
-      if (promptChanged || platformChanged) {
+      if (promptChanged || platformChanged || toolsChanged) {
         await invalidateAgentCliSessions(existing.id)
       }
       updated.push(tpl.name)
@@ -70,7 +83,7 @@ async function applyTeamAgentsToDb(
           accentColor: tpl.accentColor || '#6366f1',
           capabilities: JSON.stringify(tpl.capabilities),
           tools: JSON.stringify(tpl.tools),
-          isPreset: false,
+          isPreset: PRESET_ROLE_NAMES.has(tpl.name),
           status: 'idle',
         },
       })
@@ -140,6 +153,7 @@ export async function POST(request: Request) {
   const action = typeof body.action === 'string' ? body.action : ''
   const sessionId = typeof body.sessionId === 'string' ? body.sessionId : undefined
   const overwriteModel = body.overwriteModel === true
+  const overwritePlatform = body.overwritePlatform === true
 
   if (action === 'export_to_project') {
     const proj = await resolveSessionProjectDir(sessionId)
@@ -186,7 +200,7 @@ export async function POST(request: Request) {
     if (!read.exists || !read.bundle) {
       return NextResponse.json({ error: 'NOT_FOUND', message: `项目目录中不存在 ${TEAM_CONFIG_REL_PATH}` }, { status: 404 })
     }
-    const applied = await applyTeamAgentsToDb(read.bundle, { overwriteModel })
+    const applied = await applyTeamAgentsToDb(read.bundle, { overwriteModel, overwritePlatform })
     const synced = body.syncProjectFiles === true
       ? writeTeamSkillsAndMemoryToProject(proj.projectDir, read.bundle)
       : { ok: true as const, writtenSkills: [], memoryUpdated: false }
@@ -206,7 +220,7 @@ export async function POST(request: Request) {
     if (!validated.ok) {
       return NextResponse.json({ error: 'INVALID_BUNDLE', message: validated.error }, { status: 400 })
     }
-    const applied = await applyTeamAgentsToDb(validated.bundle, { overwriteModel })
+    const applied = await applyTeamAgentsToDb(validated.bundle, { overwriteModel, overwritePlatform })
     let writtenSkills: string[] = []
     let memoryUpdated = false
     if (body.syncProjectFiles === true && sessionId) {

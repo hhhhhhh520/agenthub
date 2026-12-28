@@ -102,5 +102,5 @@ projects/
 
 # Windows launcher runtime files
 logs/
-.agenthub-server.pid
+.agenthub-server*.pid
 

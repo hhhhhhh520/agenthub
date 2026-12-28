@@ -18,7 +18,8 @@ describe('P3 #21/#23/#24/#25/#26 UI 接线守卫', () => {
     const wizard = read('src/components/setup-wizard.tsx')
     const testBlock = wizard.slice(wizard.indexOf('const testConnection'), wizard.indexOf('const handleComplete'))
     expect(testBlock).not.toContain("fetch('/api/config/orchestrator'")
-    expect(testBlock).toContain("body: JSON.stringify({ apiKey, model, baseUrl, platform: detectedPlatform })")
+    expect(testBlock).toContain('apiKey,')
+    expect(testBlock).toContain('platform: detectedPlatform')
     expect(testBlock).toContain("headers: { 'Content-Type': 'application/json' }")
     expect(wizard).toContain("assertOkResponse(saveRes, '保存配置失败')")
     expect(wizard).toContain("assertOkResponse(completeRes, '保存完成状态失败')")
@@ -44,11 +45,14 @@ describe('P3 #21/#23/#24/#25/#26 UI 接线守卫', () => {
     expect(layout).toContain('md:hidden')
   })
 
-  it('#22 项目页接入 permission_request/cancel 与批准 POST', () => {
+  it('#22 项目页统一跳转到 /chat 工作台，由主对话页承载 permission_request/cancel 与批准 POST', () => {
     const page = read('src/app/(dashboard)/projects/[id]/page.tsx')
-    expect(page).toContain('applyProjectPermissionEvent')
-    expect(page).toContain("behavior")
-    expect(page).toContain('/permission`')
+    expect(page).toContain('router.replace(`/chat?session=')
+    const useChat = read('src/lib/hooks/use-chat.ts')
+    expect(useChat).toContain("event.type === 'permission_request'")
+    expect(useChat).toContain("event.type === 'permission_cancel'")
+    expect(useChat).toContain('/permission`')
+    expect(useChat).toContain('behavior')
   })
 })
 

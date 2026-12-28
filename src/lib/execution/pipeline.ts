@@ -9,6 +9,7 @@ import { enforceFileOverlap } from '@/lib/orchestrator/scheduler'
 import { getGitSnapshotDetailed } from '@/lib/services/shadow-git'
 import { resolveAlignmentWorkDir } from '@/lib/services/alignment/work-dir'
 import { invalidateCliSession } from '@/lib/services/cli-session'
+import { notifySessionExecutionOutcome } from '@/lib/services/webhook-dispatch'
 import type { AgentConfig } from '@/lib/adapter/types'
 import { transitionPhase, MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
@@ -669,6 +670,24 @@ export async function handleExecution(
       await prisma.message.create({ data: { role: 'orchestrator', rawContent: concludeMsg, sessionId } })
       sendEvent({ agentId: 'orchestrator', type: 'text', content: concludeMsg })
     }
+  }
+
+  const completedCount = tasks.filter(t => t.status === 'completed').length
+  if (allDone) {
+    void notifySessionExecutionOutcome({
+      sessionId,
+      event: 'completed',
+      completedCount,
+      totalCount: tasks.length,
+    })
+  } else {
+    void notifySessionExecutionOutcome({
+      sessionId,
+      event: 'failed',
+      completedCount,
+      totalCount: tasks.length,
+      errorDetail: `${failedCount} 个失败 / ${blockedCount} 个阻塞 / ${unfinishedCount} 个未完成`,
+    })
   }
 
   const summary = Array.from(allResults.entries())

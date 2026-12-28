@@ -39,7 +39,7 @@ export interface AccessEvaluationResult {
 }
 
 const COOKIE_VERSION = 'v1'
-const PUBLIC_PATHS = new Set(['/login', '/api/auth/status', '/api/auth/session', '/favicon.ico'])
+const PUBLIC_PATHS = new Set(['/login', '/api/auth/status', '/api/auth/session', '/favicon.ico', '/icon.svg'])
 const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 export function getAccessAuthConfig(env: NodeJS.ProcessEnv = process.env): AccessAuthConfig {

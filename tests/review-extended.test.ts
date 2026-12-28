@@ -91,11 +91,12 @@ describe('delegateToAgent', () => {
     }))
   })
 
-  it('uses process.cwd() when projectDir is empty', async () => {
+  it('uses isolated scratch dir (never process.cwd()) when projectDir is empty', async () => {
     mockSessionFindUnique.mockResolvedValueOnce({ projectDir: '' })
     await delegateToAgent('PM', 'task', 's1', agents, sendEvent)
     const config = mockExecuteSingleAgent.mock.calls[0][0]
-    expect(config.workDir).toBe(process.cwd())
+    expect(config.workDir).not.toBe(process.cwd())
+    expect(config.workDir).toContain('agenthub-scratch')
   })
 })
 

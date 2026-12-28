@@ -221,7 +221,7 @@ export function BatchBroadcastCard({
                   <div className="border-t border-border/60 divide-y divide-border/50 bg-card/60">
                     {m.tasks.map(t => {
                       const pill = statusPill(t.status, t.reviewStatus)
-                      const canDiff = !t.isSystem && !!t.reviewStatus && t.reviewStatus !== 'not_applicable'
+                      const canDiff = !t.isSystem && (t.reviewStatus === 'pending' || t.reviewStatus === 'accepted')
                       return (
                         <div key={t.id} className="flex items-center gap-2 px-3 py-1.5 text-xs">
                           <span className="min-w-0 flex-1 truncate text-foreground/90" title={t.title}>

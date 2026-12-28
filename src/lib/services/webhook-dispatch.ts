@@ -163,17 +163,49 @@ export async function dispatchWebhook(
       method: 'POST',
       headers: req.headers,
       body: req.body,
+      redirect: 'error',
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
     })
     const durationMs = Date.now() - started
+    const bodyText = await res.text().catch(() => '')
     if (!res.ok) {
-      const text = await res.text().catch(() => '')
       return {
         ok: false,
         statusCode: res.status,
         format: req.format,
         durationMs,
-        error: `HTTP ${res.status}${text ? `: ${text.slice(0, 160)}` : ''}`,
+        error: `HTTP ${res.status}${bodyText ? `: ${bodyText.slice(0, 160)}` : ''}`,
+      }
+    }
+    // Feishu & DingTalk return HTTP 200 even on signature/payload errors; check JSON error code.
+    if ((req.format === 'feishu' || req.format === 'dingtalk') && bodyText.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(bodyText) as { code?: unknown; StatusCode?: unknown; errcode?: unknown; msg?: unknown; errmsg?: unknown }
+        if (req.format === 'feishu') {
+          const code = typeof parsed.code === 'number' ? parsed.code : (typeof parsed.StatusCode === 'number' ? parsed.StatusCode : 0)
+          if (code !== 0) {
+            return {
+              ok: false,
+              statusCode: res.status,
+              format: req.format,
+              durationMs,
+              error: `飞书返回错误 (code=${code}): ${String(parsed.msg || bodyText.slice(0, 120))}`,
+            }
+          }
+        } else if (req.format === 'dingtalk') {
+          const errcode = typeof parsed.errcode === 'number' ? parsed.errcode : 0
+          if (errcode !== 0) {
+            return {
+              ok: false,
+              statusCode: res.status,
+              format: req.format,
+              durationMs,
+              error: `钉钉返回错误 (errcode=${errcode}): ${String(parsed.errmsg || bodyText.slice(0, 120))}`,
+            }
+          }
+        }
+      } catch {
+        // Non-JSON 200 response treated as accepted
       }
     }
     return { ok: true, statusCode: res.status, format: req.format, durationMs }

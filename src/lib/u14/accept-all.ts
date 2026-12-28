@@ -573,19 +573,22 @@ export async function acceptAllTasks(
   let prUrl: string | null = null
   let prError: string | null = null
 
-  // Commit accepted files onto the new delivery branch when all planned tasks succeeded.
-  if (branchMode === 'new_branch' && createdBranch && !failedTask) {
+  // Commit accepted files onto the new delivery branch (including partial accept so
+  // the branch never stays in a dirty state that blocks subsequent retry).
+  if (branchMode === 'new_branch' && createdBranch && acceptedIds.length > 0) {
     stageAcceptedPaths(projectDir, touchedFiles)
     const staged = git(['-C', projectDir, 'diff', '--cached', '--name-only']).trim()
     committedFiles = staged ? staged.split(/\r?\n/).filter(Boolean) : []
     if (committedFiles.length > 0) {
-      const msg = opts.commitMessage?.trim()
-        || `feat(agenthub): accept ${acceptedIds.length} task(s) from "${session.title || sessionId.slice(0, 8)}"`
+      const msg = failedTask
+        ? `feat(agenthub): partial accept ${acceptedIds.length} task(s) from "${session.title || sessionId.slice(0, 8)}"`
+        : (opts.commitMessage?.trim()
+            || `feat(agenthub): accept ${acceptedIds.length} task(s) from "${session.title || sessionId.slice(0, 8)}"`)
       git(['-C', projectDir, 'commit', '-m', msg])
       commitSha = git(['-C', projectDir, 'rev-parse', 'HEAD']).trim()
     }
 
-    if (opts.createPr) {
+    if (!failedTask && opts.createPr) {
       if (!gitState?.hasRemoteOrigin) {
         prError = '仓库未配置 origin 远端，已保留本地分支并生成 PR 摘要供手动推送'
       } else if (!gitState?.hasGhCli) {

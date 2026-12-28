@@ -25,8 +25,9 @@ export interface BatchResult {
 
 async function readError(res: Response, fallback: string): Promise<string> {
   try {
-    const data = await res.json() as { error?: unknown }
-    if (typeof data?.error === 'string' && data.error) return data.error
+    const data = await res.json() as { message?: unknown; error?: unknown }
+    if (typeof data?.message === 'string' && data.message.trim()) return data.message.trim()
+    if (typeof data?.error === 'string' && data.error.trim()) return data.error.trim()
   } catch {
     // ignore non-JSON error bodies
   }
@@ -119,12 +120,24 @@ export function useSessions() {
     }
   }, [searchParams])
 
-  const create = async (title?: string, type?: string, agentIds?: string[], projectDir?: string): Promise<Session | null> => {
+  const create = async (
+    title?: string,
+    type?: string,
+    agentIds?: string[],
+    projectDir?: string,
+    opts?: { useDefaultWorkspace?: boolean },
+  ): Promise<Session | null> => {
     try {
       const res = await fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, type, agentIds, projectDir }),
+        body: JSON.stringify({
+          title,
+          type,
+          agentIds,
+          projectDir,
+          ...(opts?.useDefaultWorkspace ? { useDefaultWorkspace: true } : {}),
+        }),
       })
       if (!res.ok) {
         toast.error(await readError(res, '创建会话失败'))

@@ -89,6 +89,7 @@ export async function handleCreateAgent(
     sendStopped(sendEvent)
     return
   }
+  sendEvent({ agentId: 'orchestrator', type: 'members_changed', content: config.name })
   sendEvent({ agentId: 'orchestrator', type: 'text', content: result })
   sendEvent({ agentId: 'orchestrator', type: 'done', content: result, messageId: savedMsgId })
 }

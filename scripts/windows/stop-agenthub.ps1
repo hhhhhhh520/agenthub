@@ -8,7 +8,11 @@ chcp 65001 > $null
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$PidFile = Join-Path $RepoRoot '.agenthub-server.pid'
+$PidFile = if ($Port -eq 3000) {
+  Join-Path $RepoRoot '.agenthub-server.pid'
+} else {
+  Join-Path $RepoRoot ".agenthub-server-$Port.pid"
+}
 
 function Write-Info {
   param([string]$Text)
@@ -30,17 +34,18 @@ function Stop-NodeTreeByPid {
 
 $stopped = $false
 
-# 1. Prefer PID recorded by start-agenthub.ps1
+# 1. Prefer PID recorded by start-agenthub.ps1 (verify recorded port matches $Port)
 if (Test-Path -LiteralPath $PidFile) {
   try {
     $meta = Get-Content -LiteralPath $PidFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($meta.pid) {
+    $recordedPort = if ($null -ne $meta.port) { [int]$meta.port } else { $Port }
+    if ($meta.pid -and $recordedPort -eq $Port) {
       $stopped = Stop-NodeTreeByPid -TargetPid ([int]$meta.pid)
+      Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
     }
   } catch {
-    # Ignore corrupt pid file
+    Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
   }
-  Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
 }
 
 # 2. Fallback: if port is still served by AgentHub node process, terminate it

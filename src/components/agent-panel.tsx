@@ -18,7 +18,7 @@ import { TaskDagDialog, TaskDagGraph } from '@/components/task-dag-graph'
 import { AcceptAllDialog } from '@/components/accept-all-dialog'
 import { SessionRunsDrawer, type SessionRunsPayload } from '@/components/session-runs-drawer'
 import { ProjectMemoryDrawer, type SessionMemoryPayload } from '@/components/project-memory-drawer'
-import { RedoTaskDialog, summarizeLatestTraceEntry, TaskProgressCard } from '@/components/agent-panel-parts'
+import { RedoTaskDialog, runRedoTaskRequest, summarizeLatestTraceEntry, TaskProgressCard } from '@/components/agent-panel-parts'
 import { buildTaskLiveActivityMap, type LiveActivitySnapshot } from '@/lib/live-task-activity'
 import { parseReviewState } from '@/lib/u14/review'
 import { EmptyState } from '@/components/empty-state'
@@ -162,7 +162,15 @@ export function AgentPanel({
 
   useEffect(() => {
     loadAgents()
-    return () => { agentsAbortRef.current?.abort() }
+    const onMembersChanged = () => loadAgents()
+    const onProjectDirChanged = () => setMemoryRefreshTick(t => t + 1)
+    window.addEventListener('agenthub:members-changed', onMembersChanged)
+    window.addEventListener('agenthub:project-dir-changed', onProjectDirChanged)
+    return () => {
+      agentsAbortRef.current?.abort()
+      window.removeEventListener('agenthub:members-changed', onMembersChanged)
+      window.removeEventListener('agenthub:project-dir-changed', onProjectDirChanged)
+    }
   }, [loadAgents])
 
   useEffect(() => {
@@ -679,57 +687,18 @@ export function AgentPanel({
           onDescriptionChange={setRedoDescription}
           onOpenChange={(open) => { if (!open) setRedoTask(null) }}
           onConfirm={async () => {
-            setRedoLoading(true)
             const taskToRedo = redoTask
             const desc = redoDescription
-            setRedoTask(null) // Close dialog immediately
-            setRedoPollFast(true) // Speed up polling
-            try {
-              const redoRes = await fetch(`/api/sessions/${sessionId}/tasks/${taskToRedo.id}/redo`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ description: desc }),
-              })
-              if (!redoRes.ok) {
-                const busy = await redoRes.json().catch(() => null) as { error?: string } | null
-                setRedoPollFast(false)
-                toast.error(busy?.error || '重做请求失败')
-                return
-              }
-            } catch (e) {
-              console.error('Redo request failed:', e)
-              toast.error('重做请求失败')
-            } finally {
-              setRedoLoading(false)
-            }
-            const redoSessionId = sessionId
-            let checkRetries = 0
-            const checkDone = async () => {
-              if (sessionIdRef.current !== redoSessionId) return
-              checkRetries++
-              if (checkRetries > 30) {
-                setRedoPollFast(false)
-                toast.error('任务状态检查超时，请手动刷新')
-                return
-              }
-              try {
-                const res = await fetch(`/api/sessions/${redoSessionId}/tasks`)
-                const nextTasks = await res.json()
-                if (sessionIdRef.current !== redoSessionId) return
-                const t = nextTasks.find((item: Task) => item.id === taskToRedo.id)
-                if (t && (t.status === 'completed' || t.status === 'failed' || t.status === 'blocked')) {
-                  setRedoPollFast(false)
-                } else {
-                  redoTimerRef.current = setTimeout(checkDone, 1000)
-                }
-              } catch {
-                if (sessionIdRef.current === redoSessionId) {
-                  redoTimerRef.current = setTimeout(checkDone, 1000)
-                }
-              }
-            }
-            if (redoTimerRef.current) clearTimeout(redoTimerRef.current)
-            redoTimerRef.current = setTimeout(checkDone, 1000)
+            setRedoTask(null)
+            await runRedoTaskRequest({
+              sessionId,
+              taskId: taskToRedo.id,
+              description: desc,
+              sessionIdRef,
+              redoTimerRef,
+              setRedoLoading,
+              setRedoPollFast,
+            })
           }}
         />
       )}

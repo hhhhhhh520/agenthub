@@ -3,6 +3,7 @@ import { acquireSessionLock } from '@/lib/session-lock'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
 import { isU14Enabled } from '@/lib/u14/config'
 import { rollbackTask, ReviewActionError } from '@/lib/u14/actions'
+import { invalidateCliSession } from '@/lib/services/cli-session'
 import { sessionEventBus } from '@/lib/services/session-event-bus'
 
 export async function POST(
@@ -30,6 +31,16 @@ export async function POST(
     }
     const body = await request.json().catch(() => ({}))
     const result = await rollbackTask(sessionId, taskId, { cascade: body?.cascade === true })
+    for (const dep of result.invalidatedDescendants ?? []) {
+      try {
+        await invalidateCliSession({
+          taskId: dep.taskId,
+          sessionId,
+          agentId: dep.agentId,
+          expectedFrom: 'blocked',
+        })
+      } catch { /* best effort downstream CLI session invalidation */ }
+    }
     if (result.phaseReverted) {
       sessionEventBus.publish(sessionId, { agentId: 'orchestrator', type: 'phase_transition', content: 'execution' })
     }

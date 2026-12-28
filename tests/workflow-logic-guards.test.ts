@@ -17,7 +17,7 @@ describe('P0-1: quick-start session creation contract', () => {
     const useSessions = readRepoFile('src/lib/hooks/use-sessions.ts')
 
     expect(chatPage).not.toContain("create('与 Orchestrator 对话', 'orchestrator')")
-    expect(chatPage).toContain("create('与 Orchestrator 对话', 'group')")
+    expect(chatPage).toContain("create('与 Orchestrator 对话', 'group', undefined, undefined, { useDefaultWorkspace: true })")
     expect(useSessions).toContain('if (!res.ok)')
     expect(useSessions).toContain('if (!session?.id)')
   })

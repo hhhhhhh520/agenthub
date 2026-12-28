@@ -24,7 +24,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [applyToPresets, setApplyToPresets] = useState(false)
+  const [applyToPresets, setApplyToPresets] = useState(true)
 
   const [imported, setImported] = useState(false)
   const [importedInfo, setImportedInfo] = useState<{ model: string; baseUrlMasked: string } | null>(null)
@@ -44,7 +44,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
       setTesting(false)
       setSaving(false)
       setError('')
-      setApplyToPresets(false)
+      setApplyToPresets(true)
       setImported(false)
       setImportedInfo(null)
       setDetectedPlatform(null)
@@ -60,9 +60,10 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
       const res = await fetch('/api/config/detect-platform', { method: 'POST' })
       await assertOkResponse(res, '检测平台失败')
       const data = await res.json()
-      const list = Array.isArray(data.platforms) ? data.platforms : []
+      const list: Array<{ platform: string; version?: string; acpAvailable?: boolean }> = Array.isArray(data.platforms) ? data.platforms : []
       setDetectedPlatforms(list)
-      setDetectedPlatform(data.cliAvailable ? (list[0]?.platform || data.platform) : null)
+      const preferred = list.find(p => p.acpAvailable) || list[0]
+      setDetectedPlatform(data.cliAvailable ? (preferred?.platform || data.platform) : null)
     } catch {
       setDetectedPlatform(null)
       setDetectedPlatforms([])
@@ -112,7 +113,13 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
       const res = await fetch('/api/config/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey, model, baseUrl, platform: detectedPlatform }),
+        body: JSON.stringify({
+          apiKey,
+          model,
+          baseUrl,
+          platform: detectedPlatform,
+          ...(imported ? { useSaved: true } : {}),
+        }),
       })
       await assertOkResponse(res, '连接测试失败')
       const data = await res.json()
@@ -128,23 +135,24 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
     setSaving(true)
     setError('')
     try {
-      // 保存配置到 Orchestrator Agent 和 AppConfig
+      // 保存配置到 Orchestrator Agent 和 AppConfig（CLI 模式下不覆盖已保存的 API 凭据）
       const platform = detectedPlatform || 'claude-code'
       if (!imported) {
+        const payload: Record<string, string> = { platform }
+        if (!detectedPlatform) {
+          if (apiKey.trim()) payload.apiKey = apiKey.trim()
+          if (model.trim()) payload.model = model.trim()
+          if (baseUrl.trim()) payload.baseUrl = baseUrl.trim()
+        }
         const saveRes = await fetch('/api/config/orchestrator', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            apiKey: detectedPlatform ? '' : apiKey,
-            model: detectedPlatform ? '' : model,
-            baseUrl: detectedPlatform ? '' : baseUrl,
-            platform,
-          }),
+          body: JSON.stringify(payload),
         })
         await assertOkResponse(saveRes, '保存配置失败')
       }
 
-      if (applyToPresets) {
+      if (applyToPresets && detectedPlatform) {
         const orchRes = await fetch('/api/config/orchestrator')
         await assertOkResponse(orchRes, '读取配置失败')
         const orchData = await orchRes.json()
@@ -156,8 +164,8 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              platform: detectedPlatform || 'claude-code',
-              model: orchData.model || model,
+              platform: detectedPlatform,
+              ...(orchData.model || model ? { model: orchData.model || model } : {}),
             }),
           })
           await assertOkResponse(updateRes, `更新智能体 ${agent.name || agent.id} 失败`)
@@ -202,7 +210,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
             <DialogHeader>
               <DialogTitle>欢迎使用 AgentHub</DialogTitle>
               <DialogDescription>
-                AgentHub 是一个多智能体协作平台，通过 CLI 工具（Claude Code / OpenCode）驱动智能体执行任务。
+                AgentHub 是一个多智能体协作平台，通过 ACP 协议驱动本地 CLI（Claude Code / OpenCode / Codex）执行任务。
               </DialogDescription>
             </DialogHeader>
             <div className="text-sm text-gray-600 space-y-2 mt-2">
@@ -226,7 +234,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
             <DialogHeader>
               <DialogTitle>检测平台配置</DialogTitle>
               <DialogDescription>
-                自动检测本机可用的 CLI 平台，或手动配置 LLM API。
+                自动检测本机可用的 ACP CLI 平台（Claude Code / OpenCode / Codex），或为 CLI 填入自定义 API 凭据。
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
@@ -261,9 +269,9 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
                 </div>
               )}
               {!detecting && !detectedPlatform && !imported && (
-                <div className="bg-yellow-50 text-yellow-700 p-3 rounded text-sm space-y-1">
-                  <p className="font-medium">未检测到 CLI 工具</p>
-                  <p>将使用 LLM API 模式。请填写 API Key，或安装 Claude CLI / OpenCode CLI / Codex CLI。</p>
+                <div className="bg-yellow-50 dark:bg-amber-950/35 text-yellow-800 dark:text-amber-300 p-3 rounded text-sm space-y-1">
+                  <p className="font-medium">未检测到可用 ACP CLI 工具</p>
+                  <p>AgentHub 通过 ACP 协议调用 Claude CLI / OpenCode CLI / Codex CLI。请先安装至少一个 CLI（也可先在此预填 API 凭据供安装后复用）。</p>
                 </div>
               )}
 
@@ -362,12 +370,12 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
               <DialogTitle>预设智能体平台设置</DialogTitle>
               <DialogDescription>
                 {detectedPlatform
-                  ? `检测到 ${platformLabel(detectedPlatform)}，预设智能体将使用 CLI 平台。`
-                  : '未检测到 CLI，预设智能体将使用 LLM API 平台。'}
+                  ? `已选择 ${platformLabel(detectedPlatform)}，勾选下方选项可同步更新全部预设角色平台。`
+                  : '尚未检测到本机 CLI，预设角色将保持默认配置，待安装 CLI 后可在「智能体」页面调整。'}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
-              {!detectedPlatform && (
+              {detectedPlatform && (
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
                   <input
                     type="checkbox"
@@ -375,7 +383,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
                     onChange={e => setApplyToPresets(e.target.checked)}
                     className="accent-blue-500"
                   />
-                  将预设智能体改为 LLM API 平台（CLI 不可用时的备选方案）
+                  将全部预设智能体同步切换为 {platformLabel(detectedPlatform)}
                 </label>
               )}
               <p className="text-xs text-gray-500">

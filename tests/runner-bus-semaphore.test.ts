@@ -181,7 +181,7 @@ describe('2C: SessionRunner durable background execution & live /events handoff'
     unsubReconnected()
 
     expect(events1).toEqual(['text:part-1'])
-    expect(events2).toEqual(['text:part-2', 'done:finished'])
+    expect(events2).toEqual(['text:part-2', 'done:finished', 'run_finished:completed'])
     expect(order).toEqual(['flush', 'releaseLock'])
     expect(isSessionRunning('run-s1')).toBe(false)
   })

@@ -52,7 +52,14 @@ export interface TeamConfigBundle {
 
 export const TEAM_CONFIG_REL_PATH = '.agenthub/team-config.json'
 const ALLOWED_PLATFORMS = new Set(['claude-code', 'opencode', 'codex'])
-const SAFE_SKILL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+// Support Unicode (e.g. Chinese) skill filenames while forbidding path separators and traversal.
+const SAFE_SKILL_NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N}._\- ]{0,63}$/u
+
+function isSafeSkillName(name: string): boolean {
+  if (!SAFE_SKILL_NAME_RE.test(name)) return false
+  if (name === '.' || name === '..' || name.includes('..') || name.includes('/') || name.includes('\\')) return false
+  return true
+}
 const MAX_AGENTS = 30
 const MAX_SKILLS = 10
 const MAX_SKILL_BYTES = 8 * 1024
@@ -131,7 +138,7 @@ export function buildTeamConfigBundle(params: {
   const memoryMarkdown = params.projectDir ? (readProjectMemoryFile(params.projectDir) || undefined) : undefined
   const skills: TeamSkillTemplate[] = params.projectDir
     ? readProjectSkills(params.projectDir)
-        .filter(s => SAFE_SKILL_NAME_RE.test(s.name))
+        .filter(s => isSafeSkillName(s.name))
         .slice(0, MAX_SKILLS)
         .map(s => ({ name: s.name, content: s.content }))
     : []
@@ -225,7 +232,7 @@ export function parseTeamConfigBundle(
       const rec = s as Record<string, unknown>
       const sName = typeof rec.name === 'string' ? rec.name.trim() : ''
       const sContent = typeof rec.content === 'string' ? rec.content.replace(/\r\n/g, '\n').trim() : ''
-      if (!SAFE_SKILL_NAME_RE.test(sName)) {
+      if (!isSafeSkillName(sName)) {
         return { ok: false, error: `技能文件名不合法：${sName || '(空)'}` }
       }
       if (!sContent) continue

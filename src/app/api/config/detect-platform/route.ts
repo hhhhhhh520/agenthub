@@ -30,14 +30,17 @@ function detectDefaultModel(): string {
   return ''
 }
 
-export async function POST() {
+async function runDetectPlatform() {
   try {
     const platforms = detectCLIPlatforms()
-    const platform = detectCLIPlatform()
+    const acpReady = platforms.find(p => p.acpAvailable)
+    const legacy = detectCLIPlatform()
+    const platform = acpReady?.platform || legacy
     const defaultModel = platform === 'claude-code' ? detectDefaultModel() : ''
     return NextResponse.json({
       platform: platform || 'claude-code',
       cliAvailable: platform !== null,
+      acpAvailable: Boolean(acpReady),
       defaultModel,
       platforms,
     })
@@ -45,9 +48,18 @@ export async function POST() {
     return NextResponse.json({
       platform: 'claude-code',
       cliAvailable: false,
+      acpAvailable: false,
       defaultModel: '',
       platforms: [],
       error: e instanceof Error ? e.message : String(e),
     })
   }
+}
+
+export async function GET() {
+  return runDetectPlatform()
+}
+
+export async function POST() {
+  return runDetectPlatform()
 }

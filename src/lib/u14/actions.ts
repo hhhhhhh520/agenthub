@@ -59,9 +59,15 @@ interface TaskRow {
   id: string
   sessionId: string
   status: string
+  assignedAgentId?: string | null
   dependencies: string | null
   trace: string | null
   workspacePath: string | null
+}
+
+export interface InvalidatedDescendantRef {
+  taskId: string
+  agentId: string | null
 }
 
 function parseList(raw: string | null | undefined): string[] {
@@ -337,7 +343,7 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   return { recoveryPending: !(removed && pathCleared) }
 }
 
-export async function rejectTask(sessionId: string, taskId: string): Promise<{ recoveryPending: boolean; phaseReverted?: boolean }> {
+export async function rejectTask(sessionId: string, taskId: string): Promise<{ recoveryPending: boolean; phaseReverted?: boolean; invalidatedDescendants?: InvalidatedDescendantRef[] }> {
   const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
   await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
@@ -389,10 +395,14 @@ export async function rejectTask(sessionId: string, taskId: string): Promise<{ r
     else phaseReverted = true
   }
   if (cleanupOk) clearOperation(sessionId, workspaceRoot)
-  return { recoveryPending: !cleanupOk, phaseReverted }
+  const invalidatedDescendants: InvalidatedDescendantRef[] = descendants.map(d => ({
+    taskId: d.id,
+    agentId: d.assignedAgentId ?? null,
+  }))
+  return { recoveryPending: !cleanupOk, phaseReverted, invalidatedDescendants }
 }
 
-export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<{ recoveryPending: boolean; phaseReverted?: boolean }> {
+export async function rollbackTask(sessionId: string, taskId: string, opts: { cascade?: boolean } = {}): Promise<{ recoveryPending: boolean; phaseReverted?: boolean; invalidatedDescendants?: InvalidatedDescendantRef[] }> {
   const { review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
   const projectDir = await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
@@ -544,5 +554,8 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     else phaseReverted = true
   }
   if (cleanupOk) clearOperation(sessionId, workspaceRoot)
-  return { recoveryPending: !cleanupOk, phaseReverted }
+  const invalidatedDescendants: InvalidatedDescendantRef[] = downstream
+    .filter(d => !affectedIds.includes(d.id))
+    .map(d => ({ taskId: d.id, agentId: d.assignedAgentId ?? null }))
+  return { recoveryPending: !cleanupOk, phaseReverted, invalidatedDescendants }
 }

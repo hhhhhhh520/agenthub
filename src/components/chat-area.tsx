@@ -755,6 +755,7 @@ export function ChatArea({
         onOpenChange={setEditDirOpen}
         onSaved={(nextDir) => {
           setSessionMeta(prev => prev ? { ...prev, projectDir: nextDir } : prev)
+          window.dispatchEvent(new Event('agenthub:project-dir-changed'))
         }}
       />
       <TaskRecoveryDialog
