@@ -127,6 +127,53 @@ describe('U14 workspace core', () => {
     expect(manifest).not.toHaveProperty('node_modules/dep/i.js')
   })
 
+  it('preserves safe .env template files (.env.example/.sample/.template) in baseline and task worktrees while excluding real .env secrets', async () => {
+    fs.writeFileSync(path.join(projectDir, '.gitignore'), '.env*\n!.env.example\n!.env.sample\n!.env.template\n!.env.*.example\n')
+    fs.writeFileSync(path.join(projectDir, '.env'), 'REAL_SECRET=do-not-leak\n')
+    fs.writeFileSync(path.join(projectDir, '.env.local'), 'LOCAL_SECRET=1\n')
+    fs.writeFileSync(path.join(projectDir, '.env.example'), 'API_BASE=http://127.0.0.1:8000\n')
+    fs.writeFileSync(path.join(projectDir, '.env.local.example'), 'LOCAL_DEMO=1\n')
+    fs.mkdirSync(path.join(projectDir, 'frontend'), { recursive: true })
+    fs.writeFileSync(path.join(projectDir, 'frontend', '.env.example'), 'VITE_API_BASE=http://127.0.0.1:8000\n')
+    fs.writeFileSync(path.join(projectDir, 'frontend', '.env.production'), 'PROD_SECRET=1\n')
+    fs.mkdirSync(path.join(projectDir, 'backend'), { recursive: true })
+    fs.writeFileSync(path.join(projectDir, 'backend', '.env'), 'DB_SECRET=1\n')
+    fs.writeFileSync(path.join(projectDir, 'backend', '.env.sample'), 'DB_URL=sqlite:///demo.db\n')
+    fs.writeFileSync(path.join(projectDir, 'backend', '.env.template'), 'PORT=8000\n')
+
+    const sessionId = sid()
+    const paths = await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+
+    const tracked = git(['ls-files'], paths.integration)
+      .split(/\r?\n/)
+      .map(s => s.trim())
+      .filter(Boolean)
+
+    // Real secret env files stay out of git commits
+    expect(tracked).not.toContain('.env')
+    expect(tracked).not.toContain('.env.local')
+    expect(tracked).not.toContain('frontend/.env.production')
+    expect(tracked).not.toContain('backend/.env')
+
+    // Safe template files MUST be committed into base/accepted
+    expect(tracked).toContain('.env.example')
+    expect(tracked).toContain('.env.local.example')
+    expect(tracked).toContain('frontend/.env.example')
+    expect(tracked).toContain('backend/.env.sample')
+    expect(tracked).toContain('backend/.env.template')
+
+    // Task worktrees receive safe template files but never secret .env files
+    const wt = await createTaskWorktree({ sessionId, taskId: 'fe-test', dependencies: [], projectDir, workspaceRoot })
+    expect(fs.readFileSync(path.join(wt.path, 'frontend', '.env.example'), 'utf8')).toBe('VITE_API_BASE=http://127.0.0.1:8000\n')
+    expect(fs.readFileSync(path.join(wt.path, '.env.example'), 'utf8')).toBe('API_BASE=http://127.0.0.1:8000\n')
+    expect(fs.readFileSync(path.join(wt.path, 'backend', '.env.sample'), 'utf8')).toBe('DB_URL=sqlite:///demo.db\n')
+    expect(fs.readFileSync(path.join(wt.path, 'backend', '.env.template'), 'utf8')).toBe('PORT=8000\n')
+    expect(fs.existsSync(path.join(wt.path, '.env'))).toBe(false)
+    expect(fs.existsSync(path.join(wt.path, '.env.local'))).toBe(false)
+    expect(fs.existsSync(path.join(wt.path, 'frontend', '.env.production'))).toBe(false)
+    expect(fs.existsSync(path.join(wt.path, 'backend', '.env'))).toBe(false)
+  })
+
   it('creates task worktrees from accepted and cherry-picks dependency commits', async () => {
     fs.writeFileSync(path.join(projectDir, 'index.ts'), 'export const x=1\n')
     const sessionId = sid()

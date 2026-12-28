@@ -104,6 +104,8 @@ export interface CompilePlanInput {
   requestText: string
   specText?: string
   agents: AgentCapabilityInput[]
+  /** Pre-existing relative file paths already on disk in brownfield repositories. */
+  existingFiles?: readonly string[]
   /** Defaults to true for architect plans; can be false for lightweight non-spec fallback. */
   requireCodeAcceptanceCommands?: boolean
 }
@@ -330,7 +332,6 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
 
   // Map raw task IDs to UUIDs while validating uniqueness.
   const idMap = new Map<string, string>()
-  const rawKeyByUuid = new Map<string, string>()
   for (const rawTask of rawPlan.tasks) {
     const rawKey = String(rawTask.id)
     if (idMap.has(rawKey)) {
@@ -343,7 +344,6 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     }
     const uuid = crypto.randomUUID()
     idMap.set(rawKey, uuid)
-    rawKeyByUuid.set(uuid, rawKey)
   }
 
   const draftTasks: Array<{
@@ -617,7 +617,7 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     }
 
     // Acceptance-command satisfiability: each command must be satisfiable from
-    // this task's + its dependency closure's declared files.
+    // this task's + its dependency closure's declared files (or pre-existing workspace files).
     for (const d of draftTasks) {
       const closureIds = [d.scheduled.id, ...(ancestors.get(d.scheduled.id) ?? [])]
       const closureDeclaredFiles = closureIds.flatMap(id => draftById.get(id)?.scheduled.declaredFiles ?? [])
@@ -625,6 +625,7 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
         taskId: d.rawKey,
         commands: d.contract.acceptance.commands,
         closureDeclaredFiles,
+        existingFiles: input.existingFiles,
         techStack,
       }))
     }
@@ -774,7 +775,6 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     }
   })
 
-  void rawKeyByUuid
   return {
     ok: true,
     plan: {

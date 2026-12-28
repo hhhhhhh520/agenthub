@@ -2,7 +2,9 @@
 
 import { CheckCircle2, MessageSquare, Play, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { TEAM_REVIEW_PROMPT } from './plan-confirm-card'
+import { PLAN_APPROVE_BUTTON_LABEL, TEAM_REVIEW_PROMPT } from './plan-confirm-card'
+
+export const RESUME_EXECUTION_BUTTON_LABEL = '断点继续执行'
 
 export interface ContextActionBarProps {
   awaitingInput: string | null
@@ -74,7 +76,7 @@ export function ContextActionBar({
             onClick={() => onQuickAction('确认执行')}
           >
             <Play className="h-3.5 w-3.5" />
-            批准并开始执行
+            {PLAN_APPROVE_BUTTON_LABEL}
           </Button>
         </div>
       </div>
@@ -109,7 +111,7 @@ export function ContextActionBar({
           onClick={() => onQuickAction('继续执行')}
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          断点继续执行
+          {RESUME_EXECUTION_BUTTON_LABEL}
         </Button>
       </div>
     )

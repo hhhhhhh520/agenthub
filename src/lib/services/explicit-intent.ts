@@ -74,8 +74,8 @@ export function isCreateAgentIntent(message: string): boolean {
   return false
 }
 
-const EXPLICIT_RESUME_EXECUTION_RE = /^(?:继续执行|继续|继续跑|恢复执行|开始执行|按计划执行|执行剩余任务|执行任务|resume|continue|execute)[\s，。！!]*$/i
-const EXPLICIT_CONFIRM_EXECUTION_RE = /^(?:确认执行|确认开始执行|确认开始|确认方案(?:并执行)?|确认无误|确认，?开始执行|批准执行|approve|approved|confirm(?:\s+execution)?)[\s，。！!]*$/i
+const EXPLICIT_RESUME_EXECUTION_RE = /^(?:继续执行|继续|继续跑|断点继续(?:执行)?|恢复执行|开始执行|按计划执行|执行剩余任务|执行任务|resume|continue|execute)[\s，。！!]*$/i
+const EXPLICIT_CONFIRM_EXECUTION_RE = /^(?:确认(?:并)?(?:开始)?执行|确认开始|确认方案(?:并执行)?|确认无误|确认，?开始执行|同意(?:并)?(?:开始)?执行|批准(?:并)?(?:开始)?执行|approve|approved|confirm(?:\s+execution)?)[\s，。！!]*$/i
 
 export function isExplicitResumeExecutionIntent(message: string): boolean {
   return EXPLICIT_RESUME_EXECUTION_RE.test((message || '').trim())

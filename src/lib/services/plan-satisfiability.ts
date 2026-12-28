@@ -143,6 +143,8 @@ export function checkTaskAcceptanceSatisfiability(input: {
   commands: TaskContractCommand[]
   /** Declared files of this task plus all transitive dependencies. */
   closureDeclaredFiles: string[]
+  /** Pre-existing relative file paths already present in the workspace (brownfield repos). */
+  existingFiles?: readonly string[]
   techStack?: string
 }): SatisfiabilityError[] {
   if (input.commands.length === 0) return []
@@ -157,7 +159,9 @@ export function checkTaskAcceptanceSatisfiability(input: {
   }
 
   const declaredNorm = input.closureDeclaredFiles.map(normalizePath).filter(Boolean)
-  const declaredSet = new Set(declaredNorm)
+  const existingNorm = (input.existingFiles ?? []).map(normalizePath).filter(Boolean)
+  const availableSet = new Set([...declaredNorm, ...existingNorm])
+  const availableNorm = [...availableSet]
   const techStackMentionsVite = /(?:^|[^a-z])vite(?:[^a-z]|$)/i.test(input.techStack || '')
 
   for (const cmd of input.commands) {
@@ -170,46 +174,46 @@ export function checkTaskAcceptanceSatisfiability(input: {
     const prefix = cwd === '.' ? '' : `${cwd}/`
 
     if (cwd !== '.') {
-      const hasCwdPath = declaredNorm.some(f => f.startsWith(prefix))
+      const hasCwdPath = availableNorm.some(f => f.startsWith(prefix))
       if (!hasCwdPath) {
         push(
           'UNSATISFIABLE_ACCEPTANCE_COMMAND',
-          `任务 #${input.taskId} 的验收命令 [${kind.label}] 指定 cwd="${cmd.cwd || normalizedPrefixDir}"，但任务及其依赖闭包未声明该目录下任何文件`,
+          `任务 #${input.taskId} 的验收命令 [${kind.label}] 指定 cwd="${cmd.cwd || normalizedPrefixDir}"，但工作区与任务依赖闭包均不存在该目录下的任何文件`,
         )
       }
     }
 
     if (kind.isTest && kind.testEcosystem) {
-      const candidates = declaredNorm.filter(f => cwd === '.' || f.startsWith(prefix))
+      const candidates = availableNorm.filter(f => cwd === '.' || f.startsWith(prefix))
       const hasMatchingTest = candidates.some(f => isTestArtifactForEcosystem(f, kind.testEcosystem!))
       if (!hasMatchingTest) {
         const sample = kind.testEcosystem === 'python' ? 'tests/test_*.py' : '*.test.ts / *.spec.tsx'
         push(
           'UNSATISFIABLE_ACCEPTANCE_COMMAND',
-          `任务 #${input.taskId} 的验收命令 [${kind.label}] 需要 ${kind.testEcosystem === 'python' ? 'Python' : 'JS/TS'} 测试文件（${sample}），但任务及其依赖闭包${cwd === '.' ? '' : `在 cwd="${cwd}" 下`}未声明任何对应测试文件`,
+          `任务 #${input.taskId} 的验收命令 [${kind.label}] 需要 ${kind.testEcosystem === 'python' ? 'Python' : 'JS/TS'} 测试文件（${sample}），但工作区与任务依赖闭包${cwd === '.' ? '' : `在 cwd="${cwd}" 下`}均未找到对应测试文件`,
         )
       }
     }
 
     if (kind.isBuild) {
       const packageJson = `${prefix}package.json`
-      if (!declaredSet.has(packageJson)) {
+      if (!availableSet.has(packageJson)) {
         push(
           'UNSATISFIABLE_ACCEPTANCE_COMMAND',
-          `任务 #${input.taskId} 的验收命令 [${kind.label}] 需要先声明 ${packageJson}`,
+          `任务 #${input.taskId} 的验收命令 [${kind.label}] 需要 ${packageJson}（工作区未存在且任务依赖闭包未声明）`,
         )
       }
       // Scope Vite `index.html` requirement to actual Vite / frontend directories so
       // a full-stack TS project's `backend` `npm run build` is never forced to declare `backend/index.html`.
-      const cwdFiles = declaredNorm.filter(f => cwd === '.' ? !f.includes('/') || FRONTEND_FILE_HINT_RE.test(f) : f.startsWith(prefix))
+      const cwdFiles = availableNorm.filter(f => cwd === '.' ? !f.includes('/') || FRONTEND_FILE_HINT_RE.test(f) : f.startsWith(prefix))
       const cwdLooksFrontendOrVite = FRONTEND_CWD_HINT_RE.test(cwd)
         || cwdFiles.some(f => FRONTEND_FILE_HINT_RE.test(f))
       if (kind.isViteBuild || (techStackMentionsVite && cwdLooksFrontendOrVite)) {
         const indexHtml = `${prefix}index.html`
-        if (!declaredSet.has(indexHtml)) {
+        if (!availableSet.has(indexHtml)) {
           push(
             'UNSATISFIABLE_ACCEPTANCE_COMMAND',
-            `任务 #${input.taskId} 的 Vite 构建验收命令 [${kind.label}] 需要声明入口文件 ${indexHtml}`,
+            `任务 #${input.taskId} 的 Vite 构建验收命令 [${kind.label}] 需要入口文件 ${indexHtml}（工作区未存在且任务依赖闭包未声明）`,
           )
         }
       }

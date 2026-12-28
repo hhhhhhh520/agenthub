@@ -6,6 +6,9 @@ import {
   isExplicitResumeExecutionIntent,
   resolveExplicitIntentAction,
 } from '@/lib/services/explicit-intent'
+import { isExplicitPlanApproval } from '@/lib/services/alignment/plan-protocol'
+import { PLAN_APPROVE_BUTTON_LABEL } from '@/components/chat/plan-confirm-card'
+import { RESUME_EXECUTION_BUTTON_LABEL } from '@/components/chat/context-action-bar'
 
 describe('Phase 2.10 P0: explicit intent classifier', () => {
   it('classifies create-agent intents while rejecting business app development prompts', () => {
@@ -15,16 +18,31 @@ describe('Phase 2.10 P0: explicit intent classifier', () => {
     expect(classifyExplicitIntent('帮我创建一个语音助手项目，包含前端和后端接口')).toBeNull()
   })
 
-  it('classifies explicit resume/confirm execution commands', () => {
+  it('classifies explicit resume/confirm execution commands including UI button labels', () => {
     expect(classifyExplicitIntent('继续执行')).toBe('resume_execution')
     expect(classifyExplicitIntent('继续')).toBe('resume_execution')
+    expect(classifyExplicitIntent('断点继续执行')).toBe('resume_execution')
     expect(classifyExplicitIntent('resume')).toBe('resume_execution')
     expect(classifyExplicitIntent('确认执行')).toBe('confirm_execution')
     expect(classifyExplicitIntent('确认方案并执行')).toBe('confirm_execution')
+    expect(classifyExplicitIntent('批准并开始执行')).toBe('confirm_execution')
+    expect(classifyExplicitIntent('同意并开始执行')).toBe('confirm_execution')
+    expect(classifyExplicitIntent('批准并执行')).toBe('confirm_execution')
+    expect(classifyExplicitIntent('确认并开始执行')).toBe('confirm_execution')
+    expect(classifyExplicitIntent('不批准并开始执行')).toBeNull()
+    expect(classifyExplicitIntent('批准并开始执行？')).toBeNull()
     expect(classifyExplicitIntent('再帮我看看这个接口')).toBeNull()
     expect(isExplicitResumeExecutionIntent('继续执行。')).toBe(true)
+    expect(isExplicitResumeExecutionIntent('断点继续执行！')).toBe(true)
     expect(isExplicitResumeExecutionIntent('确认执行')).toBe(false)
     expect(isExplicitConfirmExecutionIntent('确认执行！')).toBe(true)
+    expect(isExplicitConfirmExecutionIntent('批准并开始执行！')).toBe(true)
+  })
+
+  it('keeps UI action button labels aligned with plan approval and explicit intent guards', () => {
+    expect(isExplicitPlanApproval(PLAN_APPROVE_BUTTON_LABEL)).toBe(true)
+    expect(classifyExplicitIntent(PLAN_APPROVE_BUTTON_LABEL)).toBe('confirm_execution')
+    expect(classifyExplicitIntent(RESUME_EXECUTION_BUTTON_LABEL)).toBe('resume_execution')
   })
 })
 

@@ -7,6 +7,8 @@ import { Badge } from '@/components/ui/badge'
 import { MarkdownMessage } from '@/components/markdown-message'
 import type { ParsedPlanMessage } from '@/lib/plan-message-parser'
 
+export const PLAN_APPROVE_BUTTON_LABEL = '批准并开始执行'
+
 export const TEAM_REVIEW_PROMPT =
   '@所有人 请结合各自职责（前端/后端/测试），针对上述架构方案与任务计划做一轮简短只读评审：只列出关键接口风险、边界遗漏或兼容性隐患，不要修改或写入任何代码文件。'
 
@@ -185,7 +187,7 @@ export function PlanConfirmCard({
                 className="h-7 px-3.5 text-xs rounded-full gap-1"
               >
                 <Play className="h-3.5 w-3.5" />
-                批准并开始执行
+                {PLAN_APPROVE_BUTTON_LABEL}
               </Button>
             )}
           </div>

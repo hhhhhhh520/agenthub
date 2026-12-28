@@ -18,7 +18,7 @@ import { saveSessionArchitecture } from '@/lib/contracts/session-artifacts'
 import { buildProjectMemoryPromptBlock } from '@/lib/contracts/project-memory'
 import { expirePendingSteerNotes } from '@/lib/contracts/session-steer'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
-import { readProjectSpecIfPresent } from '../project-spec'
+import { listExistingProjectFiles, readProjectSpecIfPresent } from '../project-spec'
 import type { AgentConfig } from '@/lib/adapter/types'
 import type { SendEvent } from '../review'
 import {
@@ -82,6 +82,7 @@ export async function handleArchitectPlan(
     const session = await prisma.session.findUnique({ where: { id: sessionId } })
     const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
     const specInfo = readProjectSpecIfPresent(session?.projectDir)
+    const existingFiles = listExistingProjectFiles(session?.projectDir)
     const specText = specInfo?.text
     const specPath = specInfo?.relativePath
     const projectMemory = buildProjectMemoryPromptBlock({
@@ -128,6 +129,7 @@ export async function handleArchitectPlan(
             requestText: originalRequest,
             specText,
             agents,
+            existingFiles,
           })
           if (compiled.ok) {
             architectureSummary = architectureMd || preservedArchText

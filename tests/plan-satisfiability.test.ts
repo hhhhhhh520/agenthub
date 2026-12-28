@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compilePlan } from '@/lib/services/plan-compiler'
@@ -8,7 +8,7 @@ import {
   buildArchitectRepairPrompt,
   MAX_SPEC_PROMPT_CHARS,
 } from '@/lib/services/architect-plan-prompts'
-import { readProjectSpecIfPresent } from '@/lib/services/project-spec'
+import { listExistingProjectFiles, readProjectSpecIfPresent } from '@/lib/services/project-spec'
 import {
   isPathInAllowedScopes,
   normalizeScopePattern,
@@ -430,5 +430,137 @@ describe('Phase 2.10 P0: spec prompt limit lifted to 32k with explicit file poin
     const prompt = buildArchitectPlanPrompt({ requestText: '实现前后端应用', agents: AGENTS })
     expect(prompt).toContain('TASK_TOO_LARGE')
     expect(prompt).toContain('业务功能任务建议 ≤6 个源文件')
+    expect(prompt).toContain('存量仓库严禁把无需修改的既有文件写入 declared_files')
+  })
+})
+
+describe('Brownfield existing-file awareness in plan satisfiability', () => {
+  let tempDir = ''
+  afterEach(() => {
+    if (tempDir) rmSync(tempDir, { recursive: true, force: true })
+    tempDir = ''
+  })
+
+  it('satisfies Vite npm run build and npm test from existingFiles without forcing untouched frontend/index.html or frontend/package.json into declared_files', () => {
+    const res = compilePlan({
+      requestText: '在现有 React + Vite 前端新增面试历史列表组件',
+      agents: AGENTS,
+      existingFiles: [
+        'frontend/package.json',
+        'frontend/index.html',
+        'frontend/vite.config.js',
+        'frontend/tests/port-consistency.test.mjs',
+      ],
+      rawPlan: {
+        techStack: 'React + Vite + TypeScript',
+        requirements: [{ id: 'req-fe', summary: '新增面试历史列表组件', kind: 'frontend' }],
+        tasks: [{
+          id: 1,
+          requirementIds: ['req-fe'],
+          description: '新增 InterviewHistoryList 组件与测试',
+          assignedAgent: '前端工程师',
+          dependencies: [],
+          declared_files: ['frontend/src/components/InterviewHistoryList.tsx'],
+          acceptance_commands: [
+            { cwd: 'frontend', command: 'npm', args: ['test'], timeoutMs: 60_000, required: true },
+            { cwd: 'frontend', command: 'npm', args: ['run', 'build'], timeoutMs: 60_000, required: true },
+          ],
+        }],
+      },
+    })
+    expect(res.ok, JSON.stringify(!res.ok ? res.errors : [])).toBe(true)
+  })
+
+  it('still rejects Vite build when existingFiles has package.json + vite.config.js but lacks index.html', () => {
+    const res = compilePlan({
+      requestText: '在现有 React + Vite 前端新增组件',
+      agents: AGENTS,
+      existingFiles: [
+        'frontend/package.json',
+        'frontend/vite.config.js',
+      ],
+      rawPlan: {
+        techStack: 'React + Vite + TypeScript',
+        requirements: [{ id: 'req-fe', summary: '前端组件', kind: 'frontend' }],
+        tasks: [{
+          id: 1,
+          requirementIds: ['req-fe'],
+          description: '修改 App.tsx',
+          assignedAgent: '前端工程师',
+          dependencies: [],
+          declared_files: ['frontend/src/App.tsx'],
+          acceptance_commands: [
+            { cwd: 'frontend', command: 'npm', args: ['run', 'build'], timeoutMs: 60_000, required: true },
+          ],
+        }],
+      },
+    })
+    expect(res.ok).toBe(false)
+    if (!res.ok) {
+      expect(res.errors.some(e => e.code === 'UNSATISFIABLE_ACCEPTANCE_COMMAND' && e.message.includes('frontend/index.html'))).toBe(true)
+    }
+  })
+
+  it('matches test ecosystem strictly for existingFiles (existing Python tests satisfy pytest but not npm test)', () => {
+    const pyOk = compilePlan({
+      requestText: '扩展现有 FastAPI 面试接口',
+      agents: AGENTS,
+      existingFiles: ['backend/app/main.py', 'backend/tests/test_legacy.py'],
+      rawPlan: {
+        techStack: 'Python FastAPI',
+        requirements: [{ id: 'req-be', summary: 'FastAPI 接口扩展', kind: 'backend' }],
+        tasks: [backendTask({
+          declared_files: ['backend/app/services/interview.py'],
+          acceptance_commands: [{ cwd: 'backend', command: 'pytest', args: ['-q'], timeoutMs: 60_000, required: true }],
+        })],
+      },
+    })
+    expect(pyOk.ok, JSON.stringify(!pyOk.ok ? pyOk.errors : [])).toBe(true)
+
+    const mismatch = compilePlan({
+      requestText: '扩展现有前端并跑 npm test',
+      agents: AGENTS,
+      existingFiles: ['frontend/package.json', 'frontend/tests/test_python_only.py'],
+      rawPlan: {
+        techStack: 'React + TypeScript + Vite',
+        requirements: [{ id: 'req-fe', summary: '前端改动', kind: 'frontend' }],
+        tasks: [{
+          id: 1,
+          requirementIds: ['req-fe'],
+          description: '修改前端组件',
+          assignedAgent: '前端工程师',
+          dependencies: [],
+          declared_files: ['frontend/src/App.tsx'],
+          acceptance_commands: [{ cwd: 'frontend', command: 'npm', args: ['test'], timeoutMs: 60_000, required: true }],
+        }],
+      },
+    })
+    expect(mismatch.ok).toBe(false)
+    if (!mismatch.ok) {
+      expect(mismatch.errors.some(e => e.code === 'UNSATISFIABLE_ACCEPTANCE_COMMAND' && e.message.includes('JS/TS 测试文件'))).toBe(true)
+    }
+  })
+
+  it('listExistingProjectFiles scans brownfield workspace BFS-first and skips node_modules/.git/__pycache__', () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'agenthub-existing-files-'))
+    mkdirSync(join(tempDir, 'frontend', 'src'), { recursive: true })
+    mkdirSync(join(tempDir, 'frontend', 'node_modules', 'pkg'), { recursive: true })
+    mkdirSync(join(tempDir, 'backend', '__pycache__'), { recursive: true })
+    mkdirSync(join(tempDir, '.git'), { recursive: true })
+    writeFileSync(join(tempDir, 'README.md'), 'hi\n')
+    writeFileSync(join(tempDir, 'frontend', 'package.json'), '{}\n')
+    writeFileSync(join(tempDir, 'frontend', 'index.html'), '<html></html>\n')
+    writeFileSync(join(tempDir, 'frontend', 'src', 'App.tsx'), 'export {}\n')
+    writeFileSync(join(tempDir, 'frontend', 'node_modules', 'pkg', 'index.js'), 'skip\n')
+    writeFileSync(join(tempDir, 'backend', '__pycache__', 'mod.pyc'), 'skip\n')
+    writeFileSync(join(tempDir, '.git', 'HEAD'), 'ref: refs/heads/master\n')
+
+    const found = listExistingProjectFiles(tempDir)
+    expect(found).toContain('README.md')
+    expect(found).toContain('frontend/package.json')
+    expect(found).toContain('frontend/index.html')
+    expect(found).toContain('frontend/src/App.tsx')
+    expect(found.some(f => f.includes('node_modules') || f.includes('__pycache__') || f.startsWith('.git'))).toBe(false)
+    expect(listExistingProjectFiles(join(tempDir, 'nonexistent'))).toEqual([])
   })
 })
