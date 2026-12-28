@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-27）：**208 个测试文件（206 passed / 2 skipped）/ 1,820 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-27）：**210 个测试文件（208 passed / 2 skipped）/ 1,845 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -44,6 +44,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `reconcile.test.ts`、`startup-reconcile.test.ts`、`chat-recovery-route.test.ts`
 - `session-lock.test.ts`、`chat-lock-release.test.ts`、`session-stop-delete.test.ts`
 - `chassis-batch-a.test.ts`、`chassis-batch-b.test.ts`、`chassis-batch-c.test.ts`（30 项底盘对抗审查回归锁死）
+- `workflow-logic-guards.test.ts`（6 项主流程逻辑漏洞防回归：开始对话合法类型、对齐工作目录隔离与自动分配独立项目目录、`regenerate` 回溯前序提问与计划/任务禁覆写、`ProcessRegistry` 存活权限索引、未过 `verify-*` 提前合入门禁）
 - `task-conditional-write.test.ts`
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
 - `u14-blocked-upstream-rollback.test.ts`、`cross-stack-contract-and-skeleton.test.ts`、`runner-bus-semaphore.test.ts`
@@ -90,7 +91,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 代表文件：
 
 - `ui-regression-guards.test.ts`
-- `task-dag-layout.test.ts`、`plan-message-parser.test.ts`、`diff-parser.test.ts`、`quiet-studio-p1.test.ts` — 纯 SVG 任务 DAG 拓扑布局与传递边折叠、架构师计划展示层确认卡与 MCP 零冗余告警、宽屏分栏 Diff 解析、批次播报卡摘要与 DAG 运行中节点实时工具流映射
+- `task-dag-layout.test.ts`、`plan-message-parser.test.ts`、`diff-parser.test.ts`、`quiet-studio-p1.test.ts`、`daily-ux-polish.test.ts` — 纯 SVG 任务 DAG 拓扑布局与传递边折叠、架构师计划展示层确认卡与 MCP 零冗余告警、宽屏分栏 Diff 解析、批次播报卡摘要与 DAG 运行中节点实时工具流映射、日常桌面工作流（草稿/建群直发、动态标题与后台桌面通知、命令/@提及键盘导航、中文输入法防误发与粘贴/拖拽附件）
 - `markdown-message.test.ts`、`message-parser.test.ts`
 - `session-header.test.ts`、`session-list.test.ts`
 - `task-card.test.ts`、`task-board.test.ts`、`task-timing.test.ts`、`task-poller.test.ts`

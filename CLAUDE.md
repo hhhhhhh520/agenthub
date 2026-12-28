@@ -19,17 +19,17 @@ src/
 ├── proxy.ts               # 可选局域网门禁（AGENTHUB_ACCESS_TOKEN / _READONLY_TOKEN）
 ├── app/(dashboard)/       # /、/agents、/projects、/analytics、/team；另有 /chat、/login
 ├── app/api/               # REST & SSE API（auth / team / sessions / agents / providers / config / analytics）
-├── components/            # chat-area + chat/*(plan-confirm-card/context-action-bar/batch-broadcast-card/steer-queue-bar) / agent-panel(+parts) / task-{card,dag-graph,diff-dialog} / dag-node-live-inspector / accept-all-dialog / session-runs-drawer / project-memory-drawer / team/* / ui/
+├── components/            # chat-area + chat/* / agent-panel / task-{card,dag-graph,diff-dialog} / accept-all-dialog / drawers / team/* / ui/
 ├── lib/
 │   ├── adapter/           # ACP 唯一接法（acp-* / process-registry / process-tree / opencode-* / claude-code-env）
-│   ├── contracts/         # L0 纯契约（契约/规格/证明/账本/队列/记忆/插话/拓扑合入/门禁/团队配置/Webhook/环境清洗，零 DB/子进程）
+│   ├── contracts/         # L0 纯契约（契约/规格/证明/账本/队列/记忆/插话/合入/门禁/团队/Webhook/环境清洗，零 DB/子进程）
 │   ├── execution/         # u14-pipeline + u14/* / pipeline（off 逃生门）/ code-skeleton / proof-fingerprint / audit / quality-gates / verification*
 │   ├── orchestrator/      # index + llm-gateway / planner / agent-executor / dependency-budget / state-machine / prompts / decision-llm / timeout / scheduler
 │   ├── services/          # chat-router / explicit-intent / alignment/* / plan-compiler* / task-proof / review / reconcile / cli-session / shadow-git / event-log / session-runner / webhook-dispatch
 │   ├── u14/               # lifecycle / workspace / node-modules / git / actions / accept-all / review / reconcile / config
 │   └── hooks/             # use-chat / use-sessions / use-chat-fab / use-mounted
 └── mcp-server/            # stdio MCP（read_artifact / list_files / list_tasks / post_message / read_messages / submit_task_result）
-scripts/windows/           # Windows 一键静默启停、Edge --app 桌面快捷方式（.ps1 须 UTF-8 BOM）与品牌 .ico
+scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.ps1 须 UTF-8 BOM）与品牌 .ico
 ```
 
 ## CI 与平台门禁
@@ -44,8 +44,8 @@ scripts/windows/           # Windows 一键静默启停、Edge --app 桌面快�
 
 - **Prisma v7**：必传 `@prisma/adapter-libsql`；导入 `@/generated/prisma/client`；`db.ts` 与 `mcp-server/index.ts` 设 `PRAGMA foreign_keys=ON` 与 `PRAGMA busy_timeout=5000`；schema 变更用 `npx prisma db push`（**禁 `migrate dev`**）。
 - **Next.js 16**：动态路由 `params` 是 `Promise` 必 `await`；客户端组件禁 runtime-import 含 `node:fs` 的 L0 模块；暗色走 `next-themes`，Toast 走 `sonner`。
-- **禁改 `Message.rawContent` 历史系统文案**：协议/提示变更在 `src/lib/system-events.ts` 或纯展示解析（`plan-message-parser.ts`）做改写（唯一覆盖用户路径为 `chat/route.ts` 的 `regenerate`）。
-- **成员状态与隐私**：用 per-session `SessionMember.status`（禁写 `Agent.status`）；Session GET/PUT/list 必 `omit: { decisionTrace: true }`，仅经 `/process` 暴露。
+- **禁改 `Message.rawContent` 历史系统文案**：协议/提示变更在 `src/lib/system-events.ts` 或纯展示解析（`plan-message-parser.ts`）改写；`regenerate` 为唯一覆写路径且经 `message-regenerate.ts` 禁覆写绑定 `taskId`/`plan-` 的消息、必回溯前序用户提问。
+- **成员状态与隐私**：用 per-session `SessionMember.status`（禁写 `Agent.status`）；Session GET/PUT/list 必 `omit: { decisionTrace: true }`（仅经 `/process` 暴露），`GET /api/sessions/[id]` 同时返回 `isRunning` 与存活 `pendingPermissions`。
 
 ## ACP 适配器与进程生命周期红线
 
@@ -53,7 +53,7 @@ scripts/windows/           # Windows 一键静默启停、Edge --app 桌面快�
 - **平台隔离**：Claude 走 `_meta.claudeCode.options`（禁宿主 `CLAUDE.md`、`baseUrl` 过 `assertSafeBaseUrl`）；OpenCode 走 `OPENCODE_CONFIG_CONTENT`（常出 `permission`、后台默认拒写；默认 `XDG_CONFIG_HOME` 隔离，`AGENTHUB_OPENCODE_INHERIT_USER_CONFIG=on` 逃生门；`set_mode('agenthub')` 短重试）；Codex 走 `CODEX_CONFIG`（方案 C 仅策略提示，不宣称等价）。
 - **权限、重试与子进程**：三助手支持 `default`/`auto`（`allow_once`）；严格模式 fail-closed；单 Agent 透传 `tools`；`spawn` 必挂 `once('error')`，`AcpAdapter` 单调 `disposed`、副作用前崩溃重试 2 次/空闲 1 次；子进程经 `buildSanitizedChildEnv()` 剥离 `NODE_ENV`/`DATABASE_URL`/`PORT`/`HOSTNAME`/`NEXT_*`/`AGENTHUB_*`；Windows 验收优先直调 Node JS 入口，回退 `cmd.exe` 带 `windowsVerbatimArguments: true` 并拒 `%`。
 - **ProcessRegistry 与单例**：进程级 Map/Set 挂 `globalThis`；外部 ACP 标 `state:'working'`，溢出禁杀活跃项；Windows Stop 死父 exit-128 走带 `CreationDate` 窗口的 `terminateProcessTreeConfirmed`；`terminateProcessesForTask` 仅匹配 UUID/≥16 位 taskId 并排除祖先链；`respondPermissionByRequestId` 校验 `ownerSessionId`/`behavior`。
-- **UX 身份与快通道**：systemPrompt 经 `buildAgentSystemPrompt()`；`runDiscussion` 必传 `systemPrompt`/`chatSessionId`/`agentId`/`workDir`（不注 MCP）；`reviewResult` 绑 `ownerChatSessionId` 与 `TIMEOUT.MONITORING`；改名/改 prompt/换平台调 `invalidateAgentCliSessions()`；禁回落 `process.cwd()`。`decision-llm.ts` 固定 `enable_thinking: false`、接取消、全 Key 脱敏、失败上抛；禁硬编码模型 fallback；`callLLM*` 遇 `error` chunk 抛异常。
+- **UX 身份与快通道**：systemPrompt 经 `buildAgentSystemPrompt()`；`runDiscussion` 必传 `systemPrompt`/`chatSessionId`/`agentId`/`workDir`（不注 MCP）；`reviewResult` 绑 `ownerChatSessionId` 与 `TIMEOUT.MONITORING`；改名/改 prompt/换平台调 `invalidateAgentCliSessions()`；对齐与对话禁回落 `process.cwd()`（走 `alignment/work-dir.ts` 或 `useDefaultWorkspace` 自动目录）。`decision-llm.ts` 固定 `enable_thinking: false`、接取消、全 Key 脱敏、失败上抛；禁硬编码模型 fallback；`callLLM*` 遇 `error` chunk 抛异常。
 - **MCP 与路径**：MCP 经 `process.execPath` + 依赖内 `tsx`（`/*turbopackIgnore: true*/`）直启并透传 `AGENTHUB_TASK_ID`/`AGENTHUB_WORKSPACE_ROOT`；`read_artifact` 强检 `isPathSafe`+`isSensitivePath`+2MB，`list_files` 跳过 `node_modules`/`.git` 限 500；`isSensitivePath` 任意层级小写匹配；`isWithin` 兼容 Windows 盘符根。
 
 ## 状态机、执行与并发不变量
@@ -64,9 +64,9 @@ scripts/windows/           # Windows 一键静默启停、Edge --app 桌面快�
 - **U14 与可信交付**：
   - U14 默认开启（`AGENTHUB_U14_ISOLATION=off` 逃生门）；`pending → in_progress → reviewing → completed` 经 `verifyTaskProof` 落盘 `proof.json` 才标 `completed`（JSON 提取走 `contracts/json-extract.ts`）。
   - 跨栈失败按 `VERIFY_TARGETS` / `blocked_reason` 定向重置失配上游（拒触已 `accepted`、2B 按 trace 计预算）；并行前后端须共享前置契约（`MISSING_CROSS_STACK_CONTRACT`）并注入代码骨架；`SessionRunner` + `SessionEventBus` 与 SSE 解耦（`/events?live=1` 含 30s 终态重放，`cancel()` 清轮询），并发受 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 `3`）控制。
-  - **计划、记忆与验收**：Plan Compiler 派生 `###`/编号 `##` 需求（`spec-1..spec-N`）、校验验收可满足性与路径安全、并行 `allowedScopes`↔`declaredFiles` 互斥、`>16` 报 `TASK_TOO_LARGE`；默认 `schemaMode=soft`；CommonMark 围栏落盘 `architecture.md`；依赖骨架优先（12k 上限）；`.agenthub/{MEMORY.md,skills/*.md}` 与外置 `lessons.jsonl` 按预算注入（禁读宿主 `~/.claude`）；非 verify 禁自起 dev server/截图，前端 `verify-*` 注入 `scripts/browser-smoke.mjs`。
-  - **独立通道、账本、插话与通知**：MCP `submit_task_result` 落盘 `proofs/<sid>/<tid>.result.json`（通过后跳过文本 `[schema 警告]`，2B 优先读 `blocked_targets`）；`runs/<sid>/attempts.jsonl` 记用量与预算熔断；`queue-state.json` 30s 续租/90m 上限；无锁 `/steer` 注入 `<mid_flight_steer>`；终态异步推飞书/钉钉/Slack Webhook（8s 超时降级）。
-  - **事务与清理**：`acceptTask`/`rejectTask`/`acceptedTaskIds` 强检 `status==='completed'`，回退/重做/阻塞置 review `invalidated`；Accept 从合并 `HEAD` 写盘+回滚备份，`acceptAllTasks` 复用 `acceptTask`（`new_branch` 预检干净工作区、失败删空分支）；Rollback 重建 `accepted`；Proof 失败增量修复、同指纹两连败止损；`commitTaskChanges` 必传 `baseSha`；销毁统一走 `u14/lifecycle.ts`；5min 重置受 `!isSessionLocked && !isSessionRunning` 保护。
+  - **计划、记忆与验收**：Plan Compiler 派生 `###`/编号 `##` 需求（`spec-1..N`）、校验收可满足性与路径安全、并行 `allowedScopes`↔`declaredFiles` 互斥、`>16` 报 `TASK_TOO_LARGE`；默认 `schemaMode=soft`；CommonMark 围栏落盘 `architecture.md`；依赖骨架优先（12k 上限）；`.agenthub/{MEMORY.md,skills/*.md}` 与 `lessons.jsonl` 按预算注入（禁读 `~/.claude`）；非 verify 禁自起服务/截图，前端 `verify-*` 注入 `browser-smoke.mjs`。
+  - **通道、账本、插话与通知**：MCP `submit_task_result` 落盘 `proofs/<sid>/<tid>.result.json`（过审跳文本警告，2B 优先读 `blocked_targets`）；`attempts.jsonl` 记用量与预算熔断；`queue-state.json` 30s 续租/90m 上限；无锁 `/steer` 注入 `<mid_flight_steer>`；终态异步推 Webhook（8s 超时降级）。
+  - **事务与清理**：`acceptTask`/`rejectTask`/`acceptedTaskIds` 强检 `status==='completed'`，回退/重做/阻塞置 `invalidated`；未过 `verify-*` 经 `review-readiness.ts` 对提前合入加确认门禁；Accept 从合并 `HEAD` 写盘+回滚备份，`acceptAllTasks` 复用 `acceptTask`（`new_branch` 预检干净、失败删空分支）；Rollback 重建 `accepted`；Proof 失败增量修复、同指纹两连败止损；`commitTaskChanges` 必传 `baseSha`；销毁统一走 `u14/lifecycle.ts`；5min 重置受 `!isSessionLocked && !isSessionRunning` 保护。
 - **Session Lock 与取消**：写消息/任务 POST 路由必经 `acquireSessionLock(sessionId)`（60s 429，`lockHandedOff` + `finally` 释放）；例外：`/stop`、`/permission`、`/steer` 不等锁。**HTTP 断开 ≠ 取消**；`DELETE` 确认进程树退出且无未完成 `operation` 才删库（否则 409）。`withTimeout` 清理上限 10s。
 
 ## 安全红线
@@ -110,7 +110,7 @@ scripts/windows/           # Windows 一键静默启停、Edge --app 桌面快�
 | GET/POST/PUT/DELETE | `/api/agents` · `/api/providers` · `/api/providers/db` | 智能体与服务商管理 |
 | GET/POST/PUT | `/api/auth/{status,session}` · `/api/team/{config,webhook}` | 局域网门禁、无密钥团队配置导入导出与 Webhook 通知 |
 | GET/POST | `/api/config` · `/api/config/orchestrator` · `/api/config/test-connection` | 配置（掩码 `_apiKey`/`_secret`/`_token`/`team_webhook_url`）与连接测试 |
-| GET | `/api/opencode/models` · `/api/recent-dirs` | OpenCode 模型 / 最近目录 |
+| GET | `/api/opencode/models` · `/api/recent-dirs` | OpenCode 模型 / 常用历史目录 |
 
 ## 常用命令
 
