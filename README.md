@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1878%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1884%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -37,7 +37,7 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 
 - **多 Agent 编排** — 7 个预设 Agent（含 Orchestrator）；群聊、1v1、@ 提及。
 - **先对齐再执行** — PM 确认需求 → 架构师拆解 → Agent 提问澄清；拆解失败 3 次硬停转人工。
-- **任务契约与交付证明（Phase 2.9 / 2.10 P0）** — 架构师输出经 `Plan Compiler` 编译为 `TaskContract`（校验需求覆盖、角色工具能力、文件重叠、验收命令可满足性——测试命令必须声明对应生态测试文件、构建必须声明 `package.json`/Vite `index.html`，失败直接报 `PLAN_INVALID`；并行任务支持互斥 `allowedScopes` 目录范围）；U14 路径经 `pending → in_progress → reviewing → completed` 校验文件存在、三态 diff、`blocked_reason`、schema（默认 soft，显式 hard 可选）与验收命令真实退出码并落盘 `proof.json`；常规失败保留 worktree + CLI 会话做增量修复，同因两连败止损 `failed`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树（短 taskId 不参与全机匹配、排除宿主祖先链；不宣称全自动一次交付大型复杂项目）。
+- **任务契约与交付证明（Phase 2.9 / 2.10 P0）** — 架构师输出经 `Plan Compiler` 编译为 `TaskContract`（校验需求覆盖、角色工具能力、文件重叠、验收命令可满足性——自动感知存量仓库已有文件，全新项目须声明对应生态测试文件与 `package.json`/Vite `index.html`，失败直接报 `PLAN_INVALID`；并行任务支持互斥 `allowedScopes` 目录范围）；U14 路径经 `pending → in_progress → reviewing → completed` 校验文件存在、三态 diff、`blocked_reason`、schema（默认 soft，显式 hard 可选）与验收命令真实退出码并落盘 `proof.json`；常规失败保留 worktree + CLI 会话做增量修复，同因两连败止损 `failed`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树（短 taskId 不参与全机匹配、排除宿主祖先链；不宣称全自动一次交付大型复杂项目）。
 - **文件边界审计** — 每批任务后做影子 git diff；未声明的敏感路径让整批失败，普通越界只告警或隔离（不删除），共享目录文件不自动删除。
 - **任务级隔离、一键拓扑合入与运行中插话（默认开启）** — 任务在私有 git worktree 执行，Accept 才写回 `projectDir`；支持单任务 Diff/Reject/Rollback，以及一键拓扑 `Accept All`（可选在干净工作区新建独立 Git 分支精准提交并生成附带 `proof.json` 验收摘要的 PR）；执行期间支持无锁运行中插话纠偏（Mid-flight Steer，下批/重试即时注入且可随时撤回）；`AGENTHUB_U14_ISOLATION=off` 可回退到直接写项目目录。
 - **运行账本、项目记忆与小团队共用（`/team`）** — 右侧任务栏提供「运行账本」（不可变尝试记录、ACP token/耗时聚合、预算熔断、90 分钟可配上限与断点续跑）与「项目记忆」（`.agenthub/{MEMORY.md,skills/*.md}` 在线编辑与跨会话排坑自动沉淀）；`/team` 提供可选局域网访问门禁（`AGENTHUB_ACCESS_TOKEN` / `AGENTHUB_READONLY_TOKEN`）、无密钥仓库级团队模板导入导出（`.agenthub/team-config.json`）及飞书/钉钉/Slack 完工与熔断 Webhook 通知。

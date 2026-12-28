@@ -619,7 +619,7 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 | 路径长度 | 工作区根短路径；task worktree 绝对路径 >220 字符拒绝；目录名可用短 ID |
 | CRLF | `core.autocrlf=false`，复制/写回保留字节；测试 CRLF 文件 |
 | 文件锁 | Accept 写/删重试 3 次（100/300/900ms，`EBUSY`/`EPERM`/`EACCES`）；仍失败 409 `ACCEPT_FILE_LOCKED`；清理重试后留 orphan |
-| 后台进程占用 worktree | 所有清理路径（Accept/Reject/Rollback、纠偏、redo、reconcile、session delete、启动恢复）已在 Phase 2.9 统一收拢到 `src/lib/u14/lifecycle.ts`（`tests/u14-cleanup.test.ts` 架构守卫禁止外部直调 `removeTaskWorktree*`）：删除前按 worktree 路径、task ID 与 Claude 编码项目路径回收进程树；遇 Windows 沙箱 `0o700` 受限缓存子目录无法递归删除时，支持同卷原子腾退至 `cleanup-pending/` 释放槽位同时在 `meta.json` 保留诚实的 `cleanup_pending` 记录；`writeGitExclude` 已排除 `__pycache__/`、`.pytest_cache/`、`.pytest-tmp/` |
+| 后台进程占用 worktree | 所有清理路径（Accept/Reject/Rollback、纠偏、redo、reconcile、session delete、启动恢复）已在 Phase 2.9 统一收拢到 `src/lib/u14/lifecycle.ts`（`tests/u14-cleanup.test.ts` 架构守卫禁止外部直调 `removeTaskWorktree*`）：删除前按 worktree 路径、task ID 与 Claude 编码项目路径回收进程树；遇 Windows 沙箱 `0o700` 受限缓存子目录无法递归删除时，支持同卷原子腾退至 `cleanup-pending/` 释放槽位同时在 `meta.json` 保留诚实的 `cleanup_pending` 记录；`writeGitExclude`（`src/lib/u14/exclusions.ts`）已排除 `__pycache__/`、`.pytest_cache/`、`.pytest-tmp/` 与真实 `.env*` 密钥文件，同时保留 `.env.{example,sample,template}` 模板文件 |
 | symlink/junction | 复制只保留内部链接；Accept 拒绝 symlink；删除前 `lstat` 拒绝链接根 |
 | Unicode/中文路径 | `execFileSync` 参数数组、无 shell；测试中文目录/文件名 |
 | Git 不可用 | 启动/创建 workspace 时 `git --version` 预检；失败 fail closed，不回落共享目录 |
@@ -637,7 +637,7 @@ Phase 2.2 把 `cleanupUndeclared` / `quarantineUndeclared` 移到 `execution/aud
 - U14 是**任务型会话的写入隔离 + 审查边界**，不是安全沙箱；Agent 的原生 Bash/Read 仍可访问工作区外文件。
 - `private` / 1v1 / @mention / regenerate 不在 U14 v1 隔离承诺内；它们仍可能直接写 `projectDir`。U14 v1 至少修掉空 `projectDir` 回落 `process.cwd()` 的应用源码风险。
 - `node_modules` 采用 **per-task 复制**，不 junction 到 `projectDir`；Accept 永不写 `node_modules`。
-- `.env*` 永远不 Accept；敏感配置需显式确认。
+- 真实 `.env*` 密钥文件永远不进入 git 提交且不 Accept（安全模板文件 `.env.example/.sample/.template` 保留在工作树中）；敏感配置改动需显式声明并确认。
 - MCP `read_artifact` 的路径检查不是安全边界；U14 不把它当安全控制。
 - 所有新 API 仍无认证；只在本机运行。
 

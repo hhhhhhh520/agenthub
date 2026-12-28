@@ -8,12 +8,12 @@
 4. 改聊天/任务面板/会话列表/智能体状态/等待态/引导前读 `docs/TODO-ux.md`（U1–U13 已完成；U14 已默认开启，`AGENTHUB_U14_ISOLATION=off` 可回退；U15 待做）
 5. Prisma 操作前确认 v7 API（不是 v5/v6）；schema 变更用 `npx prisma db push`（勿跑 migrate dev，会要求 reset 丢数据）
 
-## 下一阶段（2026-12-27）
+## 下一阶段（2026-12-28）
 
 - ACP 三助手（OpenCode / Claude Code / Codex）是**唯一接法**：SDK 随项目，两个转接包在 `D:\agenthub-acp`，启动时不联网下载。三助手均支持 `default` 逐次确认与 `auto`（2026-12-07 P0 已解除 OpenCode `default` 误锁）；Codex 任意工具白名单按方案 C 接受差异（仅策略提示，不宣称等价）。证据见 `docs/reports/2026-11-22-acp-three-agent-acceptance/`。
 - U14（隔离工作区 / 任务级回滚 / 任务级 Diff Accept）默认开启，`AGENTHUB_U14_ISOLATION=off` 为逃生门；删除 worktree 前统一经 `src/lib/u14/lifecycle.ts` 清理进程树与 Windows CWD 孤儿进程。
 - **Phase 2.9（任务执行可信化）已落地 v1 并完成定向回退复验**：单任务须经 `TaskContract` + `Proof of Done`（`reviewing → completed` + `proof.json`）才标 `completed`；跨栈验证失败优先按 `VERIFY_TARGETS` 定向重置失配上游子集（无标记回退全量上游）；worktree 清理严禁外部直调 `removeTaskWorktree*`。**仍不宣称可零人工介入自主完成大型复杂项目，也不宣称三家工具限制完全等价**。设计见 `docs/design/task-execution-contract.md`，复验见 `docs/reports/2026-12-07-targeted-rollback-eval/`。
-- **Phase 2.10、底盘审查、小团队闭环、Quiet Studio、Windows 启动器与跨层接缝清零（见 `docs/TODO-NEXT.md` 与 `CLAUDE.md`）**：PR #2 已合入 `master`（`97a3f0c`，主线 CI 全绿）。Batch 1–3 与 B1/B2 加固（`c5303cf`）、全仓 30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、阶段 B 账本/预算熔断/90m 队列租约/项目记忆与抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` 建分支 + 无锁 `Mid-flight Steer`（`33881c3`）、B4-Go 全 OpenCode Go 0 修补全栈 100% 全绿实证（`6dd38e8`）、小团队局域网双口令门禁/无密钥团队模板/签名 Webhook（`7c6fffa`）、任务 DAG + Quiet Studio P0/P1 全站升级（`b1bd0ed`/`422c5e6`）、Windows 一键启停/桌面图标/品牌 Favicon（`4a955e1`/`0f87b02`）、日常桌面工作流调优（`1f8b26a`）、6 项主流程逻辑漏洞修复（`2d0222f`）与 23 项跨层接缝审计清零（`926f2ad`/`c589ff8`/`bf84d5b`/`d62ff37`/`0f87b02`，报告见 `docs/reports/2026-12-27-cross-layer-seam-audit/README.md`）均已落地；全量基线 **213 文件（211 passed / 2 skipped）/ 1,878 passed / 4 skipped，`npm run build` ✓（29/29 路由）**；仍不做三平台等价或超大型存量库全自动交付声明。
+- **Phase 2.10、底盘审查、小团队闭环、Quiet Studio、Windows 启动器、跨层接缝清零与首轮老库压测修复（见 `docs/TODO-NEXT.md` 与 `CLAUDE.md`）**：PR #2 已合入 `master`（`97a3f0c`，主线 CI 全绿）。Batch 1–3 与 B1/B2 加固（`c5303cf`）、全仓 30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、阶段 B 账本/预算熔断/90m 队列租约/项目记忆与抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` 建分支 + 无锁 `Mid-flight Steer`（`33881c3`）、B4-Go 全 OpenCode Go 0 修补全栈 100% 全绿实证（`6dd38e8`）、小团队局域网双口令门禁/无密钥团队模板/签名 Webhook（`7c6fffa`）、任务 DAG + Quiet Studio P0/P1 全站升级（`b1bd0ed`/`422c5e6`）、Windows 一键启停/桌面图标/品牌 Favicon（`4a955e1`/`0f87b02`）、日常桌面工作流调优（`1f8b26a`）、6 项主流程逻辑漏洞修复（`2d0222f`）、23 项跨层接缝审计清零（`926f2ad..0f87b02`，报告见 `docs/reports/2026-12-27-cross-layer-seam-audit/README.md`）及首轮存量老库硬改造压测与 3 项高杠杆修复（`.env.{example,sample,template}` 保留、存量仓库已有文件感知、计划审批与续跑短语对齐，报告见 `docs/reports/2026-12-28-brownfield-interview-eval/README.md`）均已落地；全量基线 **213 文件（211 passed / 2 skipped）/ 1,884 passed / 4 skipped，`npm run build` ✓（29/29 路由）**；仍不做三平台等价或超大型存量库全自动交付声明。
 - `ProcessRegistry` 仅承载 ACP 外部进程生命周期；已退役历史模块与保留项以 `docs/design/legacy-inventory.md` 为准，勿重新引入。接手先读 `docs/TODO-NEXT.md` 与 `CLAUDE.md`。
 
 ## UX 身份与权限红线
