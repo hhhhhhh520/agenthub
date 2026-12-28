@@ -38,6 +38,7 @@ import {
   toScheduledTask,
   type RecoveryTask,
 } from './plan-protocol'
+import { resolveAlignmentWorkDir } from './work-dir'
 
 const MAX_PLAN_REPAIR_ATTEMPTS = 2
 
@@ -74,9 +75,7 @@ export async function handleArchitectPlan(
 
   if (archAgent) {
     const session = await prisma.session.findUnique({ where: { id: sessionId } })
-    const workDir = session?.projectDir && session.projectDir.trim()
-      ? session.projectDir.trim()
-      : process.cwd()
+    const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
     const specInfo = readProjectSpecIfPresent(session?.projectDir)
     const specText = specInfo?.text
     const specPath = specInfo?.relativePath

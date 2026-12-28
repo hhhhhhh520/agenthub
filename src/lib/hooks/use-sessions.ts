@@ -119,16 +119,29 @@ export function useSessions() {
     }
   }, [searchParams])
 
-  const create = async (title?: string, type?: string, agentIds?: string[], projectDir?: string) => {
-    const res = await fetch('/api/sessions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, type, agentIds, projectDir }),
-    })
-    const session = await res.json()
-    setSessions(prev => [session, ...prev])
-    setActiveId(session.id)
-    return session
+  const create = async (title?: string, type?: string, agentIds?: string[], projectDir?: string): Promise<Session | null> => {
+    try {
+      const res = await fetch('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, type, agentIds, projectDir }),
+      })
+      if (!res.ok) {
+        toast.error(await readError(res, '创建会话失败'))
+        return null
+      }
+      const session = await res.json() as Session
+      if (!session?.id) {
+        toast.error('创建会话失败：服务端返回异常')
+        return null
+      }
+      setSessions(prev => [session, ...prev])
+      setActiveId(session.id)
+      return session
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '创建会话失败')
+      return null
+    }
   }
 
   const applyRemoval = useCallback((ids: string[]) => {

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   attachmentUpdateMany: vi.fn(),
   messageCreate: vi.fn(),
   messageFindUnique: vi.fn(),
+  messageFindMany: vi.fn(),
   messageUpdate: vi.fn(),
   sessionMemberFindMany: vi.fn(),
   acquireSessionLock: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('@/lib/db', () => ({
     message: {
       create: mocks.messageCreate,
       findUnique: mocks.messageFindUnique,
+      findMany: mocks.messageFindMany,
       update: mocks.messageUpdate,
     },
     sessionMember: {
@@ -111,6 +113,7 @@ beforeEach(() => {
   mocks.attachmentUpdateMany.mockResolvedValue({ count: 0 })
   mocks.messageCreate.mockResolvedValue({ id: 'm1' })
   mocks.messageFindUnique.mockResolvedValue(null)
+  mocks.messageFindMany.mockResolvedValue([])
   mocks.messageUpdate.mockResolvedValue({})
   mocks.sessionMemberFindMany.mockResolvedValue([])
   mocks.acquireSessionLock.mockResolvedValue(mocks.releaseLock)
@@ -221,6 +224,47 @@ describe('chat route — 统一锁释放', () => {
     expect(mocks.messageUpdate).not.toHaveBeenCalled()
     expect(text).not.toContain('不应发布的新结果')
     expect(text).not.toContain('"type":"done"')
+  })
+
+  it('P0-3: regenerate 拒绝覆盖已绑定计划编号或任务 ID 的消息', async () => {
+    mocks.messageFindUnique.mockResolvedValue({
+      id: 'm-plan', sessionId: 's1', role: 'agent', agentId: '架构师',
+      rawContent: '架构方案\n计划编号：plan-0123456789abcdef', taskId: null, attachments: [],
+    })
+    mocks.sessionMemberFindMany.mockResolvedValue([])
+
+    const res = await POST(makeReq({ regenerate: 'm-plan' }), params)
+    const text = await res.text()
+
+    expect(mocks.executeSingleAgent).not.toHaveBeenCalled()
+    expect(mocks.messageUpdate).not.toHaveBeenCalled()
+    expect(text).toContain('不支持原地重新生成')
+  })
+
+  it('P0-3: regenerate 使用前序用户提问与上下文重答，而非把旧回答回发给 Agent', async () => {
+    mocks.messageFindUnique.mockResolvedValue({
+      id: 'm2', sessionId: 's1', role: 'agent', agentId: 'PM',
+      rawContent: '上次糟糕的旧回答', taskId: null, attachments: [],
+    })
+    mocks.messageFindMany.mockResolvedValue([
+      { id: 'm0', role: 'user', rawContent: '先确认项目背景', agentId: null, attachments: [] },
+      { id: 'm1', role: 'user', rawContent: '请给出登录页验收标准', agentId: null, attachments: [] },
+      { id: 'm2', role: 'agent', rawContent: '上次糟糕的旧回答', agentId: 'PM', attachments: [] },
+    ])
+    mocks.sessionMemberFindMany.mockResolvedValue([{
+      agent: {
+        id: 'a1', name: 'PM', systemPrompt: 'sp', platform: 'claude-code',
+        model: '', baseUrl: '', apiKey: '', tools: '[]', isOrchestrator: false,
+      },
+    }])
+
+    const res = await POST(makeReq({ regenerate: 'm2' }), params)
+    await res.text()
+
+    expect(mocks.executeSingleAgent).toHaveBeenCalledTimes(1)
+    expect(mocks.executeSingleAgent.mock.calls[0][1]).toBe('请给出登录页验收标准')
+    expect(mocks.executeSingleAgent.mock.calls[0][2]).toContain('先确认项目背景')
+    expect(mocks.executeSingleAgent.mock.calls[0][1]).not.toBe('上次糟糕的旧回答')
   })
 
   it('执行中被 cancel → 推停止帧，不推系统错误，仍释放锁', async () => {

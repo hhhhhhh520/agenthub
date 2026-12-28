@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { AcceptAllPlanResult } from '@/lib/contracts/accept-all-plan'
+import type { SessionReviewReadiness } from '@/lib/review-readiness'
 
 interface ProjectGitState {
   isGitRepo: boolean
@@ -35,6 +36,7 @@ interface AcceptAllPreviewPayload {
   git: ProjectGitState
   prSummaryPreview: string
   operationPending: boolean
+  readiness?: SessionReviewReadiness
 }
 
 interface AcceptAllResponsePayload {
@@ -78,6 +80,7 @@ export function AcceptAllDialog({
   const [createPr, setCreatePr] = useState(false)
   const [prTitle, setPrTitle] = useState('')
   const [showSummary, setShowSummary] = useState(false)
+  const [confirmEarlyAccept, setConfirmEarlyAccept] = useState(false)
   const [result, setResult] = useState<AcceptAllResponsePayload | null>(null)
 
   useEffect(() => {
@@ -87,6 +90,7 @@ export function AcceptAllDialog({
     setError(null)
     setResult(null)
     setShowSummary(false)
+    setConfirmEarlyAccept(false)
     setCreatePr(false)
 
     fetch(`/api/sessions/${sessionId}/tasks/accept-all`, { cache: 'no-store' })
@@ -114,6 +118,7 @@ export function AcceptAllDialog({
   const canNewBranch = Boolean(preview?.git.isGitRepo && preview?.git.hasHeadCommit && preview?.git.isClean)
   const canCreatePr = Boolean(canNewBranch && branchMode === 'new_branch' && preview?.git.hasRemoteOrigin && preview?.git.hasGhCli)
   const orderedCount = preview?.plan.orderedTaskIds.length ?? 0
+  const needsEarlyAcceptConfirm = Boolean(orderedCount > 0 && preview?.readiness && !preview.readiness.isReadyToAccept)
 
   const copySummary = (text: string) => {
     navigator.clipboard.writeText(text)
@@ -260,6 +265,27 @@ export function AcceptAllDialog({
             {preview.operationPending && (
               <div className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                 检测到未恢复完成的审查操作日志，请先重启服务完成自动恢复后再合入。
+              </div>
+            )}
+
+            {needsEarlyAcceptConfirm && preview.readiness?.warningMessage && (
+              <div
+                data-testid="early-accept-all-warning"
+                className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/85 dark:bg-amber-950/45 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-2"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <span>{preview.readiness.warningMessage}</span>
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer select-none font-medium">
+                  <input
+                    type="checkbox"
+                    checked={confirmEarlyAccept}
+                    onChange={e => setConfirmEarlyAccept(e.target.checked)}
+                    className="accent-primary"
+                  />
+                  <span>我了解风险，仍要提前批量合入</span>
+                </label>
               </div>
             )}
 
@@ -443,7 +469,13 @@ export function AcceptAllDialog({
           </Button>
           {!result && (
             <Button
-              disabled={loadingPreview || submitting || orderedCount === 0 || Boolean(preview?.operationPending)}
+              disabled={
+                loadingPreview
+                || submitting
+                || orderedCount === 0
+                || Boolean(preview?.operationPending)
+                || (needsEarlyAcceptConfirm && !confirmEarlyAccept)
+              }
               onClick={handleSubmit}
             >
               {submitting ? '正在按序合入...' : branchMode === 'new_branch' ? `建分支并合入 (${orderedCount})` : `确认合入全部 (${orderedCount})`}

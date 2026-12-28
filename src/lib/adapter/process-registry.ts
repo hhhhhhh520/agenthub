@@ -16,6 +16,15 @@ export interface PendingPermissionResult {
   message?: string
 }
 
+export interface ActivePermissionInfo {
+  requestId: string
+  agentId: string
+  toolName: string
+  toolInput: Record<string, unknown>
+  ownerSessionId: string | null
+  createdAt: number
+}
+
 export interface ExternalEntryHandlers {
   cancel?: () => void | Promise<void>
   permission?: (requestId: string, result: PendingPermissionResult) => boolean
@@ -69,6 +78,7 @@ export const NO_DATA_TIMEOUT_MS = 6 * 60 * 1000
 declare global {
   var __processRegistry: Map<string, ProcessEntry> | undefined
   var __processRegistryRequestIdToKey: Map<string, string> | undefined
+  var __processRegistryActivePermissions: Map<string, ActivePermissionInfo> | undefined
   var __processRegistryCleanupTimer: ReturnType<typeof setInterval> | undefined
   var __processRegistryShutdownRegistered: boolean | undefined
 }
@@ -78,6 +88,7 @@ class ProcessRegistry {
   private cleanupTimer: ReturnType<typeof setInterval> | null = null
   // 反向索引：requestId -> registryKey，供 permission 路由按 requestId 精确投递
   private requestIdToKey: Map<string, string>
+  private activePermissions: Map<string, ActivePermissionInfo>
 
   constructor() {
     if (!globalThis.__processRegistry) {
@@ -89,6 +100,11 @@ class ProcessRegistry {
       globalThis.__processRegistryRequestIdToKey = new Map<string, string>()
     }
     this.requestIdToKey = globalThis.__processRegistryRequestIdToKey
+
+    if (!globalThis.__processRegistryActivePermissions) {
+      globalThis.__processRegistryActivePermissions = new Map<string, ActivePermissionInfo>()
+    }
+    this.activePermissions = globalThis.__processRegistryActivePermissions
 
     if (!globalThis.__processRegistryCleanupTimer) {
       this.cleanupTimer = setInterval(() => this.cleanupIdle(), 60_000)
@@ -217,18 +233,46 @@ class ProcessRegistry {
     if (entry && entry.alive) entry.lastActive = Date.now()
   }
 
-  registerExternalPermissionRequest(requestId: string, key: string): void {
+  registerExternalPermissionRequest(
+    requestId: string,
+    key: string,
+    meta?: { agentId?: string; toolName?: string; toolInput?: Record<string, unknown> },
+  ): void {
     const entry = this.registry.get(key)
     if (!entry) return
     entry.externalPermissionIds.add(requestId)
     this.requestIdToKey.set(requestId, key)
+    this.activePermissions.set(requestId, {
+      requestId,
+      agentId: meta?.agentId || 'agent',
+      toolName: meta?.toolName || 'Tool',
+      toolInput: meta?.toolInput || {},
+      ownerSessionId: entry.ownerSessionId,
+      createdAt: Date.now(),
+    })
   }
 
   clearExternalPermissionRequest(requestId: string): void {
     this.requestIdToKey.delete(requestId)
+    this.activePermissions.delete(requestId)
     for (const entry of this.registry.values()) {
       entry.externalPermissionIds.delete(requestId)
     }
+  }
+
+  /** 返回指定聊天会话当前仍存活且待用户审批的权限请求，供页面刷新后无损恢复审批条。 */
+  getPendingPermissionsByOwnerSession(chatSessionId: string): ActivePermissionInfo[] {
+    if (!chatSessionId) return []
+    const items: ActivePermissionInfo[] = []
+    for (const entry of this.registry.values()) {
+      if (!entry.alive || entry.cancelled || entry.cleanedUp) continue
+      if (entry.ownerSessionId !== chatSessionId) continue
+      for (const reqId of entry.externalPermissionIds) {
+        const info = this.activePermissions.get(reqId)
+        if (info) items.push(info)
+      }
+    }
+    return items.sort((a, b) => a.createdAt - b.createdAt)
   }
 
   private cleanupEntry(entry: ProcessEntry): void {
@@ -238,6 +282,7 @@ class ProcessRegistry {
 
     for (const requestId of entry.externalPermissionIds) {
       this.requestIdToKey.delete(requestId)
+      this.activePermissions.delete(requestId)
     }
     entry.externalPermissionIds.clear()
   }

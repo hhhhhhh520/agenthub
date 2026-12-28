@@ -1,7 +1,11 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { hasLoneSurrogates } from '@/lib/utils'
 import { isPermissionMode } from '@/lib/permission-mode'
+import { getWorkspaceRoot } from '@/lib/contracts/workspace-config'
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
@@ -30,7 +34,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
-  const { title, type, agentIds, projectDir, permissionMode } = body
+  const { title, type, agentIds, projectDir, permissionMode, useDefaultWorkspace } = body
   if (title !== undefined && typeof title !== 'string') {
     return NextResponse.json({ error: 'title must be a string' }, { status: 400 })
   }
@@ -49,6 +53,9 @@ export async function POST(request: Request) {
   if (permissionMode !== undefined && !isPermissionMode(permissionMode)) {
     return NextResponse.json({ error: 'permissionMode must be default or auto' }, { status: 400 })
   }
+  if (useDefaultWorkspace !== undefined && typeof useDefaultWorkspace !== 'boolean') {
+    return NextResponse.json({ error: 'useDefaultWorkspace must be a boolean' }, { status: 400 })
+  }
 
   // P3 #17: private session 的 agentIds 必须在 create 之前校验完成——失败不能留下空会话。
   let privateAgentIds: string[] | null = null
@@ -63,18 +70,26 @@ export async function POST(request: Request) {
     }
   }
 
+  let effectiveProjectDir = typeof projectDir === 'string' ? projectDir.trim() : ''
+  if (!effectiveProjectDir && useDefaultWorkspace === true && type !== 'private') {
+    const dateSlug = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+    const shortId = randomUUID().slice(0, 8)
+    effectiveProjectDir = join(getWorkspaceRoot(), 'projects', `project-${dateSlug}-${shortId}`)
+    mkdirSync(effectiveProjectDir, { recursive: true })
+  }
+
   const session = await prisma.session.create({
     data: {
       title: title || '新会话',
       type: type || 'group',
-      projectDir: projectDir || '',
+      projectDir: effectiveProjectDir,
       permissionMode: permissionMode ?? 'default',
     },
   })
 
   // 保存最近打开的目录
-  if (projectDir && projectDir.trim()) {
-    const normalizedDir = projectDir.trim().replace(/\\/g, '/')
+  if (effectiveProjectDir) {
+    const normalizedDir = effectiveProjectDir.replace(/\\/g, '/')
     try {
       await prisma.recentDir.upsert({
         where: { path: normalizedDir },

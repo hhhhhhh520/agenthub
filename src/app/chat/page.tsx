@@ -154,9 +154,11 @@ function ChatContent() {
           onSelect={setActiveId}
           onCreateGroup={() => setShowCreateGroup(true)}
           onQuickStart={async () => {
-            const session = await create('与 Orchestrator 对话', 'orchestrator')
-            await refresh()
-            setActiveId(session.id)
+            const session = await create('与 Orchestrator 对话', 'group')
+            if (session?.id) {
+              await refresh()
+              setActiveId(session.id)
+            }
           }}
           onDelete={remove}
           onDeleteMany={removeMany}

@@ -637,7 +637,13 @@ export class AcpAdapter implements AgentAdapter {
       options: params.options,
       toolTitle,
     })
-    if (this.effectiveRegistryKey) processRegistry.registerExternalPermissionRequest(requestId, this.effectiveRegistryKey)
+    if (this.effectiveRegistryKey) {
+      processRegistry.registerExternalPermissionRequest(requestId, this.effectiveRegistryKey, {
+        agentId: this.config?.agentId || 'agent',
+        toolName: toolTitle,
+        toolInput,
+      })
+    }
 
     this.emit({
       type: 'permission_request',
@@ -645,7 +651,7 @@ export class AcpAdapter implements AgentAdapter {
       data: {
         requestId,
         toolName: toolTitle,
-        toolInput: summarizeToolInput(params.toolCall),
+        toolInput,
       },
     })
 

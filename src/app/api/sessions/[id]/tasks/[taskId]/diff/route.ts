@@ -6,6 +6,7 @@ import { getWorkspaceRoot } from '@/lib/u14/config'
 import { isU14Enabled } from '@/lib/u14/config'
 import { readMeta } from '@/lib/u14/workspace'
 import { samePath } from '@/lib/u14/paths'
+import { evaluateSessionReviewReadiness } from '@/lib/review-readiness'
 
 export async function GET(
   _request: Request,
@@ -19,7 +20,7 @@ export async function GET(
   if (!task || task.sessionId !== sessionId) {
     return NextResponse.json({ error: 'Task not found' }, { status: 404 })
   }
-  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true, phase: true } })
   try {
     const meta = readMeta(sessionId, getWorkspaceRoot())
     if (session?.projectDir && !samePath(meta.projectDir, session.projectDir)) {
@@ -30,11 +31,20 @@ export async function GET(
   if (!review?.baseSha || !review.commitSha) {
     return NextResponse.json({ error: 'NO_DIFF', review }, { status: 404 })
   }
-  const diff = await getTaskDiff({
-    sessionId, taskId,
-    baseSha: review.baseSha,
-    commitSha: review.commitSha,
-    workspaceRoot: getWorkspaceRoot(),
+  const [diff, sessionTasks] = await Promise.all([
+    getTaskDiff({
+      sessionId, taskId,
+      baseSha: review.baseSha,
+      commitSha: review.commitSha,
+      workspaceRoot: getWorkspaceRoot(),
+    }),
+    typeof prisma.task?.findMany === 'function'
+      ? prisma.task.findMany({ where: { sessionId }, select: { id: true, status: true, result: true } })
+      : Promise.resolve([]),
+  ])
+  const readiness = evaluateSessionReviewReadiness({
+    phase: session?.phase,
+    tasks: sessionTasks,
   })
-  return NextResponse.json({ ...diff, review, status: task.status })
+  return NextResponse.json({ ...diff, review, status: task.status, readiness })
 }

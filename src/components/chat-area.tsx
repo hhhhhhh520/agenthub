@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useChat } from '@/lib/hooks/use-chat'
+import { useChat, type PendingPermissionState } from '@/lib/hooks/use-chat'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { getAgentStyle } from '@/lib/agent-colors'
@@ -30,6 +30,7 @@ import { PlanConfirmCard, TEAM_REVIEW_PROMPT } from './chat/plan-confirm-card'
 import { ContextActionBar } from './chat/context-action-bar'
 import { BatchBroadcastCard } from './chat/batch-broadcast-card'
 import { parseArchitectPlanMessage } from '@/lib/plan-message-parser'
+import { isNonRegenerableMessage } from '@/lib/message-regenerate'
 import { buildExecutionBroadcast } from '@/lib/batch-progress-summary'
 import {
   clearSessionDraft,
@@ -66,6 +67,8 @@ interface SessionMeta {
   projectDir: string
   permissionMode: string
   recoveredTaskCount?: number
+  isRunning?: boolean
+  pendingPermissions?: PendingPermissionState[]
   createdAt?: string
   updatedAt?: string
 }
@@ -81,7 +84,7 @@ export function ChatArea({
   sessionTitle?: string
   onLiveActivityChange?: (snapshot: LiveActivitySnapshot) => void
 }) {
-  const { messages, streaming, loading, send, stop, steer, dismissSteer, steerNotes, steering, loadMessages, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls } = useChat(sessionId)
+  const { messages, streaming, loading, send, stop, steer, dismissSteer, steerNotes, steering, loadMessages, hydrateLiveState, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls } = useChat(sessionId)
   const [input, setInput] = useState('')
   const [agentNames, setAgentNames] = useState<string[]>([])
   const [agentColorMap, setAgentColorMap] = useState<Record<string, string>>({})
@@ -167,6 +170,10 @@ export function ChatArea({
         .then((session: SessionMeta | null) => {
           if (cancelled || !session) return
           setSessionMeta(session)
+          hydrateLiveState(
+            Boolean(session.isRunning),
+            Array.isArray(session.pendingPermissions) ? session.pendingPermissions : [],
+          )
           if (session.recoveredTaskCount && session.recoveredTaskCount > 0) {
             setRecoveredCount(session.recoveredTaskCount)
             setShowRecovery(true)
@@ -181,7 +188,7 @@ export function ChatArea({
       cancelled = true
       controller.abort()
     }
-  }, [sessionId, loadMessages, applyMembers])
+  }, [sessionId, loadMessages, applyMembers, hydrateLiveState])
 
   useEffect(() => {
     if (!sessionId) return
@@ -578,7 +585,7 @@ export function ChatArea({
                         onReply={() => setReplyTo({ id: msg.id, rawContent: msg.rawContent, role: msg.agentId || 'agent' })}
                         onCopy={() => handleCopy(msg.rawContent)}
                         onQuote={() => handleQuote(msg.rawContent)}
-                        onRegenerate={() => handleRegenerate(msg.id)}
+                        onRegenerate={!parsedPlan && !isNonRegenerableMessage(msg) ? () => handleRegenerate(msg.id) : undefined}
                         onPin={() => handlePin(msg.id, !msg.isPinned)}
                       />
                     </div>
@@ -632,7 +639,7 @@ export function ChatArea({
                     onReply={() => setReplyTo({ id: msg.id, rawContent: msg.rawContent, role: msg.role })}
                     onCopy={() => handleCopy(msg.rawContent)}
                     onQuote={() => handleQuote(msg.rawContent)}
-                    onRegenerate={msg.role !== 'user' ? () => handleRegenerate(msg.id) : undefined}
+                    onRegenerate={msg.role !== 'user' && !isNonRegenerableMessage(msg) ? () => handleRegenerate(msg.id) : undefined}
                     onPin={() => handlePin(msg.id, !msg.isPinned)}
                   />
                 </div>

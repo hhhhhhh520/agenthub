@@ -27,6 +27,7 @@ import { git } from '@/lib/u14/git'
 import { samePath } from '@/lib/u14/paths'
 import { parseReviewState } from '@/lib/u14/review'
 import { readMeta } from '@/lib/u14/workspace'
+import { evaluateSessionReviewReadiness, type SessionReviewReadiness } from '@/lib/review-readiness'
 
 export interface ProjectGitState {
   isGitRepo: boolean
@@ -47,6 +48,7 @@ export interface AcceptAllPreview {
   git: ProjectGitState
   prSummaryPreview: string
   operationPending: boolean
+  readiness: SessionReviewReadiness
 }
 
 export interface AcceptAllOptions {
@@ -308,7 +310,7 @@ export async function previewAcceptAll(
 ): Promise<AcceptAllPreview> {
   const session = await prisma.session.findUnique({
     where: { id: sessionId },
-    select: { id: true, title: true, projectDir: true },
+    select: { id: true, title: true, projectDir: true, phase: true },
   })
   if (!session) throw new ReviewActionError('SESSION_NOT_FOUND', '会话不存在')
   const projectDir = session.projectDir?.trim()
@@ -360,6 +362,11 @@ export async function previewAcceptAll(
     verificationPassed,
   })
 
+  const readiness = evaluateSessionReviewReadiness({
+    phase: session.phase,
+    tasks: rows.map(r => ({ id: r.id, status: r.status, result: r.result })),
+  })
+
   return {
     sessionId,
     sessionTitle: session.title,
@@ -368,6 +375,7 @@ export async function previewAcceptAll(
     git: gitState,
     prSummaryPreview,
     operationPending,
+    readiness,
   }
 }
 
@@ -441,7 +449,7 @@ export async function acceptAllTasks(
 
   const session = await prisma.session.findUnique({
     where: { id: sessionId },
-    select: { id: true, title: true, projectDir: true },
+    select: { id: true, title: true, projectDir: true, phase: true },
   })
   if (!session) throw new ReviewActionError('SESSION_NOT_FOUND', '会话不存在')
   const projectDir = session.projectDir?.trim()

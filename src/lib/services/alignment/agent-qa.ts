@@ -11,6 +11,7 @@ import { isSessionCancelled } from '@/lib/cancellation'
 import type { AgentConfig } from '@/lib/adapter/types'
 import type { SendEvent } from '../review'
 import { sendStopped } from './plan-protocol'
+import { resolveAlignmentWorkDir } from './work-dir'
 import { transitionToExecution } from './execution-entry'
 
 export async function handleAgentQA(
@@ -45,9 +46,7 @@ export async function handleAgentQA(
   sendEvent({ agentId: 'orchestrator', type: 'status', content: '多个 Agent 正在整理问题...' })
 
   const session = await prisma.session.findUnique({ where: { id: sessionId } })
-  const workDir = session?.projectDir && session.projectDir.trim()
-    ? session.projectDir.trim()
-    : process.cwd()
+  const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
 
   const results = await Promise.allSettled(
     agents.map(async (agent) => {

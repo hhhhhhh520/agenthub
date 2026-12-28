@@ -91,8 +91,36 @@ export async function GET(
     }
   }
 
+  const isRunning = isSessionLocked(id) || isSessionRunning(id)
+  let pendingPermissions: Array<{
+    requestId: string
+    agentId: string
+    toolName: string
+    toolInput: Record<string, unknown>
+  }> = []
+  if (isRunning) {
+    try {
+      const { processRegistry } = await import('@/lib/adapter/process-registry')
+      if (typeof processRegistry.getPendingPermissionsByOwnerSession === 'function') {
+        pendingPermissions = processRegistry.getPendingPermissionsByOwnerSession(id).map(p => ({
+          requestId: p.requestId,
+          agentId: p.agentId,
+          toolName: p.toolName,
+          toolInput: p.toolInput,
+        }))
+      }
+    } catch {
+      // ignore registry read errors
+    }
+  }
+
   // decisionTrace 已由 findUnique omit 排除（P4 T5 审查整改: 同 class 泄漏面全收敛——GET/PUT/list 三处）
-  return NextResponse.json({ ...session, recoveredTaskCount: recoveredCount })
+  return NextResponse.json({
+    ...session,
+    recoveredTaskCount: recoveredCount,
+    isRunning,
+    pendingPermissions,
+  })
 }
 
 export async function PUT(

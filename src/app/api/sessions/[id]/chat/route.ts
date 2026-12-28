@@ -10,6 +10,7 @@ import { isSessionCancelled } from '@/lib/cancellation'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
 import { hasLoneSurrogates } from '@/lib/utils'
 import { getExecutionDeadlineMs } from '@/lib/contracts/workspace-config'
+import { isNonRegenerableMessage, resolveRegenerateInput } from '@/lib/message-regenerate'
 import type { TaskAttachment } from '@/lib/adapter/types'
 
 export async function POST(
@@ -260,19 +261,40 @@ export async function POST(
               const original = await prisma.message.findUnique({ where: { id: regenerate }, include: { attachments: true } })
               if (!original || original.sessionId !== sessionId) {
                 sendEvent({ agentId: 'orchestrator', type: 'error', content: '原消息不存在' })
+              } else if (isNonRegenerableMessage(original)) {
+                sendEvent({
+                  agentId: 'orchestrator',
+                  type: 'error',
+                  content: '架构计划与任务交付消息已绑定任务契约，不支持原地重新生成；请直接发送修改意见重新拆解，或在右侧任务卡点击「重做」。',
+                })
               } else {
                 const agent = original.agentId ? existingAgents.find(a => a.name === original.agentId) : null
                 const agentName = agent?.name || 'orchestrator'
                 sendEvent({ agentId: agentName, type: 'status', content: '重新生成中...' })
 
+                const historyRows = typeof prisma.message?.findMany === 'function'
+                  ? await prisma.message.findMany({
+                      where: { sessionId },
+                      orderBy: { createdAt: 'asc' },
+                      include: { attachments: true },
+                    })
+                  : []
+                const resolvedInput = resolveRegenerateInput(original, historyRows)
+                const sourceUserRow = resolvedInput.sourceMessageId
+                  ? historyRows.find(m => m.id === resolvedInput.sourceMessageId)
+                  : undefined
+                const regenAttachments = (sourceUserRow?.attachments?.length
+                  ? sourceUserRow.attachments
+                  : original.attachments) as TaskAttachment[]
+
                 const { result } = await executeSingleAgent(
                   { id: agent?.id, name: agentName, systemPrompt: agent?.systemPrompt || '', platform: agent?.platform || 'claude-code', model: agent?.model || undefined, baseUrl: agent?.baseUrl, apiKey: agent?.apiKey, tools: agent?.tools, workDir, permissionMode },
-                  original.rawContent,
-                  '',
+                  resolvedInput.prompt,
+                  resolvedInput.context,
                   (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),
                   sessionId,
                   workDir,
-                  original.attachments as TaskAttachment[]
+                  regenAttachments
                 )
 
                 // P2-02: 执行期间可能已被 stop/delete 取消；取消后不得把结果写回原消息或发成功 done。

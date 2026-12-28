@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Columns2, FileCode2, Rows2 } from 'lucide-react'
+import { AlertTriangle, Columns2, FileCode2, Rows2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { ReviewEvent } from '@/lib/u14/review'
+import type { SessionReviewReadiness } from '@/lib/review-readiness'
 import { parseUnifiedDiff, type DiffLine, type ParsedFileDiff } from '@/lib/diff-parser'
 
 interface DiffResponse {
@@ -22,6 +23,7 @@ interface DiffResponse {
   diff: string
   review: ReviewEvent
   status: string
+  readiness?: SessionReviewReadiness
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -67,6 +69,7 @@ export function TaskDiffDialog({
   const [selected, setSelected] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<'unified' | 'split'>('unified')
   const [declaredInput, setDeclaredInput] = useState('')
+  const [confirmEarlyAccept, setConfirmEarlyAccept] = useState(false)
 
   useEffect(() => {
     if (!open || !taskId) return
@@ -74,6 +77,7 @@ export function TaskDiffDialog({
     setLoading(true)
     setError(null)
     setSelected(null)
+    setConfirmEarlyAccept(false)
     fetch(`/api/sessions/${sessionId}/tasks/${taskId}/diff`)
       .then(async res => {
         const json = await res.json()
@@ -169,6 +173,7 @@ export function TaskDiffDialog({
 
   const status = data?.review?.status
   const blocked = data?.review?.acceptBlockedReason === 'no_declared_files'
+  const needsEarlyAcceptConfirm = status === 'pending' && !blocked && Boolean(data?.readiness && !data.readiness.isReadyToAccept)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} panelClassName="max-w-5xl">
@@ -338,6 +343,27 @@ export function TaskDiffDialog({
           </div>
         )}
 
+        {needsEarlyAcceptConfirm && data?.readiness?.warningMessage && (
+          <div
+            data-testid="early-accept-warning"
+            className="mt-3 rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/85 dark:bg-amber-950/45 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-2"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <span>{data.readiness.warningMessage}</span>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer select-none font-medium">
+              <input
+                type="checkbox"
+                checked={confirmEarlyAccept}
+                onChange={e => setConfirmEarlyAccept(e.target.checked)}
+                className="accent-primary"
+              />
+              <span>我了解风险，仍要提前合入该任务</span>
+            </label>
+          </div>
+        )}
+
         <DialogFooter>
           {status === 'pending' && blocked && (
             <Button disabled={loading} onClick={redoWithDeclaredFiles}>补声明并重做</Button>
@@ -345,7 +371,12 @@ export function TaskDiffDialog({
           {status === 'pending' && !blocked && (
             <>
               <Button variant="outline" disabled={loading} onClick={() => act('reject')}>拒绝</Button>
-              <Button disabled={loading} onClick={() => act('accept')}>接受并合入</Button>
+              <Button
+                disabled={loading || (needsEarlyAcceptConfirm && !confirmEarlyAccept)}
+                onClick={() => act('accept')}
+              >
+                接受并合入
+              </Button>
             </>
           )}
           {status === 'accepted' && (

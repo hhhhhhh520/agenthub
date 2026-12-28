@@ -9,6 +9,7 @@ import { isSessionCancelled } from '@/lib/cancellation'
 import type { AgentConfig } from '@/lib/adapter/types'
 import type { SendEvent } from '../review'
 import { sendStopped } from './plan-protocol'
+import { resolveAlignmentWorkDir } from './work-dir'
 
 export async function handlePMConfirm(
   message: string,
@@ -70,9 +71,7 @@ export async function handlePMConfirm(
 
   if (pmAgent) {
     const session = await prisma.session.findUnique({ where: { id: sessionId } })
-    const workDir = session?.projectDir && session.projectDir.trim()
-      ? session.projectDir.trim()
-      : process.cwd()
+    const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
 
     const member = await prisma.sessionMember.findUnique({
       where: { sessionId_agentId: { sessionId, agentId: pmAgent.id } },

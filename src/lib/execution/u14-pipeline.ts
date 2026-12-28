@@ -100,7 +100,7 @@ export async function handleExecutionU14(
   const session = await prisma.session.findUnique({ where: { id: sessionId } })
   const projectDir = session?.projectDir?.trim()
   if (!projectDir) {
-    sendEvent({ agentId: 'orchestrator', type: 'error', content: '请先设置项目目录' })
+    sendEvent({ agentId: 'orchestrator', type: 'error', content: '请先设置项目目录（可在聊天顶栏点击目录旁的编辑图标设置）' })
     return
   }
   const executionAgents = agents.map(a => ({

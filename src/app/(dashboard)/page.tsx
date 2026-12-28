@@ -578,7 +578,7 @@ export default function WorkspacePage() {
                     ))}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    点示例可直接带入需求；项目目录可先留空，使用应用默认工作目录。
+                    点示例可直接带入需求；项目目录留空时将自动创建独立项目工作目录。
                   </p>
                 </div>
               ) : undefined}

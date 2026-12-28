@@ -42,6 +42,13 @@ interface ToolCall {
   status: 'running' | 'completed'
 }
 
+export interface PendingPermissionState {
+  requestId: string
+  toolName: string
+  toolInput: Record<string, unknown>
+  agentId: string
+}
+
 export interface SteerNoteItem {
   id: string
   content: string
@@ -57,12 +64,7 @@ export function useChat(sessionId: string | null) {
   const [loading, setLoading] = useState(false)
   const [phase, setPhase] = useState<string>('idle')
   const [awaitingInput, setAwaitingInput] = useState<string | null>(null)
-  const [pendingPermissions, setPendingPermissions] = useState<Array<{
-    requestId: string
-    toolName: string
-    toolInput: Record<string, unknown>
-    agentId: string
-  }>>([])
+  const [pendingPermissions, setPendingPermissions] = useState<PendingPermissionState[]>([])
   const [thinking, setThinking] = useState<Record<string, string>>({})
   const [toolCalls, setToolCalls] = useState<ToolCall[]>([])
   const [steerNotes, setSteerNotes] = useState<SteerNoteItem[]>([])
@@ -214,12 +216,16 @@ export function useChat(sessionId: string | null) {
       // 死按钮）；执行中刷新的边界：等待方在服务端仍存活，但补发无法区分
       // "等待中"与"已结束"，统一不弹（与改动前"事件直接丢失"等价，用户可重发）
       if (event.replay) return
-      setPendingPermissions(prev => [...prev, {
-        requestId: event.data?.requestId || '',
-        toolName: event.data?.toolName || '',
-        toolInput: event.data?.toolInput || {},
-        agentId: event.agentId,
-      }])
+      const reqId = event.data?.requestId || ''
+      setPendingPermissions(prev => {
+        if (reqId && prev.some(p => p.requestId === reqId)) return prev
+        return [...prev, {
+          requestId: reqId,
+          toolName: event.data?.toolName || '',
+          toolInput: event.data?.toolInput || {},
+          agentId: event.agentId,
+        }]
+      })
     } else if (event.type === 'permission_cancel') {
       setPendingPermissions(prev => prev.filter(p => p.requestId !== event.data?.requestId))
     } else if (event.type === 'thinking') {
@@ -304,6 +310,22 @@ export function useChat(sessionId: string | null) {
     }
   }, [sessionId, loadSteerNotes])
 
+  const hydrateLiveState = useCallback((running: boolean, activePermissions: PendingPermissionState[]) => {
+    if (running) setLoading(true)
+    if (activePermissions.length > 0) {
+      setPendingPermissions(prev => {
+        const seen = new Set(prev.map(p => p.requestId))
+        const merged = [...prev]
+        for (const item of activePermissions) {
+          if (!item.requestId || seen.has(item.requestId)) continue
+          seen.add(item.requestId)
+          merged.push(item)
+        }
+        return merged
+      })
+    }
+  }, [])
+
   // §3.1 + 2C: 重放与后台 Runner 实时接管通道——连接内断线由 EventSource 原生自动重连
   // （带 Last-Event-ID）；页面刷新/多标签页后游标经 sessionStorage 恢复（?after=&live=1），
   // 当本地无活跃 POST 流时无缝接管后台 SessionRunner 的实时事件。
@@ -317,9 +339,20 @@ export function useChat(sessionId: string | null) {
         // only consume them over EventSource when detached (page reload, second tab, or redo).
         if (event.seq === undefined && abortRef.current !== null) return
         if (event.seq === undefined) {
-          if (event.type === 'text' || event.type === 'status') {
+          if (
+            event.type === 'text'
+            || event.type === 'status'
+            || event.type === 'thinking'
+            || event.type === 'tool_use'
+            || event.type === 'tool_result'
+            || (event.type === 'permission_request' && !event.replay)
+          ) {
             setLoading(true)
-          } else if (event.type === 'done' || event.type === 'error' || event.type === 'awaiting_user_input') {
+          } else if (
+            event.type === 'awaiting_user_input'
+            || (event.type === 'phase_transition' && event.content === 'done')
+            || (event.agentId === 'orchestrator' && (event.type === 'done' || event.type === 'error'))
+          ) {
             setLoading(false)
           }
         }
@@ -524,5 +557,5 @@ export function useChat(sessionId: string | null) {
     }
   }, [])
 
-  return { messages, streaming, loading, send, stop, steer, dismissSteer, steerNotes, steering, loadMessages, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls }
+  return { messages, streaming, loading, send, stop, steer, dismissSteer, steerNotes, steering, loadMessages, hydrateLiveState, phase, awaitingInput, pendingPermissions, respondPermission, thinking, toolCalls }
 }

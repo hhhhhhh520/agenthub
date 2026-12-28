@@ -165,6 +165,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
           type: 'group',
           agentIds: Array.from(selectedIds),
           projectDir: projectDir.trim(),
+          useDefaultWorkspace: !projectDir.trim(),
           permissionMode: effectivePermissionMode,
         }),
       })
@@ -244,7 +245,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
                 onChange={e => setProjectDir(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                不确定就留空，默认使用应用工作目录；之后仍可在聊天顶栏修改。
+                留空将自动创建独立项目工作目录（不会污染 AgentHub 源码）；也可直接填写已有项目路径，之后可在聊天顶栏修改。
               </p>
               {recentDirs.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
