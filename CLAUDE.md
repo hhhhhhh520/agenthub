@@ -71,7 +71,7 @@ scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.p
 
 ## 安全红线
 
-- **凭证隔离**：Key 不经浏览器（`/api/providers/import` 服务端解析），GET 排除 `apiKey`（providers `maskApiKey()`），成员查询排除 `systemPrompt`，PUT 空值不覆盖凭证，baseUrl 仅 `https`/回环 `http`；团队模板导出结构性剥离 `apiKey`/`baseUrl`，导入不覆盖本地密钥且变动身份必调 `invalidateAgentCliSessions()`。
+- **凭证隔离**：Key 不经浏览器（`/api/providers/import` 服务端解析），GET 排除 `apiKey`（providers `maskApiKey()`），成员查询排除 `systemPrompt`，PUT 空串不覆写（显式 `clearBaseUrl`/`clearApiKey` 才清空），baseUrl 仅 `https`/回环 `http`；团队模板剥离 `apiKey`/`baseUrl`，导入保本地密钥且变身份调 `invalidateAgentCliSessions()`。
 - **Mass Assignment & 路径**：Agent PUT 禁写 `status`；Session PUT 仅限 `title/projectDir/permissionMode/isPinned/isArchived`；`/memory` 与 `/team/config` 路径恒取 DB `Session.projectDir` 且拒符号链接；ACP 走绝对路径，shadow-git 走 `execFileSync` 数组（**禁 `execSync`**）；`<dependency>`/`<authoritative_input>`/`<project_memory>`/`<mid_flight_steer>` 必过 `escapeContractTags()`。
 - **输入与边界**：API 校验 JSON、类型与 `hasLoneSurrogates`，拿锁断连 `AbortError` 返 499；附件限 10MB + MIME 白名单 + UUID + 防穿越；未设 `AGENTHUB_ACCESS_TOKEN` 时本机免登（`dev` 绑 `127.0.0.1`），设置后由 `src/proxy.ts` 启用 Cookie/Bearer 门禁（`_READONLY_TOKEN` 写操作 403）；Webhook 禁非回环 HTTP 与云元数据。
 

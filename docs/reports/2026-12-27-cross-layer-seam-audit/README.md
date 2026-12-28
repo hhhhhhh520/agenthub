@@ -1,6 +1,7 @@
 # AgentHub 全仓跨层接缝与演化漂移审计报告（2026-12-27）
 
 > 审计基线：`master @ 2d0222f`（全量 210 测试文件 / 1,845 passed / 4 skipped，`npm run build` ✓ 29/29 路由）
+> 清零状态：**23/23 全部修复并验证闭环（`master @ 0f87b02`，213 文件 / 211 passed / 2 skipped / 1,878 passed / 4 skipped，`npm run build` ✓ 29/29 路由，Playwright 3100 端口与 Windows 启动器 3105 端口真机实测全通过）**
 > 审计方式：3 路并行只读审计（UI↔API 契约、Auth/Config/Team/Launcher、Orchestrator↔Alignment↔U14↔Recovery）+ 主对话核心 P0 逐行复核
 > 范围说明：本报告专注「架构演进导致新旧规则失步」与「单模块全绿但跨层接缝失配」两类真实缺陷；`2d0222f` 已修复的 6 项流程漏洞（开始对话非法 `type`、留空目录回落 `process.cwd()`、`regenerate` 覆写计划/旧答回发、刷新恢复 `isRunning`/`pendingPermissions`、未验先合入门禁）已排除。
 
@@ -144,10 +145,12 @@
 
 ---
 
-## 四、建议分批修复计划（供下一会话直接执行）
+## 四、分批修复收口记录（23/23 全部清零）
 
-| 批次 | 范围 | 核心目标 | 验收重点 |
+| 批次 | 提交 SHA | 覆盖范围 | 核实结果 |
 |---|---|---|---|
-| **Batch 1（先止血）** | 全部 **8 项 P0** | 清零明文 `apiKey` 泄漏、开跑丢运行态、Proof 停止锁死、架构师改方案失忆、对齐插话破门禁、编辑清 prompt/串密钥、ChatFab 400、实时消息操作 400/404 | 单测锁死 8 条契约 + Playwright 实点建私聊/编辑 Agent/开跑态/实时回复置顶 |
-| **Batch 2（内核与实时同步）** | **P1 #1, #2, #4, #5, #6, #7** | 闭环 `phase_transition: 'done'`/重放去重/单 Agent `loading`、删会话与重拆全清理、预设角色改名与在途任务删保护、`redo`/决策快通道/U14 兜底与 `blocked` 唤醒 | 确定性集成测试覆盖重放/删库/重拆/2B 级联/预算熔断 + 全量 Vitest 绿 |
-| **Batch 3（入口、配置与运维）** | **P1 #3, #8, #9, #10 + P2 全部** | 对齐 `SetupWizard`/探测、收口 `/projects/[id]`、打通只读模式与中文错误、加固 Windows 启停脚本与团队导入、清理 P2 边界 | Playwright 暗/浅 + 只读令牌实测、PowerShell 5.1 AST 0 error、干净 `npm run build` |
+| **Batch 1（先止血）** | `926f2ad` | 全部 **8 项 P0**（P0-1~P0-8） | 新增 `tests/cross-layer-seam-batch1.test.ts`（12/12）；Playwright 实测 ChatFab 201 建私聊、空闲 `/steer` 409、侧栏编辑回填 `System Prompt` 并锁预设名 |
+| **Batch 2（内核与实时同步）** | `c589ff8` | **6 项核心 P1**（P1-1、P1-2、P1-4、P1-5、P1-6、P1-7） | 新增 `src/lib/execution/u14/pipeline-helpers.ts` 与 `tests/cross-layer-seam-batch2.test.ts`（8/8）；清零 1s 轮询泄漏、SSE 重放重复气泡与单 Agent `loading` 卡死 |
+| **Batch 3（入口、配置与运维）** | `bf84d5b` | **剩余 4 项 P1**（P1-3、P1-8、P1-9、P1-10）+ **P2-1~P2-4 + P2-5 主体** | 新增 `tests/cross-layer-seam-batch3.test.ts`（9/9）；Playwright 验证 `/projects/[id]` 重定向、只读模式 `/icon.svg` 200 与零 403 |
+| **P2-5 扫尾闭环** | `d62ff37` | **P2-5 剩余 3 项**（Agent 显式 `clearBaseUrl`/`clearApiKey`、`invalidateCliSessionsBatch` 单事务原子回退、U14 待审阅直连 `@Agent`/`delegate` 提醒） | `tests/cross-layer-seam-batch3.test.ts` 扩至 12/12（含真实 SQLite 事务回滚实测）；全量 Vitest **213 文件（211 passed / 2 skipped），1,878 passed / 4 skipped**，`npm run build` 29/29 路由 ✓ |
+| **Windows 启动器真机加固** | `0f87b02` | 修复 `Start-Process -RedirectStandardOutput` 导致后台 `node.exe` 继承调用方 stdout/stderr 管道句柄挂起，改经 ShellExecute + `scripts/windows/spawn-detached.mjs` 独立无句柄继承拉起 | 3105 端口真机 4 阶段全过（冷启动 200 → 幂等复用同 PID → `authMismatch=True` 自动重启生效 → 停服后端口监听 0 且 PID 文件清零）；BOM 与 PS 5.1 AST 0 error |
