@@ -155,6 +155,24 @@ export function dismissSteerNote(params: {
   return { dismissed, notes: queue.notes }
 }
 
+/** Expire all unconsumed pending steer notes (e.g. when execution finishes or a new plan starts). */
+export function expirePendingSteerNotes(sessionId: string, workspaceRoot?: string): number {
+  const queue = readQueueFile(sessionId, workspaceRoot)
+  let expired = 0
+  const now = new Date().toISOString()
+  for (const note of queue.notes) {
+    if (note.status === 'pending') {
+      note.status = 'dismissed'
+      note.dismissedAt = now
+      expired += 1
+    }
+  }
+  if (expired > 0) {
+    writeQueueFile(queue, workspaceRoot)
+  }
+  return expired
+}
+
 export interface BatchSteerActivation {
   newlyActivated: SteerNote[]
   activeNotes: SteerNote[]

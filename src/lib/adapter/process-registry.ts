@@ -227,6 +227,17 @@ class ProcessRegistry {
     return !!entry && (entry.terminationUnconfirmed || !!entry.terminationInFlight)
   }
 
+  /** True if the session still owns an alive or termination-unconfirmed process. */
+  hasTrackedProcessByOwnerSession(sessionId: string): boolean {
+    for (const entry of this.registry.values()) {
+      if (entry.ownerSessionId !== sessionId) continue
+      if (entry.alive || entry.terminationUnconfirmed || !!entry.terminationInFlight) {
+        return true
+      }
+    }
+    return false
+  }
+
   /** Keep an external ACP process out of the idle sweep while it is working. */
   touchExternal(key: string): void {
     const entry = this.registry.get(key)

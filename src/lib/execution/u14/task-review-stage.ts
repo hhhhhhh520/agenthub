@@ -485,7 +485,9 @@ export async function processBatchReviewAndCompletion(
       auditStatus: audit.status,
       undeclaredFiles: forbiddenInDiff,
       structuredResult,
+      sessionId,
     })
+    if (isSessionCancelled(sessionId)) break
     const savedProof = saveTaskProof(sessionId, taskId, proof, workspaceRoot)
     const failureFingerprint = proof.ok ? null : computeProofFailureFingerprint(proof)
     const proofSummary = proof.ok

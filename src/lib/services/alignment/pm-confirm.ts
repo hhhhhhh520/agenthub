@@ -86,8 +86,8 @@ export async function handlePMConfirm(
         sessionId,
         workDir,
       )
-      await prisma.message.create({ data: { role: 'agent', rawContent: result, sessionId, agentId: '产品经理' } })
-      sendEvent({ agentId: '产品经理', type: 'done', content: result })
+      const savedPmMsg = await prisma.message.create({ data: { role: 'agent', rawContent: result, sessionId, agentId: '产品经理' } })
+      sendEvent({ agentId: '产品经理', type: 'done', content: result, messageId: savedPmMsg?.id })
       sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'pm_confirm' })
     } catch {
       if (isSessionCancelled(sessionId)) {
@@ -102,8 +102,8 @@ export async function handlePMConfirm(
       const systemContext = '你是一位经验丰富的产品经理，擅长需求分析和产品设计。请根据用户描述，整理出清晰的需求文档。'
       const enhancedPrompt = `${systemContext}\n\n---\n\n${pmPrompt}`
       const result = await callLLMForAnalysis(enhancedPrompt, sessionId)
-      await prisma.message.create({ data: { role: 'agent', rawContent: result, sessionId, agentId: '产品经理' } })
-      sendEvent({ agentId: '产品经理', type: 'done', content: result })
+      const savedPmMsg = await prisma.message.create({ data: { role: 'agent', rawContent: result, sessionId, agentId: '产品经理' } })
+      sendEvent({ agentId: '产品经理', type: 'done', content: result, messageId: savedPmMsg?.id })
       sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'pm_confirm' })
     } catch {
       if (isSessionCancelled(sessionId)) {

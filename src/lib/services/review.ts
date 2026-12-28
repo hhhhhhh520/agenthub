@@ -9,7 +9,7 @@ import { isSessionCancelled } from '@/lib/cancellation'
 import { extractJsonCandidates } from '@/lib/contracts/json-extract'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
 
-export type SendEvent = (data: { agentId: string; type: string; content: string; data?: { requestId?: string; toolName?: string; toolInput?: Record<string, unknown>; quality?: string } }) => void
+export type SendEvent = (data: { agentId: string; type: string; content: string; messageId?: string; data?: { requestId?: string; toolName?: string; toolInput?: Record<string, unknown>; quality?: string } }) => void
 
 const REVIEW_MAX_ELAPSED_MS = 10 * 60 * 1000
 
@@ -23,7 +23,7 @@ export async function reviewResult(
     currentRetry?: number
     chatSessionId?: string
     projectDir?: string
-    onRetryResult?: (newResult: string) => void
+    onRetryResult?: (newResult: string, messageId?: string) => void
   },
   orchSessionId?: string,
   startTime: number = Date.now()
@@ -108,11 +108,11 @@ export async function reviewResult(
             )
             if (isSessionCancelled(sessionId)) return { quality: 'poor' }
 
-            retryContext.onRetryResult?.(retryResult)
             // 保存重试结果
-            await prisma.message.create({
+            const savedRetry = await prisma.message.create({
               data: { role: 'agent', rawContent: retryResult, sessionId, agentId: retryContext.agent.name },
             })
+            retryContext.onRetryResult?.(retryResult, savedRetry?.id)
 
             // 递归检查重试结果
             return reviewResult(retryResult, taskDescription, sessionId, sendEvent, {
@@ -185,19 +185,23 @@ export async function delegateToAgent(
     return
   }
 
-  await prisma.message.create({
+  const savedMsg = await prisma.message.create({
     data: { role: 'agent', rawContent: result, sessionId, agentId: agent.name },
   })
 
   let finalResult = result
+  let finalMessageId: string | undefined = savedMsg?.id
   const { quality } = await reviewResult(result, taskMessage, sessionId, sendEvent, {
     agent: { name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, id: agent.id, tools: agent.tools },
     currentRetry: 0,
     chatSessionId: sessionId,
     projectDir: workDir,
-    onRetryResult: (newResult) => { finalResult = newResult },
+    onRetryResult: (newResult, retryMsgId) => {
+      finalResult = newResult
+      if (retryMsgId) finalMessageId = retryMsgId
+    },
   }, orchSessionId)
-  sendEvent({ agentId: agent.name, type: 'done', content: finalResult, data: { quality } })
+  sendEvent({ agentId: agent.name, type: 'done', content: finalResult, messageId: finalMessageId, data: { quality } })
 }
 
 export async function runMultiAgentDiscussion(
@@ -251,7 +255,7 @@ export async function runMultiAgentDiscussion(
     op => !op.includes('讨论超时') && !op.includes('讨论出错') && !op.includes('未返回有效内容')
   )
   const statusTag = hasValidContent ? '[STATUS:success]' : '[STATUS:failed]'
-  await prisma.message.create({
+  const savedSummary = await prisma.message.create({
     data: {
       role: 'orchestrator',
       rawContent: `[DISCUSSION_SUMMARY]${statusTag}${summary}`,
@@ -259,5 +263,5 @@ export async function runMultiAgentDiscussion(
     },
   })
   const { quality: discQuality } = await reviewResult(summary, topic, sessionId, sendEvent, undefined, undefined)
-  sendEvent({ agentId: 'orchestrator', type: 'done', content: summary, data: { quality: discQuality } })
+  sendEvent({ agentId: 'orchestrator', type: 'done', content: summary, messageId: savedSummary?.id, data: { quality: discQuality } })
 }

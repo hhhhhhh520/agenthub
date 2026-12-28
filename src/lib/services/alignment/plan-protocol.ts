@@ -57,6 +57,11 @@ export function buildPlanId(taskIds: string[]): string {
 
 export const PLAN_MARKER_PREFIX = '计划编号：plan-'
 export const PLAN_APPROVAL_PREFIX = '[PLAN_APPROVED]plan-'
+export const STEER_MESSAGE_PREFIX = '[运行中插话]'
+
+export function isSteerMessage(rawContent: string | null | undefined): boolean {
+  return typeof rawContent === 'string' && rawContent.trimStart().startsWith(STEER_MESSAGE_PREFIX)
+}
 
 const PLAN_APPROVAL_TEXTS = new Set([
   '执行',
@@ -127,9 +132,82 @@ export function findApprovalRecordIndex(messages: PlanMessageLike[], planId: str
 
 export function findLastUserIndex(messages: PlanMessageLike[]): number {
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'user') return i
+    if (messages[i].role === 'user' && !isSteerMessage(messages[i].rawContent)) return i
   }
   return -1
+}
+
+/**
+ * Build the structured requirement text passed to the architect planner so that:
+ * - Single-turn initial plans pass the original user message unchanged.
+ * - `align_pm -> align_decompose` includes the original requirement, PM's summary, and user's answers.
+ * - `align_arch -> align_decompose` includes revision feedback from the user's latest message.
+ * - `done -> align_decompose` focuses on the new requirement in `currentMessage` instead of turn 1.
+ * - Mid-flight steer notes (`[运行中插话]`) are never confused with requirement messages.
+ */
+export function buildArchitectRequestContext(params: {
+  history: PlanMessageLike[]
+  currentMessage: string
+  isReplan: boolean
+  sourcePhase?: string
+}): string {
+  const { history, currentMessage, isReplan, sourcePhase } = params
+  const trimmedCurrent = currentMessage.trim()
+  const userMsgs = history.filter(m => m.role === 'user' && !isSteerMessage(m.rawContent) && m.rawContent.trim().length > 0)
+
+  if (sourcePhase === 'done' && trimmedCurrent) {
+    return trimmedCurrent
+  }
+
+  if (isReplan) {
+    const latestUser = [...userMsgs].reverse().find(m => !isExplicitPlanApproval(m.rawContent))
+    const fallbackFirst = userMsgs[0]?.rawContent.trim() || ''
+    const base = latestUser?.rawContent.trim() || trimmedCurrent || fallbackFirst
+    if (fallbackFirst && base !== fallbackFirst && base.length < 40) {
+      return `${fallbackFirst}\n\n## 用户补充 / 重拆说明\n${base}`
+    }
+    return base
+  }
+
+  const firstUser = userMsgs[0]?.rawContent.trim() || trimmedCurrent
+  if (!firstUser) return trimmedCurrent
+
+  // Find latest PM confirmation message (if any)
+  const latestPm = [...history]
+    .reverse()
+    .find(m => m.role === 'agent' && m.agentId === '产品经理' && m.rawContent.trim().length > 0)
+
+  // Collect subsequent user messages after the first one (excluding trivial confirmations like "确认")
+  const followUps: string[] = []
+  for (let i = 1; i < userMsgs.length; i++) {
+    const text = userMsgs[i].rawContent.trim()
+    if (!text || text === firstUser || isExplicitPlanApproval(text)) continue
+    followUps.push(text)
+  }
+  if (
+    trimmedCurrent
+    && trimmedCurrent !== firstUser
+    && !isExplicitPlanApproval(trimmedCurrent)
+    && !isSteerMessage(trimmedCurrent)
+    && !followUps.includes(trimmedCurrent)
+  ) {
+    followUps.push(trimmedCurrent)
+  }
+
+  if (!latestPm && followUps.length === 0) {
+    return firstUser
+  }
+
+  const sections: string[] = [firstUser]
+  if (latestPm) {
+    const pmExcerpt = latestPm.rawContent.trim().slice(0, 4000)
+    sections.push(`## 产品经理确认的需求整理\n${pmExcerpt}`)
+  }
+  if (followUps.length > 0) {
+    const recentFollowUps = followUps.slice(-5).map((item, idx) => `${idx + 1}. ${item}`).join('\n')
+    sections.push(`## 用户后续补充与修改意见（务必采纳并覆盖此前方案中的冲突点）\n${recentFollowUps}`)
+  }
+  return sections.join('\n\n')
 }
 
 function parseStringArray(raw: string | null | undefined): string[] {

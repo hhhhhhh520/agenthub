@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // --- Mock setup ---
-const { mockFindMany, mockAgentFindUnique, mockMemberFindUnique, mockCreate, mockDelete } = vi.hoisted(() => ({
+const { mockFindMany, mockSessionFindUnique, mockAgentFindUnique, mockMemberFindUnique, mockCreate, mockDelete } = vi.hoisted(() => ({
   mockFindMany: vi.fn().mockResolvedValue([]),
+  mockSessionFindUnique: vi.fn(),
   mockAgentFindUnique: vi.fn(),
   mockMemberFindUnique: vi.fn(),
   mockCreate: vi.fn(),
@@ -11,6 +12,7 @@ const { mockFindMany, mockAgentFindUnique, mockMemberFindUnique, mockCreate, moc
 
 vi.mock('@/lib/db', () => ({
   prisma: {
+    session: { findUnique: mockSessionFindUnique },
     sessionMember: {
       findMany: mockFindMany,
       findUnique: mockMemberFindUnique,
@@ -35,6 +37,7 @@ const params = { params: Promise.resolve({ id: 's1' }) }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockSessionFindUnique.mockResolvedValue({ id: 's1' })
 })
 
 // --- Tests ---
@@ -59,6 +62,13 @@ describe('POST /api/sessions/[id]/members', () => {
     expect(await res.json()).toEqual({ error: 'agentId is required' })
   })
 
+  it('404 when session not found', async () => {
+    mockSessionFindUnique.mockResolvedValueOnce(null)
+    const res = await POST(makeReq('POST', { agentId: 'a1' }), params)
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'Session not found' })
+  })
+
   it('404 when agent not found', async () => {
     mockAgentFindUnique.mockResolvedValueOnce(null)
     const res = await POST(makeReq('POST', { agentId: 'a1' }), params)
@@ -66,17 +76,17 @@ describe('POST /api/sessions/[id]/members', () => {
     expect(await res.json()).toEqual({ error: 'Agent not found' })
   })
 
-  it('201 on successful creation with default role', async () => {
+  it('201 on successful creation with sanitized agent select (excludes apiKey)', async () => {
     const member = { id: 'm1', agentId: 'a1', role: 'member' }
     mockAgentFindUnique.mockResolvedValueOnce({ id: 'a1' })
     mockCreate.mockResolvedValueOnce(member)
     const res = await POST(makeReq('POST', { agentId: 'a1' }), params)
     expect(res.status).toBe(201)
     expect(await res.json()).toEqual(member)
-    expect(mockCreate).toHaveBeenCalledWith({
-      data: { sessionId: 's1', agentId: 'a1', role: 'member' },
-      include: { agent: true },
-    })
+    const callArg = mockCreate.mock.calls[0]?.[0]
+    expect(callArg.data).toEqual({ sessionId: 's1', agentId: 'a1', role: 'member' })
+    expect(callArg.include.agent.select).toBeDefined()
+    expect(callArg.include.agent.select.apiKey).toBeUndefined()
   })
 
   it('uses specified role when provided', async () => {

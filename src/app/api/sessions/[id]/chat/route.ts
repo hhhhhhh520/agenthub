@@ -171,6 +171,7 @@ export async function POST(
       }) as TaskAttachment[]
     }
 
+    let createdUserMessageId: string | undefined
     if (!regenerate) {
       // 首条用户消息自动命名。只覆盖系统占位标题，失败不阻塞聊天。
       try {
@@ -188,11 +189,12 @@ export async function POST(
       const userMsg = await prisma.message.create({
         data: { role: 'user', rawContent: message, sessionId, replyToId },
       })
+      createdUserMessageId = userMsg?.id
       // Link attachments to the message
-      if (attachmentIds && attachmentIds.length > 0) {
+      if (attachmentIds && attachmentIds.length > 0 && createdUserMessageId) {
         await prisma.attachment.updateMany({
           where: { id: { in: attachmentIds }, sessionId },
-          data: { messageId: userMsg.id },
+          data: { messageId: createdUserMessageId },
         })
       }
     }
@@ -236,6 +238,14 @@ export async function POST(
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         streamController = controller
+        if (createdUserMessageId) {
+          safeEnqueue({
+            agentId: 'user',
+            type: 'user_message',
+            content: message,
+            messageId: createdUserMessageId,
+          })
+        }
         // Subscribe before starting the background run so no early frame can be missed.
         unsubscribeBus = sessionEventBus.subscribe(sessionId, (event) => {
           safeEnqueue(event)

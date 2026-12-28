@@ -16,6 +16,7 @@ import {
 } from '@/lib/contracts/task-contract'
 import { saveSessionArchitecture } from '@/lib/contracts/session-artifacts'
 import { buildProjectMemoryPromptBlock } from '@/lib/contracts/project-memory'
+import { expirePendingSteerNotes } from '@/lib/contracts/session-steer'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
 import { readProjectSpecIfPresent } from '../project-spec'
 import type { AgentConfig } from '@/lib/adapter/types'
@@ -29,6 +30,7 @@ import {
 import { stripBrokenJsonFences } from '../architect-plan-prompts'
 import {
   MAX_REPLAN_ROUNDS,
+  buildArchitectRequestContext,
   buildPlanId,
   buildVerifyDescription,
   countConsecutiveReplans,
@@ -47,7 +49,7 @@ export async function handleArchitectPlan(
   sessionId: string,
   agents: AgentConfig[],
   sendEvent: SendEvent,
-  opts?: { recordTrace?: boolean },
+  opts?: { recordTrace?: boolean; sourcePhase?: string },
 ): Promise<boolean> {
   if (isSessionCancelled(sessionId)) {
     sendStopped(sendEvent)
@@ -64,9 +66,12 @@ export async function handleArchitectPlan(
     sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: '' })
     return false
   }
-  const originalRequest = isReplan
-    ? [...history].reverse().find(m => m.role === 'user')?.rawContent || message
-    : history.find(m => m.role === 'user')?.rawContent || message
+  const originalRequest = buildArchitectRequestContext({
+    history,
+    currentMessage: message,
+    isReplan,
+    sourcePhase: opts?.sourcePhase,
+  })
 
   const archAgent = agents.find(a => a.name === '架构师')
   let scheduledTasks: ScheduledTask[] = []
@@ -171,6 +176,17 @@ export async function handleArchitectPlan(
         )
         if (repaired.sessionId) currentSessionId = repaired.sessionId
         candidateOutput = repaired.result
+      }
+
+      if (currentSessionId && member && currentSessionId !== member.cliSessionId && typeof prisma.sessionMember?.update === 'function') {
+        try {
+          await prisma.sessionMember.update({
+            where: { sessionId_agentId: { sessionId, agentId: archAgent.id } },
+            data: { cliSessionId: currentSessionId },
+          })
+        } catch {
+          // Best-effort CLI session persistence; never block plan compilation.
+        }
       }
 
       if (compiledOk) {
@@ -427,10 +443,16 @@ export async function handleArchitectPlan(
     sendStopped(sendEvent)
     return false
   }
+  try {
+    expirePendingSteerNotes(sessionId)
+  } catch {
+    // Best-effort cleanup of stale pending steers when starting a new plan.
+  }
+
   sendEvent({ agentId: 'orchestrator', type: 'phase_transition', content: 'alignment' })
 
-  await prisma.message.create({ data: { role: 'agent', rawContent: formatPlanMessage(planSummary, planId), sessionId, agentId: '架构师' } })
-  sendEvent({ agentId: '架构师', type: 'done', content: planSummary })
+  const savedPlanMsg = await prisma.message.create({ data: { role: 'agent', rawContent: formatPlanMessage(planSummary, planId), sessionId, agentId: '架构师' } })
+  sendEvent({ agentId: '架构师', type: 'done', content: planSummary, messageId: savedPlanMsg?.id })
   sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'architect_plan' })
   return true
 }

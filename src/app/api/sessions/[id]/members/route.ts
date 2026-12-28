@@ -1,8 +1,23 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 
+// #34: Never leak agent.apiKey (or verbose systemPrompt) through session member responses.
+const SAFE_MEMBER_AGENT_SELECT = {
+  id: true,
+  name: true,
+  expertise: true,
+  platform: true,
+  model: true,
+  baseUrl: true,
+  tools: true,
+  isPreset: true,
+  accentColor: true,
+  capabilities: true,
+  status: true,
+} as const
+
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: sessionId } = await params
@@ -10,7 +25,7 @@ export async function GET(
     where: { sessionId },
     include: {
       agent: {
-        select: { id:true, name:true, expertise:true, platform:true, model:true, baseUrl:true, tools:true, isPreset:true, accentColor:true, capabilities:true, status:true },
+        select: SAFE_MEMBER_AGENT_SELECT,
       },
     },
     orderBy: { joinedAt: 'asc' },
@@ -23,21 +38,28 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: sessionId } = await params
-  const { agentId, role } = await request.json()
+  const body = await request.json().catch(() => null) as { agentId?: unknown; role?: unknown } | null
+  const agentId = typeof body?.agentId === 'string' ? body.agentId : ''
+  const role = typeof body?.role === 'string' && body.role.trim() ? body.role.trim() : 'member'
 
   if (!agentId) {
     return NextResponse.json({ error: 'agentId is required' }, { status: 400 })
   }
 
-  const agent = await prisma.agent.findUnique({ where: { id: agentId } })
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { id: true } })
+  if (!session) {
+    return NextResponse.json({ error: 'Session not found' }, { status: 404 })
+  }
+
+  const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { id: true } })
   if (!agent) {
     return NextResponse.json({ error: 'Agent not found' }, { status: 404 })
   }
 
   try {
     const member = await prisma.sessionMember.create({
-      data: { sessionId, agentId, role: role || 'member' },
-      include: { agent: true },
+      data: { sessionId, agentId, role },
+      include: { agent: { select: SAFE_MEMBER_AGENT_SELECT } },
     })
     return NextResponse.json(member, { status: 201 })
   } catch (e: unknown) {

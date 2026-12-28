@@ -45,6 +45,7 @@ import {
 } from '@/lib/contracts/execution-queue'
 import {
   collectAndActivateSteerNotesForBatch,
+  expirePendingSteerNotes,
   formatSteerNotesForPrompt,
 } from '@/lib/contracts/session-steer'
 import { appendTrace } from '@/lib/contracts/task-trace'
@@ -177,6 +178,7 @@ export async function handleExecutionU14(
         lastError,
         workspaceRoot,
       })
+      expirePendingSteerNotes(sessionId, workspaceRoot)
     } catch { /* best effort */ }
     if (status !== 'cancelled' && status !== 'interrupted') {
       void notifySessionExecutionOutcome({

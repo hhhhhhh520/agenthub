@@ -197,10 +197,10 @@ async function presentPlanForConfirmation(
       return
     }
     const planSummary = formatArchitectPlan(scheduledTasks, agents)
-    await prisma.message.create({
+    const savedPlanMsg = await prisma.message.create({
       data: { role: 'agent', rawContent: formatPlanMessage(planSummary, planId), sessionId, agentId: '架构师' },
     })
-    sendEvent({ agentId: '架构师', type: 'done', content: planSummary })
+    sendEvent({ agentId: '架构师', type: 'done', content: planSummary, messageId: savedPlanMsg?.id })
   } else {
     sendEvent({ agentId: 'orchestrator', type: 'text', content: '计划已生成，请先确认计划后再执行。' })
   }
@@ -267,7 +267,5 @@ export async function transitionToExecution(
     }
   }
   sendEvent({ agentId: 'orchestrator', type: 'phase_transition', content: 'execution' })
-
-  sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: '' })
   await handleExecution(userMessage || '', sessionId, agents, sendEvent, orchSessionId, globalDeadline)
 }

@@ -77,6 +77,7 @@ export function useChat(sessionId: string | null) {
   const seqGateRef = useRef(createSeqGate(0))
   const streamBufferRef = useRef<Record<string, string>>({})
   const streamTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingUserTempIdRef = useRef<string | null>(null)
 
   const loadMessages = useCallback(async () => {
     if (!sessionId) return
@@ -121,6 +122,21 @@ export function useChat(sessionId: string | null) {
     if (!seqGateRef.current.accept(event.seq)) return
     if (event.seq !== undefined && sessionId) recordLastSeq(sessionId, event.seq)
 
+    if (event.type === 'user_message' && event.messageId) {
+      const realId = event.messageId
+      const tempId = pendingUserTempIdRef.current
+      if (tempId) {
+        pendingUserTempIdRef.current = null
+        setMessages(prev => {
+          if (prev.some(m => m.id === realId)) {
+            return prev.filter(m => m.id !== tempId)
+          }
+          return prev.map(m => (m.id === tempId ? { ...m, id: realId } : m))
+        })
+      }
+      return
+    }
+
     if (event.type === 'done') {
       // Bug fix: extract message from orchestrator decision JSON if present
       let content = event.content
@@ -134,12 +150,22 @@ export function useChat(sessionId: string | null) {
       }
 
       if (event.messageId) {
-        // Regenerate: replace existing message
-        setMessages(prev => prev.map(m =>
-          m.id === event.messageId ? { ...m, rawContent: content } : m
-        ))
+        const realId = event.messageId
+        // Update existing message (regenerate/dedupe) or append new message with its real DB id.
+        setMessages(prev => {
+          if (prev.some(m => m.id === realId)) {
+            return prev.map(m => (m.id === realId ? { ...m, rawContent: content } : m))
+          }
+          return [...prev, {
+            id: realId,
+            role: event.agentId === 'orchestrator' ? 'orchestrator' : 'agent',
+            rawContent: content,
+            agentId: event.agentId === 'orchestrator' ? undefined : event.agentId,
+            createdAt: new Date().toISOString(),
+          }]
+        })
       } else {
-        // New message: add to messages list
+        // Ephemeral non-persisted message (e.g. /permission reply or execution summary)
         setMessages(prev => [...prev, {
           id: crypto.randomUUID(),
           role: event.agentId === 'orchestrator' ? 'orchestrator' : 'agent',
@@ -167,10 +193,13 @@ export function useChat(sessionId: string | null) {
       setThinking(prev => { const next = { ...prev }; delete next[event.agentId]; return next })
       setToolCalls(prev => prev.filter(tc => tc.agentId !== event.agentId))
     } else if (event.type === 'awaiting_user_input') {
-      setAwaitingInput(event.content)
-      streamBufferRef.current = {}
-      setStreaming({})
-      setLoading(false)
+      const nextAwaiting = event.content?.trim() ? event.content : null
+      setAwaitingInput(nextAwaiting)
+      if (nextAwaiting) {
+        streamBufferRef.current = {}
+        setStreaming({})
+        setLoading(false)
+      }
     } else if (event.type === 'phase_transition') {
       setPhase(event.content)
       setAwaitingInput(null)
@@ -293,6 +322,7 @@ export function useChat(sessionId: string | null) {
       streamTimerRef.current = null
     }
     streamBufferRef.current = {}
+    pendingUserTempIdRef.current = null
     setMessages([])
     setStreaming({})
     setLoading(false)
@@ -349,7 +379,7 @@ export function useChat(sessionId: string | null) {
           ) {
             setLoading(true)
           } else if (
-            event.type === 'awaiting_user_input'
+            (event.type === 'awaiting_user_input' && Boolean(event.content?.trim()))
             || (event.type === 'phase_transition' && event.content === 'done')
             || (event.agentId === 'orchestrator' && (event.type === 'done' || event.type === 'error'))
           ) {
@@ -366,14 +396,18 @@ export function useChat(sessionId: string | null) {
     if (!sessionId || (!content.trim() && !regenerate && (!attachmentIds || attachmentIds.length === 0))) return
 
     if (!regenerate) {
+      const tempId = crypto.randomUUID()
+      pendingUserTempIdRef.current = tempId
       const userMsg: Message = {
-        id: crypto.randomUUID(),
+        id: tempId,
         role: 'user',
         rawContent: content,
         replyToId,
         createdAt: new Date().toISOString(),
       }
       setMessages(prev => [...prev, userMsg])
+    } else {
+      pendingUserTempIdRef.current = null
     }
     setLoading(true)
     setStreaming({})

@@ -50,6 +50,7 @@ export async function handleCreateAgent(
   const promptPreview = config.systemPrompt.length > 100 ? config.systemPrompt.slice(0, 100) + '...' : config.systemPrompt
   const result = `已创建 Agent「${config.name}」\n专长：${config.expertise}\n平台：${platform}${capabilities.length ? '\n能力：' + capabilities.join('、') : ''}\n系统提示词：${promptPreview}\n\n如需修改，请在 Agent 面板中编辑。`
 
+  let savedMsgId: string | undefined
   // Agent、成员、消息同一事务：取消或任一步失败都不能留下“半个 Agent”。
   try {
     await prisma.$transaction(async (tx) => {
@@ -70,9 +71,10 @@ export async function handleCreateAgent(
         data: { sessionId, agentId: agent.id },
       })
       if (isSessionCancelled(sessionId)) throw new SessionCancelledError(sessionId)
-      await tx.message.create({
+      const saved = await tx.message.create({
         data: { role: 'orchestrator', rawContent: result, sessionId },
       })
+      savedMsgId = saved?.id
       if (isSessionCancelled(sessionId)) throw new SessionCancelledError(sessionId)
     })
   } catch (err) {
@@ -88,5 +90,5 @@ export async function handleCreateAgent(
     return
   }
   sendEvent({ agentId: 'orchestrator', type: 'text', content: result })
-  sendEvent({ agentId: 'orchestrator', type: 'done', content: result })
+  sendEvent({ agentId: 'orchestrator', type: 'done', content: result, messageId: savedMsgId })
 }

@@ -28,6 +28,17 @@ import { pickSensitive } from '@/lib/services/sensitive-paths'
 import type { DiffAuditTriState } from '@/lib/services/structured-monitor'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { terminateProcessTree } from '@/lib/adapter/process-tree'
+import * as cancellation from '@/lib/cancellation'
+
+function resolveSessionCancelSignal(sessionId?: string): AbortSignal | undefined {
+  if (!sessionId) return undefined
+  try {
+    const fn = (cancellation as { getSessionCancelSignal?: (id: string) => AbortSignal | undefined }).getSessionCancelSignal
+    return typeof fn === 'function' ? fn(sessionId) : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export interface TaskProofDeliverableResult {
   path: string
@@ -74,7 +85,15 @@ export interface VerifyTaskProofInput {
   undeclaredFiles?: string[]
   /** Authoritative structured result submitted via MCP `submit_task_result`, when present. */
   structuredResult?: StructuredTaskResult | null
-  commandRunner?: (cmd: TaskContractCommand, worktree: string) => Promise<TaskProofCommandResult>
+  /** Optional owning session ID used to wire cancel-on-stop into acceptance commands. */
+  sessionId?: string
+  /** Optional explicit AbortSignal cancelling in-flight acceptance commands immediately. */
+  cancelSignal?: AbortSignal
+  commandRunner?: (
+    cmd: TaskContractCommand,
+    worktree: string,
+    opts?: { cancelSignal?: AbortSignal },
+  ) => Promise<TaskProofCommandResult>
 }
 
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -194,8 +213,20 @@ function resolveWindowsDirectJsEntry(command: string, baseName: string, cwdPath:
 export async function runContractAcceptanceCommand(
   cmd: TaskContractCommand,
   worktree: string,
+  opts?: { cancelSignal?: AbortSignal },
 ): Promise<TaskProofCommandResult> {
   const displayCmd = [cmd.command, ...cmd.args].join(' ').trim()
+  const cancelSignal = opts?.cancelSignal
+  if (cancelSignal?.aborted) {
+    return {
+      command: displayCmd,
+      cwd: cmd.cwd || '.',
+      exitCode: -1,
+      durationMs: 0,
+      required: cmd.required,
+      outputSummary: '会话已取消，跳过验收命令',
+    }
+  }
   const cwdPath = (!cmd.cwd || cmd.cwd === '.')
     ? resolve(worktree)
     : resolveSafeWorktreePath(worktree, cmd.cwd)
@@ -279,6 +310,8 @@ export async function runContractAcceptanceCommand(
     let stdout = ''
     let stderr = ''
     let timedOut = false
+    let cancelled = false
+    let abortReason: string | undefined
     let settled = false
 
     const child = spawn(spawnBin, spawnArgs, {
@@ -316,18 +349,45 @@ export async function runContractAcceptanceCommand(
       return treeKillPromise
     }
 
-    const timer = setTimeout(() => {
-      timedOut = true
+    const abortRun = (reason: string, markTimedOut: boolean) => {
+      if (settled) return
+      abortReason = reason
+      if (markTimedOut) timedOut = true
+      else cancelled = true
       // Destroy stdio pipes so grandchildren inheriting stdout/stderr cannot keep
       // the `close` event open indefinitely after the root process is killed.
       try { child.stdout?.destroy() } catch { /* ignore */ }
       try { child.stderr?.destroy() } catch { /* ignore */ }
-      const forceResolve = () => finish(null, `验收命令超时 (${timeoutMs}ms)`)
-      settleFallbackTimer = setTimeout(forceResolve, 5_000)
-      void killTreeOnce().finally(() => {
-        try { child.kill('SIGKILL') } catch { /* ignore */ }
+      const forceResolve = () => finish(null, reason)
+      if (!settleFallbackTimer) {
+        settleFallbackTimer = setTimeout(forceResolve, 5_000)
+      }
+      // Kill root child immediately so its CWD handle releases, then sweep descendants.
+      const waitChildExit = (child.exitCode !== null || child.signalCode !== null)
+        ? Promise.resolve()
+        : new Promise<void>(resolveExit => {
+            child.once('exit', () => resolveExit())
+            child.once('close', () => resolveExit())
+          })
+      try { child.kill('SIGKILL') } catch { /* ignore */ }
+      void Promise.all([waitChildExit, killTreeOnce()]).finally(() => {
         forceResolve()
       })
+    }
+
+    const onCancelAbort = () => {
+      abortRun('会话已取消，已终止验收命令', false)
+    }
+    if (cancelSignal) {
+      if (cancelSignal.aborted) {
+        onCancelAbort()
+      } else {
+        cancelSignal.addEventListener('abort', onCancelAbort, { once: true })
+      }
+    }
+
+    const timer = setTimeout(() => {
+      abortRun(`验收命令超时 (${timeoutMs}ms)`, true)
     }, timeoutMs)
 
     const finish = (exitCode: number | null, errText?: string) => {
@@ -335,13 +395,14 @@ export async function runContractAcceptanceCommand(
       settled = true
       clearTimeout(timer)
       if (settleFallbackTimer) clearTimeout(settleFallbackTimer)
+      cancelSignal?.removeEventListener('abort', onCancelAbort)
       try { rmSync(proofTmpDir, { recursive: true, force: true }) } catch { /* best effort */ }
       const durationMs = Date.now() - startedAt
-      const combined = [errText, stdout.trim(), stderr.trim()].filter(Boolean).join('\n').slice(0, 1000)
+      const combined = [errText ?? abortReason, stdout.trim(), stderr.trim()].filter(Boolean).join('\n').slice(0, 1000)
       resolvePromise({
         command: displayCmd,
         cwd: cmd.cwd || '.',
-        exitCode: timedOut ? null : exitCode,
+        exitCode: timedOut || cancelled ? null : exitCode,
         durationMs,
         ...(timedOut ? { timedOut: true } : {}),
         required: cmd.required,
@@ -461,11 +522,16 @@ export async function verifyTaskProof(input: VerifyTaskProofInput): Promise<Task
     }
   }
 
-  // 5. Execute acceptance commands in the task worktree (skip if audit_unavailable)
+  // 5. Execute acceptance commands in the task worktree (skip if audit_unavailable or cancelled)
+  const effectiveCancelSignal = input.cancelSignal ?? resolveSessionCancelSignal(input.sessionId)
   const commands: TaskProofCommandResult[] = []
   if (diffState !== 'audit_unavailable') {
     for (const cmd of contract.acceptance.commands) {
-      const outcome = await commandRunner(cmd, worktree)
+      if (effectiveCancelSignal?.aborted) {
+        failureReasons.push('会话已取消，中止验收命令')
+        break
+      }
+      const outcome = await commandRunner(cmd, worktree, { cancelSignal: effectiveCancelSignal })
       commands.push(outcome)
       if (cmd.required && outcome.exitCode !== 0) {
         const codeDesc = outcome.timedOut ? 'TIMEOUT' : String(outcome.exitCode)

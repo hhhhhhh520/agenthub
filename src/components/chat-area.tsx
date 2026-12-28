@@ -396,8 +396,14 @@ export function ChatArea({
     )
   }
 
+  const canSteer = loading && effectivePhase === 'execution'
+
   const handleSend = () => {
     if (loading) {
+      if (!canSteer) {
+        toast.info('仅在任务执行阶段运行中支持插话，请等待当前回复完成后发送')
+        return
+      }
       const steerText = input.trim()
       if (!steerText || steering) return
       void steer(steerText).then(res => {
@@ -711,7 +717,7 @@ export function ChatArea({
       />
       <SteerQueueBar
         notes={steerNotes}
-        running={loading}
+        running={canSteer}
         onDismiss={(noteId) => {
           void dismissSteer(noteId)
         }}
@@ -725,6 +731,7 @@ export function ChatArea({
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
         loading={loading}
+        canSteer={canSteer}
         steering={steering}
         agentNames={agentNames}
         agentColorMap={agentColorMap}

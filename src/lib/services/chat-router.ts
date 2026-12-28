@@ -309,7 +309,10 @@ export async function handleOrchestratorDecision(
     case 'align_decompose':
       // P2 待办④: 0 任务/超时 handleArchitectPlan 返回 false(已发 error+replan),显式中止,与 transitionToExecution 契约一致
       // P4 T1: recordTrace 传 !(decisionRecorded && decisionApplied)——决策点已记同一条转移(applied:true)则抑制,no-op 或 append 失败则不抑制兜底补记;防 handleArchitectPlan 内部 transitionPhase 双记
-      if (!(await handleArchitectPlan(message, sessionId, agents, sendEvent, { recordTrace: !(decisionRecorded && decisionApplied) }))) return
+      if (!(await handleArchitectPlan(message, sessionId, agents, sendEvent, {
+        recordTrace: !(decisionRecorded && decisionApplied),
+        ...(sessionPhase.phase === 'done' ? { sourcePhase: 'done' } : {}),
+      }))) return
       break
     case 'align_qa':
       // P2-04 F10: 用户明确“确认执行”但模型路由到 Q&A 时也要保存批准；
@@ -425,10 +428,10 @@ ${agentList || '（无）'}
     workDir
   )
 
-  await prisma.message.create({
+  const savedMsg = await prisma.message.create({
     data: { role: 'orchestrator', rawContent: result, sessionId },
   })
-  sendEvent({ agentId: 'orchestrator', type: 'done', content: result })
+  sendEvent({ agentId: 'orchestrator', type: 'done', content: result, messageId: savedMsg?.id })
 }
 
 /**
@@ -503,7 +506,7 @@ export async function handleDirectAgentChat(
     })
   }
 
-  await prisma.message.create({ data: { role: 'agent', rawContent: result, sessionId, agentId: agent.name } })
+  const savedMsg = await prisma.message.create({ data: { role: 'agent', rawContent: result, sessionId, agentId: agent.name } })
   const { quality } = await reviewResult(result, message, sessionId, sendEvent)
-  sendEvent({ agentId: agent.name, type: 'done', content: result, data: { quality } })
+  sendEvent({ agentId: agent.name, type: 'done', content: result, messageId: savedMsg?.id, data: { quality } })
 }

@@ -75,8 +75,9 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
   const [tools, setTools] = useState<string[]>(AVAILABLE_TOOLS.map(t => t.name))
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
   const [providers, setProviders] = useState<Provider[]>([])
-  const [showProviders, setShowProviders] = useState(false)
   const [selectedProviderId, setSelectedProviderId] = useState('')
   const [showCreateProvider, setShowCreateProvider] = useState(false)
   const [touched, setTouched] = useState<Record<string, boolean>>({})
@@ -89,21 +90,59 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
   const isEdit = !!editAgent
 
   useEffect(() => {
-    if (open && editAgent) {
-      setName(editAgent.name)
-      setExpertise(editAgent.expertise)
-      setSystemPrompt(editAgent.systemPrompt || '')
-      setPlatform(editAgent.platform || 'claude-code')
-      setModel(editAgent.model || '')
-      setBaseUrl(editAgent.baseUrl || '')
-      setApiKey(editAgent.apiKey || '')
-      setAccentColor(editAgent.accentColor || '#6366f1')
-      try { setCapabilities(JSON.parse(editAgent.capabilities)) } catch { setCapabilities([]) }
+    if (!open) return
+    setProviderRef(null)
+    setSelectedProviderId('')
+    setApiKey('')
+    setDetailError('')
+
+    if (!editAgent) {
+      setDetailLoading(false)
+      return
+    }
+
+    const applyFields = (src: AgentData) => {
+      setName(src.name)
+      setExpertise(src.expertise)
+      setSystemPrompt(src.systemPrompt || '')
+      setPlatform(src.platform || 'claude-code')
+      setModel(src.model || '')
+      setBaseUrl(src.baseUrl || '')
+      setApiKey('')
+      setAccentColor(src.accentColor || '#6366f1')
+      try { setCapabilities(JSON.parse(src.capabilities)) } catch { setCapabilities([]) }
       try {
-        const parsed = JSON.parse(editAgent.tools || '[]')
+        const parsed = JSON.parse(src.tools || '[]')
         setTools(Array.isArray(parsed) && parsed.length > 0 ? parsed : AVAILABLE_TOOLS.map(t => t.name))
       } catch { setTools(AVAILABLE_TOOLS.map(t => t.name)) }
     }
+
+    applyFields(editAgent)
+
+    // List endpoints omit systemPrompt; always hydrate full agent detail before allowing save.
+    const controller = new AbortController()
+    setDetailLoading(true)
+    fetch(`/api/agents/${editAgent.id}`, { signal: controller.signal, cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return res.json() as Promise<AgentData>
+      })
+      .then((detail) => {
+        if (controller.signal.aborted) return
+        applyFields(detail)
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return
+        console.error('[CreateAgentDialog] Failed to load agent detail:', err)
+        if (!editAgent.systemPrompt) {
+          setDetailError('加载智能体完整配置（含 System Prompt）失败，请关闭弹窗重试')
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDetailLoading(false)
+      })
+
+    return () => controller.abort()
   }, [open, editAgent])
 
   useEffect(() => {
@@ -158,12 +197,14 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
     setModel('')
     setBaseUrl('')
     setApiKey('')
+    setProviderRef(null)
     setAccentColor('#6366f1')
     setCapabilities([])
     setTools(AVAILABLE_TOOLS.map(t => t.name))
     setCapInput('')
     setError('')
-    setShowProviders(false)
+    setDetailError('')
+    setDetailLoading(false)
     setSelectedProviderId('')
     setOcModels([])
     setModelSearch('')
@@ -193,10 +234,10 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
       setProviderRef({ name: p.name })
     }
     setPlatform(p.agentType === 'opencode' ? 'opencode' : 'claude-code')
-    setShowProviders(false)
   }
 
   const handleSubmit = async () => {
+    if (detailLoading || detailError) return
     // 标记所有必填字段为已触碰，显示验证错误
     setTouched({ name: true, expertise: true, systemPrompt: true })
     if (!name.trim() || !expertise.trim() || !systemPrompt.trim()) {
@@ -336,6 +377,8 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
                 if (key) {
                   const p = providers.find(pr => (pr.id || pr.name) === key)
                   if (p) applyProvider(p)
+                } else {
+                  setProviderRef(null)
                 }
               }}
             >
@@ -446,11 +489,28 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
           </div>
           <div>
             <label className="text-sm font-medium">Base URL</label>
-            <Input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://api.anthropic.com" />
+            <Input
+              value={baseUrl}
+              onChange={e => {
+                setBaseUrl(e.target.value)
+                setProviderRef(null)
+                setSelectedProviderId('')
+              }}
+              placeholder="https://api.anthropic.com"
+            />
           </div>
           <div>
             <label className="text-sm font-medium">API Key</label>
-            <Input type="password" value={apiKey} onChange={e => { setApiKey(e.target.value); setProviderRef(null) }} placeholder={editAgent ? '留空保留原 API Key' : 'sk-...'} />
+            <Input
+              type="password"
+              value={apiKey}
+              onChange={e => {
+                setApiKey(e.target.value)
+                setProviderRef(null)
+                setSelectedProviderId('')
+              }}
+              placeholder={editAgent ? '留空保留原 API Key' : 'sk-...'}
+            />
           </div>
 
           <div>
@@ -531,12 +591,19 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
               </div>
             ))}
           </div>
+          {detailLoading && (
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              正在加载完整配置...
+            </p>
+          )}
+          {detailError && <p className="text-sm text-red-500">{detailError}</p>}
           {error && <p className="text-sm text-red-500">{error}</p>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => { reset(); onOpenChange(false) }}>取消</Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (isEdit ? '保存中...' : '创建中...') : (isEdit ? '保存' : '创建')}
+          <Button onClick={handleSubmit} disabled={loading || detailLoading || !!detailError}>
+            {detailLoading ? '加载中...' : loading ? (isEdit ? '保存中...' : '创建中...') : (isEdit ? '保存' : '创建')}
           </Button>
         </DialogFooter>
       </DialogContent>

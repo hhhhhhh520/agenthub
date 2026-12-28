@@ -43,7 +43,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id: sessionId } = await params
-  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { id: true } })
+  const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { id: true, phase: true } })
   if (!session) {
     return NextResponse.json({ error: 'SESSION_NOT_FOUND', message: '会话不存在' }, { status: 404 })
   }
@@ -72,6 +72,17 @@ export async function POST(
   }
   if (hasLoneSurrogates(content) || (targetTaskId && hasLoneSurrogates(targetTaskId))) {
     return NextResponse.json({ error: 'INVALID_STRING', message: '插话内容包含非法 UTF-16 字符' }, { status: 400 })
+  }
+
+  const running = isSessionRunning(sessionId) || isSessionLocked(sessionId)
+  if (!running || session.phase !== 'execution') {
+    return NextResponse.json(
+      {
+        error: 'STEER_NOT_EXECUTION',
+        message: '仅在任务执行阶段运行中支持插话纠偏；当前请等待当前回复完成后直接发送消息。',
+      },
+      { status: 409 },
+    )
   }
 
   if (targetTaskId) {

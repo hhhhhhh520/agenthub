@@ -33,6 +33,7 @@ export interface ChatComposerProps {
   replyTo: ReplyTarget | null
   onCancelReply: () => void
   loading: boolean
+  canSteer?: boolean
   steering: boolean
   agentNames: string[]
   agentColorMap: Record<string, string>
@@ -49,6 +50,7 @@ export function ChatComposer({
   replyTo,
   onCancelReply,
   loading,
+  canSteer = false,
   steering,
   agentNames,
   agentColorMap,
@@ -193,7 +195,11 @@ export function ChatComposer({
 
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      if (input.trim() || (!loading && attachments.length > 0)) {
+      if (loading) {
+        if (canSteer && input.trim()) onSend()
+        return
+      }
+      if (input.trim() || attachments.length > 0) {
         onSend()
       }
     }
@@ -335,23 +341,27 @@ export function ChatComposer({
                 aria-label="聊天输入框"
                 className="flex-1 min-h-[36px] max-h-[180px] resize-none overflow-y-auto bg-transparent px-1.5 py-1.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground outline-none"
                 placeholder={loading
-                  ? '运行中可随时插话纠偏…（Enter 入队，Shift+Enter 换行，不中断当前执行）'
+                  ? (canSteer
+                    ? '运行中可随时插话纠偏…（Enter 入队，Shift+Enter 换行，不中断当前执行）'
+                    : '当前正在处理回复，可先输入草稿，完成后按 Enter 发送…')
                   : '输入消息…（Enter 发送，Shift+Enter 换行，/ 命令，@ 提及，支持粘贴截图）'}
               />
 
               <div className="flex items-center gap-1.5 pb-0.5 shrink-0">
                 {loading ? (
                   <>
-                    <Button
-                      type="button"
-                      onClick={onSend}
-                      disabled={!input.trim() || steering}
-                      variant="secondary"
-                      size="sm"
-                      className="rounded-full"
-                    >
-                      {steering ? '入队中...' : '插话'}
-                    </Button>
+                    {canSteer && (
+                      <Button
+                        type="button"
+                        onClick={onSend}
+                        disabled={!input.trim() || steering}
+                        variant="secondary"
+                        size="sm"
+                        className="rounded-full"
+                      >
+                        {steering ? '入队中...' : '插话'}
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       onClick={onStop}
@@ -381,7 +391,9 @@ export function ChatComposer({
           <div className="mt-1.5 flex items-center justify-between px-2 text-xs text-muted-foreground/80">
             <span>
               {loading
-                ? '插话将在下批任务或重试时自动注入，不影响当前正在执行的任务'
+                ? (canSteer
+                  ? '插话将在下批任务或重试时自动注入，不影响当前正在执行的任务'
+                  : '等待当前回复完成（草稿会自动保存在本地）；如需中断请点「停止」')
                 : 'Shift+Enter 换行 · 支持粘贴截图 / 拖入文件 · ↑↓ 选命令或 @成员'}
             </span>
           </div>
