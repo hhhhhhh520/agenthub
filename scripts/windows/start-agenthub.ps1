@@ -213,35 +213,41 @@ try {
     }
   }
 
-  # 6. Background silent launch
+  # 6. Background silent launch via ShellExecute (bInheritHandles=FALSE) so the
+  #    detached Next.js server never inherits caller stdout/stderr pipe handles.
   New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null
-  $quotedNextBin = "`"$nextBin`""
-  $server = Start-Process `
+  $spawner = Join-Path $PSScriptRoot 'spawn-detached.mjs'
+  if (-not (Test-Path -LiteralPath $spawner)) {
+    throw "未找到后台启动器脚本：$spawner"
+  }
+  Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
+  $spawnProc = Start-Process `
     -FilePath $nodeExe `
-    -ArgumentList @($quotedNextBin, 'start', '-H', $HostAddr, '-p', "$Port") `
+    -ArgumentList @("`"$spawner`"", "`"$nextBin`"", $HostAddr, "$Port", "`"$OutLog`"", "`"$ErrLog`"", "`"$PidFile`"", "`"$RepoRoot`"") `
     -WorkingDirectory $RepoRoot `
     -WindowStyle Hidden `
-    -RedirectStandardOutput $OutLog `
-    -RedirectStandardError $ErrLog `
     -PassThru
-
-  $meta = @{
-    pid       = $server.Id
-    port      = $Port
-    host      = $HostAddr
-    startedAt = (Get-Date).ToString('o')
-    repoRoot  = $RepoRoot
-  } | ConvertTo-Json -Compress
-  Set-Content -LiteralPath $PidFile -Value $meta -Encoding UTF8
+  $spawnDeadline = (Get-Date).AddSeconds(10)
+  while (-not (Test-Path -LiteralPath $PidFile) -and (Get-Date) -lt $spawnDeadline) {
+    if ($spawnProc.HasExited -and $spawnProc.ExitCode -ne 0) {
+      throw "后台启动 AgentHub 失败（启动器退出码 $($spawnProc.ExitCode)）。"
+    }
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not (Test-Path -LiteralPath $PidFile)) {
+    throw "后台启动 AgentHub 超时（未生成 PID 文件：$PidFile）。"
+  }
+  $meta = Get-Content -LiteralPath $PidFile -Raw -Encoding UTF8 | ConvertFrom-Json
+  $serverPid = [int]$meta.pid
 
   # 7. Wait until /api/auth/status responds
   $deadline = (Get-Date).AddSeconds(30)
   $ready = $false
   while ((Get-Date) -lt $deadline) {
-    if ($server.HasExited) {
+    if ($null -eq (Get-Process -Id $serverPid -ErrorAction SilentlyContinue)) {
       $errTail = if (Test-Path -LiteralPath $ErrLog) { (Get-Content -LiteralPath $ErrLog -Tail 20) -join "`n" } else { '' }
       Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
-      throw "AgentHub 服务提前退出（退出码 $($server.ExitCode)）。详情见 $ErrLog`n`n$errTail"
+      throw "AgentHub 服务提前退出（PID $serverPid）。详情见 $ErrLog`n`n$errTail"
     }
     if (Test-AgentHubReady -Url $ProbeUrl) {
       $ready = $true
@@ -254,7 +260,7 @@ try {
     throw "AgentHub 启动超时（30 秒内未响应 $ProbeUrl）。请查看日志：$ErrLog"
   }
 
-  Write-Output "[AgentHub] 已启动（PID $($server.Id)）：$AppUrl"
+  Write-Output "[AgentHub] 已启动（PID $serverPid）：$AppUrl"
   if (-not $NoBrowser) {
     Open-AppWindow -Url $AppUrl
   }
