@@ -8,6 +8,7 @@ import { TIMEOUT } from '@/lib/orchestrator/timeout'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { extractJsonCandidates } from '@/lib/contracts/json-extract'
 import { resolveAlignmentWorkDir } from '@/lib/services/alignment/work-dir'
+import { warnIfPendingU14Review } from './u14-review-notice'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
 
 export type SendEvent = (data: { agentId: string; type: string; content: string; messageId?: string; data?: { requestId?: string; toolName?: string; toolInput?: Record<string, unknown>; quality?: string } }) => void
@@ -156,6 +157,7 @@ export async function delegateToAgent(
   }
 
   sendEvent({ agentId: agent.name, type: 'status', content: '执行中...' })
+  await warnIfPendingU14Review(sessionId, sendEvent)
 
   const session = await prisma.session.findUnique({ where: { id: sessionId } })
   const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)

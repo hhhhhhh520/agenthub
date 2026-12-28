@@ -27,8 +27,8 @@ function task(id: string, description: string, declaredFiles: string, dependenci
   }
 }
 
-vi.mock('@/lib/db', () => ({
-  prisma: {
+vi.mock('@/lib/db', () => {
+  const prismaMock = {
     session: {
       findUnique: async () => ({ id: 's1', projectDir: '/project', permissionMode: 'auto' }),
     },
@@ -50,9 +50,22 @@ vi.mock('@/lib/db', () => ({
     },
     message: { create: async () => ({}) },
     sessionMember: { updateMany: async () => ({ count: 0 }) },
-    $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
-  },
-}))
+    $transaction: async (arg: Promise<unknown>[] | ((tx: typeof prismaMock) => Promise<unknown>)) => {
+      if (typeof arg === 'function') {
+        const snapshot = structuredClone([...rows.entries()])
+        try {
+          return await arg(prismaMock)
+        } catch (err) {
+          rows.clear()
+          for (const [k, v] of snapshot) rows.set(k, v)
+          throw err
+        }
+      }
+      return Promise.all(arg)
+    },
+  }
+  return { prisma: prismaMock }
+})
 
 vi.mock('@/lib/u14/workspace', () => ({
   ensureSessionWorkspace: async () => ({

@@ -49,7 +49,21 @@ export async function PUT(
     return NextResponse.json({ error: 'Agent not found' }, { status: 404 })
   }
 
-  const { name, expertise, systemPrompt, platform, model, baseUrl, apiKey, tools, capabilities, accentColor, providerRef } = body
+  const {
+    name,
+    expertise,
+    systemPrompt,
+    platform,
+    model,
+    baseUrl,
+    apiKey,
+    clearBaseUrl,
+    clearApiKey,
+    tools,
+    capabilities,
+    accentColor,
+    providerRef,
+  } = body
 
   if (platform !== undefined && !isAgentPlatform(platform)) {
     return NextResponse.json({ error: 'platform must be claude-code, opencode or codex' }, { status: 400 })
@@ -67,10 +81,14 @@ export async function PUT(
     )
   }
 
+  const shouldClearBaseUrl = clearBaseUrl === true
+  const shouldClearApiKey = clearApiKey === true
   const identityChanged =
     (name !== undefined && name !== agent.name) ||
     (systemPrompt !== undefined && systemPrompt !== agent.systemPrompt) ||
-    (platform !== undefined && platform !== agent.platform)
+    (platform !== undefined && platform !== agent.platform) ||
+    shouldClearBaseUrl ||
+    shouldClearApiKey
   const renamed = typeof name === 'string' && typeof agent.name === 'string' && name !== agent.name && agent.name.length > 0
 
   // #34 修复 ④:providerRef 路径——服务端解析真 apiKey,前端永远不传明文
@@ -110,9 +128,17 @@ export async function PUT(
         ...(systemPrompt !== undefined && { systemPrompt }),
         ...(platform !== undefined && { platform }),
         ...(model !== undefined && { model }),
-        // baseUrl / apiKey:providerRef 优先,否则用 body 值
-        ...(resolvedBaseUrl !== undefined ? { baseUrl: resolvedBaseUrl } : (baseUrl && { baseUrl })),
-        ...(resolvedApiKey !== undefined ? { apiKey: resolvedApiKey } : (apiKey && { apiKey })),
+        // baseUrl / apiKey: providerRef 优先，其次显式 clearBaseUrl / clearApiKey，最后非空 body 值
+        ...(resolvedBaseUrl !== undefined
+          ? { baseUrl: resolvedBaseUrl }
+          : shouldClearBaseUrl
+            ? { baseUrl: '' }
+            : (baseUrl && { baseUrl })),
+        ...(resolvedApiKey !== undefined
+          ? { apiKey: resolvedApiKey }
+          : shouldClearApiKey
+            ? { apiKey: '' }
+            : (apiKey && { apiKey })),
         ...(tools !== undefined && { tools: JSON.stringify(tools) }),
         ...(capabilities !== undefined && { capabilities: JSON.stringify(capabilities) }),
         ...(accentColor !== undefined && { accentColor }),

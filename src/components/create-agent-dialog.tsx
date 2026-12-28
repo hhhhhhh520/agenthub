@@ -68,6 +68,8 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
   const [model, setModel] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [clearBaseUrl, setClearBaseUrl] = useState(false)
+  const [clearApiKey, setClearApiKey] = useState(false)
   // #34 修复 ④:Provider 引用——选 Provider 时记 id/name,提交时让服务端解析真 key
   // 替代之前 setApiKey(p.apiKey) 把(可能已被掩码的)key 写入表单的不安全模式
   const [providerRef, setProviderRef] = useState<string | { name: string } | null>(null)
@@ -97,6 +99,8 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
     setProviderRef(null)
     setSelectedProviderId('')
     setApiKey('')
+    setClearBaseUrl(false)
+    setClearApiKey(false)
     setDetailError('')
 
     if (!editAgent) {
@@ -202,6 +206,8 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
     setModel('')
     setBaseUrl('')
     setApiKey('')
+    setClearBaseUrl(false)
+    setClearApiKey(false)
     setProviderRef(null)
     setAccentColor('#6366f1')
     setCapabilities([])
@@ -231,6 +237,8 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
   const applyProvider = (p: Provider) => {
     setBaseUrl(p.baseUrl)
     setModel(p.model)
+    setClearBaseUrl(false)
+    setClearApiKey(false)
     // #34 修复 ④:不再把(可能已掩码的)p.apiKey 写入表单 input。
     // 而是按来源记 providerRef,提交时让服务端 resolveProvider 拿真 key。
     setApiKey('')
@@ -259,9 +267,13 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
         systemPrompt: systemPrompt.trim(),
         platform,
         model: model || undefined,
-        baseUrl: baseUrl || undefined,
-        // #34 修复 ④:providerRef 优先,服务端解析真 key;否则用 input apiKey
-        ...(providerRef ? { providerRef } : { apiKey: apiKey || undefined }),
+        ...(clearBaseUrl ? { clearBaseUrl: true } : { baseUrl: baseUrl || undefined }),
+        // #34 修复 ④:providerRef 优先,服务端解析真 key;否则支持显式清空或新传 apiKey
+        ...(providerRef
+          ? { providerRef }
+          : clearApiKey
+            ? { clearApiKey: true }
+            : { apiKey: apiKey || undefined }),
         accentColor,
         capabilities,
         tools,
@@ -503,26 +515,66 @@ export function CreateAgentDialog({ open, onOpenChange, onCreated, editAgent }: 
             <label className="text-sm font-medium">Base URL</label>
             <Input
               value={baseUrl}
+              disabled={isEdit && clearBaseUrl}
               onChange={e => {
                 setBaseUrl(e.target.value)
+                setClearBaseUrl(false)
                 setProviderRef(null)
                 setSelectedProviderId('')
               }}
-              placeholder="https://api.anthropic.com"
+              placeholder={isEdit && clearBaseUrl ? '保存时将清空 Base URL（恢复平台默认）' : 'https://api.anthropic.com'}
             />
+            {isEdit && (
+              <label className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={clearBaseUrl}
+                  onChange={e => {
+                    const checked = e.target.checked
+                    setClearBaseUrl(checked)
+                    if (checked) {
+                      setBaseUrl('')
+                      setProviderRef(null)
+                      setSelectedProviderId('')
+                    }
+                  }}
+                />
+                清空已保存的 Base URL（恢复使用平台默认配置）
+              </label>
+            )}
           </div>
           <div>
             <label className="text-sm font-medium">API Key</label>
             <Input
               type="password"
               value={apiKey}
+              disabled={isEdit && clearApiKey}
               onChange={e => {
                 setApiKey(e.target.value)
+                setClearApiKey(false)
                 setProviderRef(null)
                 setSelectedProviderId('')
               }}
-              placeholder={editAgent ? '留空保留原 API Key' : 'sk-...'}
+              placeholder={isEdit ? (clearApiKey ? '保存时将清空已保存的 API Key' : '留空保留原 API Key') : 'sk-...'}
             />
+            {isEdit && (
+              <label className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={clearApiKey}
+                  onChange={e => {
+                    const checked = e.target.checked
+                    setClearApiKey(checked)
+                    if (checked) {
+                      setApiKey('')
+                      setProviderRef(null)
+                      setSelectedProviderId('')
+                    }
+                  }}
+                />
+                清空已保存的 API Key（恢复使用本机 CLI 登录态）
+              </label>
+            )}
           </div>
 
           <div>

@@ -3,6 +3,7 @@ import { getOrchestratorDecision, executeSingleAgent, getOrchestratorAgent } fro
 import { reasonToString } from '@/lib/orchestrator/reason'
 import { buildContextFromHistory } from './context-builder'
 import { reviewResult, delegateToAgent, runMultiAgentDiscussion } from './review'
+import { warnIfPendingU14Review } from './u14-review-notice'
 import { handlePMConfirm, handleArchitectPlan, handleAgentQA, transitionToExecution, isCodeTask, recordPlanApproval } from './alignment'
 import { resolveAlignmentWorkDir } from './alignment/work-dir'
 import type { SendEvent } from './review'
@@ -476,6 +477,7 @@ export async function handleDirectAgentChat(
     sendStopped(sendEvent)
     return
   }
+  await warnIfPendingU14Review(sessionId, sendEvent)
   // 从 SessionMember 读取 cliSessionId 用于会话恢复
   const member = await prisma.sessionMember.findUnique({
     where: { sessionId_agentId: { sessionId, agentId: agent.id } },

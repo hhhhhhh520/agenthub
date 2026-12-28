@@ -19,7 +19,7 @@ import type { Prisma } from '@/generated/prisma/client'
  * 不含进程管理：三条调用路径（redo 重置 / 敏感失败 / 纠偏退回）发生时 agent
  * 进程均已退出（结果处理阶段）；杀活跃进程属 process-registry 职责，不在此处。
  */
-export async function invalidateCliSession(opts: {
+export interface InvalidateCliSessionEntry {
   taskId: string
   sessionId: string
   agentId?: string | null
@@ -27,7 +27,9 @@ export async function invalidateCliSession(opts: {
   taskData?: Prisma.TaskUpdateInput
   /** §3.2 状态前置条件：仅当 task 当前 status 匹配才执行（缺省 = 不加条件，兼容旧语义） */
   expectedFrom?: string | string[]
-}): Promise<{ applied: boolean }> {
+}
+
+export async function invalidateCliSession(opts: InvalidateCliSessionEntry): Promise<{ applied: boolean }> {
   const { taskId, sessionId, agentId, taskData, expectedFrom } = opts
   const [taskRes] = await prisma.$transaction([
     prisma.task.updateMany({
@@ -43,6 +45,59 @@ export async function invalidateCliSession(opts: {
     ] : []),
   ])
   return { applied: taskRes.count === 1 }
+}
+
+class BatchCasRollbackError extends Error {
+  constructor() {
+    super('CLI_SESSION_BATCH_CAS_MISMATCH')
+  }
+}
+
+/**
+ * 多任务原子回退（如 2B 跨任务定向重置 / verify 失败回退）：
+ * 在单个交互式数据库事务中对所有目标任务做 CAS 更新并清空 cliSessionId。
+ * 只要任意一个任务的前置状态不匹配（count !== 1），立即抛哨兵异常触发事务整体回滚，
+ * 杜绝「一半上游已重置为 pending、另一半维持 completed」的半残状态。
+ */
+export async function invalidateCliSessionsBatch(
+  entries: InvalidateCliSessionEntry[],
+): Promise<{ applied: boolean }> {
+  if (entries.length === 0) return { applied: true }
+  try {
+    await prisma.$transaction(async (tx) => {
+      const memberPairs = new Map<string, { sessionId: string; agentId: string }>()
+      for (const entry of entries) {
+        const { taskId, sessionId, agentId, taskData, expectedFrom } = entry
+        const res = await tx.task.updateMany({
+          where: {
+            id: taskId,
+            ...(expectedFrom
+              ? { status: { in: Array.isArray(expectedFrom) ? expectedFrom : [expectedFrom] } }
+              : {}),
+          },
+          data: { ...taskData, cliSessionId: null },
+        })
+        if (res.count !== 1) {
+          throw new BatchCasRollbackError()
+        }
+        if (agentId) {
+          memberPairs.set(`${sessionId}\0${agentId}`, { sessionId, agentId })
+        }
+      }
+      for (const { sessionId, agentId } of memberPairs.values()) {
+        await tx.sessionMember.updateMany({
+          where: { sessionId, agentId },
+          data: { cliSessionId: null },
+        })
+      }
+    })
+    return { applied: true }
+  } catch (err) {
+    if (err instanceof BatchCasRollbackError) {
+      return { applied: false }
+    }
+    throw err
+  }
 }
 
 /**

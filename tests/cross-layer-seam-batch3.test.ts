@@ -10,6 +10,9 @@ import { dispatchWebhook } from '@/lib/services/webhook-dispatch'
 import { POST as teamConfigPost } from '@/app/api/team/config/route'
 import { GET as detectPlatformGet } from '@/app/api/config/detect-platform/route'
 import { PUT as putDbProvider } from '@/app/api/providers/db/[id]/route'
+import { PUT as putAgentById } from '@/app/api/agents/[id]/route'
+import { invalidateCliSessionsBatch } from '@/lib/services/cli-session'
+import { warnIfPendingU14Review } from '@/lib/services/u14-review-notice'
 
 const ROOT = process.cwd()
 
@@ -223,6 +226,207 @@ describe('Batch 3 cross-layer seam fixes (P1-3, P1-8, P1-9, P1-10, P2)', () => {
         expect((await res.json()).error).toBe('DUPLICATE_NAME')
       } finally {
         await prisma.provider.deleteMany({ where: { id: { in: [p1.id, p2.id] } } }).catch(() => {})
+      }
+    })
+
+    it('P2-5a: PUT /api/agents/[id] supports explicit clearBaseUrl/clearApiKey while empty strings alone keep old credentials', async () => {
+      const suffix = Date.now().toString(36)
+      const created = await prisma.agent.create({
+        data: {
+          name: `ClearCred-${suffix}`,
+          expertise: 'backend',
+          systemPrompt: 'prompt',
+          platform: 'claude-code',
+          baseUrl: 'https://custom.example',
+          apiKey: 'secret-key-val',
+          tools: '[]',
+          capabilities: '[]',
+        },
+      })
+      try {
+        // Plain empty strings must NOT overwrite stored baseUrl / apiKey
+        const keepRes = await putAgentById(
+          new Request(`http://localhost/api/agents/${created.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ baseUrl: '', apiKey: '' }),
+          }),
+          { params: Promise.resolve({ id: created.id }) },
+        )
+        expect(keepRes.status).toBe(200)
+        const kept = await prisma.agent.findUnique({ where: { id: created.id } })
+        expect(kept?.baseUrl).toBe('https://custom.example')
+        expect(kept?.apiKey).toBe('secret-key-val')
+
+        // Explicit clear flags MUST wipe baseUrl and apiKey
+        const clearRes = await putAgentById(
+          new Request(`http://localhost/api/agents/${created.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clearBaseUrl: true, clearApiKey: true }),
+          }),
+          { params: Promise.resolve({ id: created.id }) },
+        )
+        expect(clearRes.status).toBe(200)
+        const cleared = await prisma.agent.findUnique({ where: { id: created.id } })
+        expect(cleared?.baseUrl).toBe('')
+        expect(cleared?.apiKey).toBe('')
+
+        const dialogSrc = readFileSync(join(ROOT, 'src/components/create-agent-dialog.tsx'), 'utf8')
+        expect(dialogSrc).toContain('clearBaseUrl')
+        expect(dialogSrc).toContain('clearApiKey')
+      } finally {
+        await prisma.agent.deleteMany({ where: { id: created.id } }).catch(() => {})
+      }
+    })
+
+    it('P2-5b: invalidateCliSessionsBatch rolls back all tasks atomically when any CAS check fails in SQLite', async () => {
+      const suffix = Date.now().toString(36)
+      const agent = await prisma.agent.create({
+        data: {
+          name: `AtomicRollbackAgent-${suffix}`,
+          expertise: 'fullstack',
+          systemPrompt: 'p',
+          platform: 'opencode',
+          tools: '[]',
+          capabilities: '[]',
+        },
+      })
+      const session = await prisma.session.create({
+        data: { title: `AtomicRollback-${suffix}`, type: 'group', phase: 'execution' },
+      })
+      await prisma.sessionMember.create({
+        data: { sessionId: session.id, agentId: agent.id, cliSessionId: 'member-cli-1' },
+      })
+      const t1 = await prisma.task.create({
+        data: {
+          sessionId: session.id,
+          description: 'upstream task 1',
+          assignedAgentId: agent.id,
+          status: 'completed',
+          cliSessionId: 'task-cli-1',
+          trace: '[{"event":"orig"}]',
+        },
+      })
+      const t2 = await prisma.task.create({
+        data: {
+          sessionId: session.id,
+          description: 'upstream task 2 (already moved)',
+          assignedAgentId: agent.id,
+          status: 'in_progress',
+          cliSessionId: 'task-cli-2',
+          trace: '[{"event":"orig2"}]',
+        },
+      })
+      try {
+        // t1 matches expectedFrom='completed', t2 fails expectedFrom='completed' -> entire transaction MUST roll back!
+        const failed = await invalidateCliSessionsBatch([
+          {
+            taskId: t1.id,
+            sessionId: session.id,
+            agentId: agent.id,
+            expectedFrom: 'completed',
+            taskData: { status: 'pending', trace: '[{"event":"reset"}]' },
+          },
+          {
+            taskId: t2.id,
+            sessionId: session.id,
+            agentId: agent.id,
+            expectedFrom: 'completed',
+            taskData: { status: 'pending', trace: '[{"event":"reset2"}]' },
+          },
+        ])
+        expect(failed.applied).toBe(false)
+
+        const t1AfterFail = await prisma.task.findUnique({ where: { id: t1.id } })
+        const memberAfterFail = await prisma.sessionMember.findUnique({
+          where: { sessionId_agentId: { sessionId: session.id, agentId: agent.id } },
+        })
+        expect(t1AfterFail?.status).toBe('completed')
+        expect(t1AfterFail?.cliSessionId).toBe('task-cli-1')
+        expect(t1AfterFail?.trace).toBe('[{"event":"orig"}]')
+        expect(memberAfterFail?.cliSessionId).toBe('member-cli-1')
+
+        // When all expectedFrom conditions match, both tasks and SessionMember clear together
+        const ok = await invalidateCliSessionsBatch([
+          {
+            taskId: t1.id,
+            sessionId: session.id,
+            agentId: agent.id,
+            expectedFrom: 'completed',
+            taskData: { status: 'pending' },
+          },
+          {
+            taskId: t2.id,
+            sessionId: session.id,
+            agentId: agent.id,
+            expectedFrom: ['completed', 'in_progress'],
+            taskData: { status: 'pending' },
+          },
+        ])
+        expect(ok.applied).toBe(true)
+        const [t1AfterOk, t2AfterOk, memberAfterOk] = await Promise.all([
+          prisma.task.findUnique({ where: { id: t1.id } }),
+          prisma.task.findUnique({ where: { id: t2.id } }),
+          prisma.sessionMember.findUnique({
+            where: { sessionId_agentId: { sessionId: session.id, agentId: agent.id } },
+          }),
+        ])
+        expect(t1AfterOk?.status).toBe('pending')
+        expect(t1AfterOk?.cliSessionId).toBeNull()
+        expect(t2AfterOk?.status).toBe('pending')
+        expect(t2AfterOk?.cliSessionId).toBeNull()
+        expect(memberAfterOk?.cliSessionId).toBeNull()
+      } finally {
+        await prisma.session.deleteMany({ where: { id: session.id } }).catch(() => {})
+        await prisma.agent.deleteMany({ where: { id: agent.id } }).catch(() => {})
+      }
+    })
+
+    it('P2-5c: warnIfPendingU14Review warns on unaccepted U14 tasks and stays silent once accepted or U14 disabled', async () => {
+      const suffix = Date.now().toString(36)
+      const session = await prisma.session.create({
+        data: { title: `U14Notice-${suffix}`, type: 'group', phase: 'done' },
+      })
+      const pendingTask = await prisma.task.create({
+        data: {
+          sessionId: session.id,
+          description: 'pending diff task',
+          status: 'completed',
+          workspacePath: '/tmp/wt-1',
+          trace: JSON.stringify([{ ts: '2026-12-27T00:00:00Z', event: 'review', status: 'pending' }]),
+        },
+      })
+      try {
+        const events: Array<{ agentId: string; type: string; content: string }> = []
+        const warned = await warnIfPendingU14Review(session.id, e => events.push(e))
+        expect(warned).toBe(true)
+        expect(events).toHaveLength(1)
+        expect(events[0].content).toContain('1 个已完成任务待在右侧栏 Accept')
+
+        // Disabled via escape hatch -> silent
+        vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off')
+        const eventsOff: Array<{ agentId: string; type: string; content: string }> = []
+        expect(await warnIfPendingU14Review(session.id, e => eventsOff.push(e))).toBe(false)
+        expect(eventsOff).toHaveLength(0)
+        vi.unstubAllEnvs()
+
+        // Once accepted -> silent
+        await prisma.task.update({
+          where: { id: pendingTask.id },
+          data: {
+            trace: JSON.stringify([{ ts: '2026-12-27T00:00:00Z', event: 'review', status: 'accepted' }]),
+          },
+        })
+        const eventsAcc: Array<{ agentId: string; type: string; content: string }> = []
+        expect(await warnIfPendingU14Review(session.id, e => eventsAcc.push(e))).toBe(false)
+        expect(eventsAcc).toHaveLength(0)
+
+        // Wired into both handleDirectAgentChat and delegateToAgent
+        expect(readFileSync(join(ROOT, 'src/lib/services/chat-router.ts'), 'utf8')).toContain('warnIfPendingU14Review')
+        expect(readFileSync(join(ROOT, 'src/lib/services/review.ts'), 'utf8')).toContain('warnIfPendingU14Review')
+      } finally {
+        await prisma.session.deleteMany({ where: { id: session.id } }).catch(() => {})
       }
     })
   })

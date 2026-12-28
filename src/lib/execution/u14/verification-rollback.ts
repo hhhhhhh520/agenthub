@@ -9,7 +9,7 @@
  * healthy upstream tasks untouched.
  */
 import { prisma } from '@/lib/db'
-import { invalidateCliSession } from '@/lib/services/cli-session'
+import * as cliSession from '@/lib/services/cli-session'
 import type { SendEvent } from '@/lib/services/review'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { parseReviewState, withReviewStatus, type ReviewEvent } from '@/lib/u14/review'
@@ -110,9 +110,10 @@ interface PendingDbReset {
   input: ResetSingleTaskInput
   retryCount: number
   correctionTrace: string
+  entry: cliSession.InvalidateCliSessionEntry
 }
 
-async function applyDbResetForRollback(input: ResetSingleTaskInput): Promise<PendingDbReset | null> {
+function prepareDbResetForRollback(input: ResetSingleTaskInput): PendingDbReset {
   const { sessionId, task, expectedFrom, note } = input
   const retryCount = task.correctionCount ?? 0
   const invalidatedTrace = withReviewStatus(task.trace || '[]', 'invalidated')
@@ -122,21 +123,49 @@ async function applyDbResetForRollback(input: ResetSingleTaskInput): Promise<Pen
     message: note,
     attempt: retryCount + 1,
   })
-  const inv = await invalidateCliSession({
-    taskId: task.id,
-    sessionId,
-    agentId: task.assignedAgentId,
-    expectedFrom,
-    taskData: {
-      status: 'pending',
-      correctionCount: retryCount + 1,
-      trace: correctionTrace,
-      workspacePath: null,
-      result: null,
+  return {
+    input,
+    retryCount,
+    correctionTrace,
+    entry: {
+      taskId: task.id,
+      sessionId,
+      agentId: task.assignedAgentId,
+      expectedFrom,
+      taskData: {
+        status: 'pending',
+        correctionCount: retryCount + 1,
+        trace: correctionTrace,
+        workspacePath: null,
+        result: null,
+      },
     },
-  })
-  if (!inv.applied) return null
-  return { input, retryCount, correctionTrace }
+  }
+}
+
+function resolveBatchInvalidator(): typeof cliSession.invalidateCliSessionsBatch | null {
+  try {
+    const fn = cliSession.invalidateCliSessionsBatch
+    return typeof fn === 'function' ? fn : null
+  } catch {
+    return null
+  }
+}
+
+async function applyBatchDbResetsForRollback(
+  inputs: ResetSingleTaskInput[],
+): Promise<PendingDbReset[] | null> {
+  const prepared = inputs.map(prepareDbResetForRollback)
+  const batchFn = resolveBatchInvalidator()
+  if (batchFn) {
+    const inv = await batchFn(prepared.map(p => p.entry))
+    return inv.applied ? prepared : null
+  }
+  for (const item of prepared) {
+    const inv = await cliSession.invalidateCliSession(item.entry)
+    if (!inv.applied) return null
+  }
+  return prepared
 }
 
 async function finalizeWorktreeCleanupForRollback(reset: PendingDbReset): Promise<void> {
@@ -198,13 +227,6 @@ async function finalizeWorktreeCleanupForRollback(reset: PendingDbReset): Promis
   })
 }
 
-async function resetSingleTaskForRollback(input: ResetSingleTaskInput): Promise<boolean> {
-  const dbReset = await applyDbResetForRollback(input)
-  if (!dbReset) return false
-  await finalizeWorktreeCleanupForRollback(dbReset)
-  return true
-}
-
 export async function resetUpstreamForVerificationFailure(
   params: VerificationRollbackParams,
 ): Promise<boolean> {
@@ -262,15 +284,19 @@ export async function resetUpstreamForVerificationFailure(
   const note = `系统验证未通过：${noteBody}`
   const cascadedSet = new Set(selection.cascadedIds)
 
-  const dbResets: PendingDbReset[] = []
-  for (const task of selectedTasks) {
+  const preservedCount = upstream.length - selectedTasks.length
+  const scopeSummary = preservedCount > 0
+    ? `定向重置 ${selectedTasks.length}/${upstream.length} 个上游任务（strategy=${selection.strategy}，根因=${selection.rootTargetIds.join(',')}，级联=${selection.cascadedIds.join(',') || '无'}，保留=${preservedCount}）`
+    : `重置全部 ${selectedTasks.length} 个上游任务（strategy=${selection.strategy}）`
+
+  const resetInputs: ResetSingleTaskInput[] = selectedTasks.map((task) => {
     const specificReason = selection.reasonByTaskId[task.id]
     const taskNote = specificReason
       ? `系统验证未通过（定向修复：${specificReason}）。完整验证报告：${noteBody}`
       : cascadedSet.has(task.id)
         ? `上游失配任务（${selection.rootTargetIds.join('、')}）已定向重置，本任务需基于修复后的上游产出重新执行：${noteBody}`
         : note
-    const reset = await applyDbResetForRollback({
+    return {
       sessionId,
       workspaceRoot,
       task,
@@ -282,21 +308,9 @@ export async function resetUpstreamForVerificationFailure(
       cleanupDeferredTaskIds,
       clearTaskBaseSha,
       sendEvent,
-    })
-    if (!reset) return false
-    dbResets.push(reset)
-  }
-
-  for (const reset of dbResets) {
-    await finalizeWorktreeCleanupForRollback(reset)
-  }
-
-  const preservedCount = upstream.length - selectedTasks.length
-  const scopeSummary = preservedCount > 0
-    ? `定向重置 ${selectedTasks.length}/${upstream.length} 个上游任务（strategy=${selection.strategy}，根因=${selection.rootTargetIds.join(',')}，级联=${selection.cascadedIds.join(',') || '无'}，保留=${preservedCount}）`
-    : `重置全部 ${selectedTasks.length} 个上游任务（strategy=${selection.strategy}）`
-
-  const verifyApplied = await resetSingleTaskForRollback({
+    }
+  })
+  resetInputs.push({
     sessionId,
     workspaceRoot,
     task: verifyTask,
@@ -310,7 +324,13 @@ export async function resetUpstreamForVerificationFailure(
     clearTaskBaseSha,
     sendEvent,
   })
-  if (!verifyApplied) return false
+
+  const dbResets = await applyBatchDbResetsForRollback(resetInputs)
+  if (!dbResets) return false
+
+  for (const reset of dbResets) {
+    await finalizeWorktreeCleanupForRollback(reset)
+  }
 
   sendEvent({
     agentId: 'orchestrator',
@@ -407,8 +427,11 @@ export async function resetUpstreamForBlockedTask(
   const blockedSummary = blockedReasons.join('；').slice(0, 1500)
   const cascadedSet = new Set(selection.cascadedIds)
 
-  const dbResets: PendingDbReset[] = []
-  for (const task of selectedTasks) {
+  const upstreamResetCount = selectedTasks.filter(t => upstream.some(u => u.id === t.id)).length
+  const preservedCount = Math.max(0, upstream.length - upstreamResetCount)
+  const scopeSummary = `定向重置 ${selectedTasks.length} 个上游/级联任务（strategy=${selection.strategy}，根因=${selection.rootTargetIds.join(',')}，级联=${selection.cascadedIds.join(',') || '无'}，保留=${preservedCount}）`
+
+  const resetInputs: ResetSingleTaskInput[] = selectedTasks.map((task) => {
     const specificReason = selection.reasonByTaskId[task.id]
     const taskNote = specificReason
       ? `下游任务 ${blockedTask.id} 因上游缺陷阻塞（定向修复：${specificReason}）。阻塞说明：${blockedSummary}`
@@ -418,7 +441,7 @@ export async function resetUpstreamForBlockedTask(
     const expectedFrom: ResetSingleTaskInput['expectedFrom'] = rootSet.has(task.id)
       ? 'completed'
       : ['completed', 'in_progress', 'pending']
-    const reset = await applyDbResetForRollback({
+    return {
       sessionId,
       workspaceRoot,
       task,
@@ -430,20 +453,9 @@ export async function resetUpstreamForBlockedTask(
       cleanupDeferredTaskIds,
       clearTaskBaseSha,
       sendEvent,
-    })
-    if (!reset) return false
-    dbResets.push(reset)
-  }
-
-  for (const reset of dbResets) {
-    await finalizeWorktreeCleanupForRollback(reset)
-  }
-
-  const upstreamResetCount = selectedTasks.filter(t => upstream.some(u => u.id === t.id)).length
-  const preservedCount = Math.max(0, upstream.length - upstreamResetCount)
-  const scopeSummary = `定向重置 ${selectedTasks.length} 个上游/级联任务（strategy=${selection.strategy}，根因=${selection.rootTargetIds.join(',')}，级联=${selection.cascadedIds.join(',') || '无'}，保留=${preservedCount}）`
-
-  const blockedApplied = await resetSingleTaskForRollback({
+    }
+  })
+  resetInputs.push({
     sessionId,
     workspaceRoot,
     task: blockedTask,
@@ -456,7 +468,13 @@ export async function resetUpstreamForBlockedTask(
     clearTaskBaseSha,
     sendEvent,
   })
-  if (!blockedApplied) return false
+
+  const dbResets = await applyBatchDbResetsForRollback(resetInputs)
+  if (!dbResets) return false
+
+  for (const reset of dbResets) {
+    await finalizeWorktreeCleanupForRollback(reset)
+  }
 
   const notice = `任务 "${blockedTask.description}" 报告上游缺陷阻塞，${scopeSummary}`
   await prisma.message.create({ data: { role: 'orchestrator', rawContent: notice, sessionId } })
