@@ -184,13 +184,13 @@ export function TaskDiffDialog({
         method: 'POST',
       })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.message || json.error || '独立 AI 复核失败')
+      if (!res.ok) throw new Error(json.message || json.error || 'AI 复查失败')
       setData(prev => prev ? {
         ...prev,
         staticReview: json.staticReview ?? prev.staticReview,
         aiReview: json.aiReview ?? prev.aiReview,
       } : prev)
-      toast.success('已完成独立只读 AI 复核')
+      toast.success('AI 复查完成')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
     } finally {

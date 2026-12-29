@@ -80,7 +80,7 @@ const TRACE_EVENT_NAMES: Record<string, string> = {
   retry: '自动重试',
   success: '执行完成',
   error: '执行错误',
-  proof: 'Proof 交付验收',
+  proof: '自动验收',
   verification: '系统验证',
   correction: '纠偏重试',
   blocked: '上游阻塞',

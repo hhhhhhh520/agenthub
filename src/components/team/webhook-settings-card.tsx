@@ -131,10 +131,10 @@ export function WebhookSettingsCard({ readOnly }: { readOnly: boolean }) {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-blue-600" />
-            <h2 className="text-base font-semibold">完工 / 阻塞 / 预算熔断 Webhook 通知</h2>
+            <h2 className="text-base font-semibold">群机器人通知 (Webhook)</h2>
           </div>
           <p className="text-xs text-muted-foreground">
-            支持飞书、钉钉、Slack 与通用 JSON 群机器人；异步 8 秒超时投递，绝不阻塞主执行流程。
+            支持飞书、钉钉、Slack 与通用 Webhook，在任务完成、失败或触发预算上限时自动推送。
           </p>
         </div>
         <div className="flex items-center gap-1.5">

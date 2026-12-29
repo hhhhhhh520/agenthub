@@ -557,7 +557,7 @@ export default function WorkspacePage() {
               description={
                 showArchived
                   ? '归档的会话会显示在这里，可随时恢复。'
-                  : '描述你想做的事，Orchestrator 会先和你对齐，再拆解成可执行任务。'
+                  : '描述你想做的事，主控助手会先和你对齐需求，再拆解成可执行任务。'
               }
               action={!showArchived ? (
                 <div className="space-y-3">

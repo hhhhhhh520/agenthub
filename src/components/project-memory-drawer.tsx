@@ -145,10 +145,10 @@ export function ProjectMemoryDrawer({
         return
       }
       setData(prev => prev ? { ...prev, lessons: prev.lessons.filter(l => l.lessonId !== lessonId) } : prev)
-      toast.success('已删除该条排坑经验')
+      toast.success('已删除该条记录')
       onChanged?.()
     } catch {
-      toast.error('删除排坑经验失败')
+      toast.error('删除记录失败')
     } finally {
       setDeletingId(null)
     }
@@ -178,7 +178,7 @@ export function ProjectMemoryDrawer({
             </Button>
           </div>
           <SheetDescription>
-            管理项目内 <code>.agenthub/MEMORY.md</code>、仓库技能与跨会话自动沉淀的排坑经验，架构师规划与任务执行会自动按相关性注入。
+            管理项目约定 <code>.agenthub/MEMORY.md</code>、仓库技能与历史避坑记录，规划和开发时会自动参考。
           </SheetDescription>
         </SheetHeader>
 
@@ -198,7 +198,7 @@ export function ProjectMemoryDrawer({
               <EmptyState
                 compact
                 title="当前会话未绑定项目目录"
-                description="请先在会话中设置项目目录，再配置 .agenthub/MEMORY.md、技能和跨会话排坑经验。"
+                description="请先为会话绑定项目目录，再管理项目约定、仓库技能与历史避坑记录。"
               />
             ) : (
               <>
@@ -269,11 +269,11 @@ export function ProjectMemoryDrawer({
                 <div className="space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-medium">
                     <History className="h-3.5 w-3.5 text-blue-500" />
-                    跨会话自动排坑经验（{lessonsDesc.length} 条 · 外置存储不污染仓库）
+                    历史避坑记录（{lessonsDesc.length} 条）
                   </div>
                   {lessonsDesc.length === 0 ? (
                     <div className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                      暂无自动沉淀的排坑经验。当任务在 Proof 失败后经纠偏修复通过，系统会自动提取教训供后续会话避坑。
+                      暂无记录。任务在修复后通过自动验收时，会提取关键经验供后续会话参考。
                     </div>
                   ) : (
                     <div className="space-y-2">

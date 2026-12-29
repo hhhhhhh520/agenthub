@@ -1,7 +1,16 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Circle,
+  Loader2,
+  PauseCircle,
+  Search,
+  XCircle,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import {
   isSystemTask,
@@ -15,13 +24,21 @@ import { formatElapsed } from '@/lib/elapsed'
 import { getTaskStartedAt } from '@/lib/task-timing'
 import { stripProtocolMarkers } from '@/lib/message-parser'
 
-const TASK_STATUS_ICONS: Record<string, string> = {
-  pending: '⬜',
-  in_progress: '🔄',
-  reviewing: '🔍',
-  completed: '✅',
-  failed: '❌',
-  blocked: '⏸',
+function TaskStatusIcon({ status }: { status: string }) {
+  switch (status) {
+    case 'in_progress':
+      return <Loader2 className="h-4 w-4 shrink-0 text-primary animate-spin" aria-hidden="true" />
+    case 'reviewing':
+      return <Search className="h-4 w-4 shrink-0 text-violet-500" aria-hidden="true" />
+    case 'completed':
+      return <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+    case 'failed':
+      return <XCircle className="h-4 w-4 shrink-0 text-red-500" aria-hidden="true" />
+    case 'blocked':
+      return <PauseCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+    default:
+      return <Circle className="h-4 w-4 shrink-0 text-muted-foreground/50" aria-hidden="true" />
+  }
 }
 
 const TASK_STATUS_LABELS: Record<string, string> = {
@@ -110,12 +127,12 @@ export function TaskCard({
     <div
       className={
         system
-          ? 'rounded-md border border-dashed bg-gray-50/70 dark:bg-gray-900/40 dark:border-gray-700 text-sm'
-          : 'rounded-md border bg-white dark:bg-gray-800 dark:border-gray-700 text-sm'
+          ? 'rounded-xl border border-dashed border-border/80 bg-muted/35 text-sm'
+          : 'rounded-xl border border-border/80 bg-card text-sm shadow-[0_1px_2px_rgba(31,29,26,0.03)] dark:shadow-none'
       }
     >
-      <div className="flex items-start gap-2 p-2">
-        <span className="mt-0.5 shrink-0">{TASK_STATUS_ICONS[task.status] || task.status}</span>
+      <div className="flex items-start gap-2 p-2.5">
+        <span className="mt-0.5 shrink-0"><TaskStatusIcon status={task.status} /></span>
 
         <button
           type="button"

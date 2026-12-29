@@ -341,7 +341,7 @@ export function SessionHeader({
           {taskCounts.failed > 0 && <span className="text-destructive font-medium">失败 {taskCounts.failed}</span>}
           {phase === 'execution' && (
             <span
-              title="每批任务后执行影子 git diff；敏感路径越界整批失败，普通越界只告警"
+              title="每批任务完成后自动检查文件改动范围，阻止修改敏感文件"
               className="hidden sm:flex items-center gap-1"
             >
               <ShieldCheck className="w-3 h-3" />

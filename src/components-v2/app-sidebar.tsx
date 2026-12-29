@@ -33,7 +33,7 @@ const navItems = [
   { title: "工作区", href: "/", icon: Home },
   { title: "项目", href: "/projects", icon: FolderKanban },
   { title: "智能体", href: "/agents", icon: Bot },
-  { title: "流程分析", href: "/analytics", icon: BarChart3 },
+  { title: "运行统计", href: "/analytics", icon: BarChart3 },
   { title: "团队协作", href: "/team", icon: Users },
 ]
 

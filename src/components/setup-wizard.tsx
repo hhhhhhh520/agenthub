@@ -210,15 +210,15 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
             <DialogHeader>
               <DialogTitle>欢迎使用 AgentHub</DialogTitle>
               <DialogDescription>
-                AgentHub 是一个多智能体协作平台，通过 ACP 协议驱动本地 CLI（Claude Code / OpenCode / Codex）执行任务。
+                AgentHub 通过本地编码助手（Claude Code / OpenCode / Codex）完成多角色协作开发。
               </DialogDescription>
             </DialogHeader>
             <div className="text-sm text-gray-600 space-y-2 mt-2">
               <p>配置后你将获得：</p>
               <ul className="list-disc ml-4 space-y-1">
-                <li>智能推荐：根据任务描述自动选择合适的智能体</li>
-                <li>任务协调：Orchestrator 分析需求并分配给专业智能体</li>
-                <li>多智能体讨论：智能体之间协作解决复杂问题</li>
+                <li>自动匹配角色：按需求挑选合适的前后端、架构与测试角色</li>
+                <li>任务编排：先对齐需求与方案，再按依赖分批执行与验收</li>
+                <li>协作讨论：多个角色共同评审方案或定位复杂问题</li>
               </ul>
             </div>
             {error && <p className="text-sm text-red-500">{error}</p>}
@@ -234,7 +234,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
             <DialogHeader>
               <DialogTitle>检测平台配置</DialogTitle>
               <DialogDescription>
-                自动检测本机可用的 ACP CLI 平台（Claude Code / OpenCode / Codex），或为 CLI 填入自定义 API 凭据。
+                自动检测本机已安装的编码助手（Claude Code / OpenCode / Codex），也可填入自定义 API 凭据。
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
@@ -249,7 +249,7 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
                   <p className="font-medium">
                     检测到 {platformLabel(detectedPlatform)}
                   </p>
-                  <p>Orchestrator 将使用 CLI 平台执行任务，无需配置 API Key。</p>
+                  <p>将直接使用本机已登录的 CLI 工具执行任务，无需单独填写 API Key。</p>
                   {detectedPlatforms.length > 1 && (
                     <div className="pt-1">
                       <label className="text-xs font-medium">选择默认平台</label>
@@ -270,8 +270,8 @@ export function SetupWizard({ open, onOpenChange, onComplete }: Props) {
               )}
               {!detecting && !detectedPlatform && !imported && (
                 <div className="bg-yellow-50 dark:bg-amber-950/35 text-yellow-800 dark:text-amber-300 p-3 rounded text-sm space-y-1">
-                  <p className="font-medium">未检测到可用 ACP CLI 工具</p>
-                  <p>AgentHub 通过 ACP 协议调用 Claude CLI / OpenCode CLI / Codex CLI。请先安装至少一个 CLI（也可先在此预填 API 凭据供安装后复用）。</p>
+                  <p className="font-medium">未检测到可用的本地编码助手</p>
+                  <p>请先安装 Claude CLI、OpenCode CLI 或 Codex CLI 中的至少一个（也可先预填 API 凭据备用）。</p>
                 </div>
               )}
 

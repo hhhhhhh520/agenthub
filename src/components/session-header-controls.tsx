@@ -89,7 +89,7 @@ export function SessionProjectDirDialog({
             </span>
           </DialogTitle>
           <DialogDescription>
-            留空将使用应用默认工作目录；已进入 U14 隔离执行且产生工作区的会话会锁定目录，如需换项目请新建会话。
+            留空将使用默认工作目录；任务开始执行并创建工作区后会锁定目录，如需切换项目请新建会话。
           </DialogDescription>
         </DialogHeader>
 

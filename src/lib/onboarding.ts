@@ -7,15 +7,15 @@ export const EXAMPLE_PROMPTS = [
 export const ONBOARDING_CHECKLIST = [
   {
     title: '配置 CLI 或模型',
-    detail: 'Setup Wizard 已完成；之后可在设置里切换平台和模型。',
+    detail: '已完成基础检测，之后可随时在智能体页面切换平台和模型。',
   },
   {
     title: '创建第一个群聊',
-    detail: '描述需求并选择项目目录；目录可先留空，使用应用默认工作目录。',
+    detail: '描述需求并选择项目目录；留空时会自动创建独立工作目录。',
   },
   {
     title: '说出第一个需求',
-    detail: 'Orchestrator 会先对齐需求，再交给架构师拆解任务。',
+    detail: '主控助手会先和你对齐需求，再交给架构师拆解任务。',
   },
 ] as const
 

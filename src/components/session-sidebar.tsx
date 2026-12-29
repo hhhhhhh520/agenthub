@@ -435,12 +435,12 @@ export function SessionSidebar({
         </Link>
         <Link
           href="/analytics"
-          title="流程分析"
-          aria-label="流程分析"
+          title="运行统计"
+          aria-label="运行统计"
           className="flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
         >
           <BarChart3 className="h-3.5 w-3.5" />
-          <span>分析</span>
+          <span>统计</span>
         </Link>
         <Link
           href="/team"

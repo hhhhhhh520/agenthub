@@ -104,12 +104,10 @@ export function BatchBroadcastCard({
   const visibleMilestones = collapsedBatchCount > 0 ? milestones.slice(-4) : milestones
 
   const headerTitle = summary.allCompleted
-    ? '执行完成播报'
+    ? '任务已完成'
     : summary.failedCount + summary.blockedCount > 0
-      ? '执行进展 · 存在需处理任务'
-      : summary.runningCount > 0
-        ? '执行进展播报'
-        : '批次进展播报'
+      ? '任务进展 · 有待处理项'
+      : '任务进展'
 
   const accentBar = summary.allCompleted
     ? 'bg-emerald-500'
@@ -266,7 +264,7 @@ export function BatchBroadcastCard({
           <span className="text-muted-foreground">
             {summary.upcomingBatchCount > 0
               ? `后续还有 ${summary.upcomingBatchCount} 批等待上游完成`
-              : '所有待审交付已准备就绪，可直接拓扑合入'}
+              : '改动已验收就绪，可一键合入项目'}
           </span>
           {summary.pendingAcceptCount > 0 && summary.runningCount === 0 && (
             <Button

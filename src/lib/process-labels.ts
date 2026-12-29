@@ -13,8 +13,8 @@ export const STATE_LABELS: Record<string, string> = {
 }
 
 export const VIOLATION_LABELS: Record<string, { text: string; color: string }> = {
-  escalate: { text: "LLM 越界被拦", color: "bg-yellow-100 text-yellow-800" },
-  escalate_but_legal: { text: "代码误拦(漂移)", color: "bg-red-100 text-red-800" },
-  illegal_transition: { text: "记录非法转移(漂移)", color: "bg-red-100 text-red-800" },
-  malformed: { text: "畸形条目", color: "bg-gray-200 text-gray-700" },
+  escalate: { text: "越界拦截", color: "bg-amber-500/15 text-amber-800 dark:text-amber-300" },
+  escalate_but_legal: { text: "规则误拦", color: "bg-red-500/15 text-red-700 dark:text-red-300" },
+  illegal_transition: { text: "异常跳转", color: "bg-red-500/15 text-red-700 dark:text-red-300" },
+  malformed: { text: "异常记录", color: "bg-muted text-muted-foreground" },
 }

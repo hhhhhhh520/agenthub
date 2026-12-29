@@ -8,7 +8,7 @@
  * Persistence path (v1, zero Prisma schema change):
  *   <AGENTHUB_WORKSPACE_ROOT>/runs/<sessionId>/attempts.jsonl
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getWorkspaceRoot } from './workspace-config'
 
@@ -169,6 +169,27 @@ export function appendTaskAttempt(record: TaskAttemptRecord, workspaceRoot?: str
   }
   appendFileSync(path, JSON.stringify(normalized) + '\n', 'utf8')
   return { path }
+}
+
+/** List session IDs that have a persisted `runs/<sessionId>/attempts.jsonl` ledger. */
+export function listLedgerSessionIds(workspaceRoot?: string, limit = 500): string[] {
+  const runsDir = join(workspaceRoot || getWorkspaceRoot(), 'runs')
+  if (!existsSync(runsDir)) return []
+  try {
+    const entries = readdirSync(runsDir, { withFileTypes: true })
+    const out: string[] = []
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const name = entry.name
+      if (!SAFE_ID_RE.test(name) || name === '.' || name === '..') continue
+      if (!existsSync(join(runsDir, name, 'attempts.jsonl'))) continue
+      out.push(name)
+      if (out.length >= limit) break
+    }
+    return out
+  } catch {
+    return []
+  }
 }
 
 /** Read all immutable TaskAttemptRecord entries for a session (skips malformed lines gracefully). */

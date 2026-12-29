@@ -108,7 +108,7 @@ export function SystemEventDrawer({
         <SheetHeader className="border-b pr-10">
           <SheetTitle>系统事件</SheetTitle>
           <SheetDescription>
-            编排层产生的告警、审计、校验与纠偏；不阻塞主对话。
+            执行过程中产生的告警、文件检查、验收与纠偏记录，不影响主对话阅读。
           </SheetDescription>
           <div className="text-xs text-muted-foreground pt-1">
             共 {events.length} 条

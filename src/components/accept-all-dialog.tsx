@@ -122,7 +122,7 @@ export function AcceptAllDialog({
 
   const copySummary = (text: string) => {
     navigator.clipboard.writeText(text)
-      .then(() => toast.success('Proof 验收摘要已复制'))
+      .then(() => toast.success('验收摘要已复制'))
       .catch(() => toast.error('复制失败'))
   }
 
@@ -162,7 +162,7 @@ export function AcceptAllDialog({
         } else if (json.branchName) {
           toast.success(`已合入 ${json.acceptedIds.length} 个任务到分支 ${json.branchName}`)
         } else {
-          toast.success(`已按拓扑序合入 ${json.acceptedIds.length} 个任务`)
+          toast.success(`已合入 ${json.acceptedIds.length} 个任务`)
         }
       } else if (json.partial) {
         toast.warning(`已合入 ${json.acceptedIds.length} 个任务，第 ${json.acceptedIds.length + 1} 个任务发生冲突`)
@@ -183,18 +183,18 @@ export function AcceptAllDialog({
           <DialogTitle>
             <span className="inline-flex items-center gap-2">
               <GitBranch className="h-4 w-4 text-emerald-600" />
-              一键拓扑合入全部改动
+              一键合入全部改动
             </span>
           </DialogTitle>
           <DialogDescription>
-            严格按任务依赖拓扑序逐个执行冲突预检与合入；可选落独立 Git 分支并生成附带 Proof 验收记录的 PR 摘要。
+            按依赖顺序检查冲突并合入改动，支持新建独立 Git 分支提交。
           </DialogDescription>
         </DialogHeader>
 
         {loadingPreview && (
           <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground justify-center">
             <Loader2 className="h-4 w-4 animate-spin" />
-            正在分析依赖拓扑与 Git 仓库状态...
+            正在检查任务顺序与 Git 状态...
           </div>
         )}
 
@@ -291,7 +291,7 @@ export function AcceptAllDialog({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs font-medium">
-                <span>拓扑合入顺序（{orderedCount} 个任务）</span>
+                <span>合入顺序（{orderedCount} 个任务）</span>
                 {preview.plan.alreadyAcceptedIds.length > 0 && (
                   <span className="text-muted-foreground">此前已合入 {preview.plan.alreadyAcceptedIds.length} 个</span>
                 )}
@@ -379,7 +379,7 @@ export function AcceptAllDialog({
                 />
                 <div className="space-y-0.5">
                   <div className="font-medium">直接合入当前项目目录</div>
-                  <div className="text-muted-foreground">按拓扑顺序逐个写回文件，不创建新分支也不自动 commit</div>
+                  <div className="text-muted-foreground">按顺序直接写入工作目录，不新建分支也不自动提交</div>
                 </div>
               </label>
 
@@ -410,14 +410,14 @@ export function AcceptAllDialog({
                       onChange={e => setCreatePr(e.target.checked)}
                     />
                     <span className={!canCreatePr ? 'text-muted-foreground' : ''}>
-                      推送分支并自动创建 GitHub PR（附带 Proof 验收摘要）
+                      推送分支并自动创建 GitHub PR（附带验收摘要）
                     </span>
                   </label>
                   {!canCreatePr && (
                     <div className="text-muted-foreground pl-5">
                       {!preview.git.hasRemoteOrigin
-                        ? '未检测到 origin 远端，仅本地建分支提交；可复制下方 Proof 摘要'
-                        : '未检测到 gh CLI，仅本地建分支提交；可复制下方 Proof 摘要'}
+                        ? '未检测到 origin 远端，仅本地建分支提交；可复制下方验收摘要'
+                        : '未检测到 gh CLI，仅本地建分支提交；可复制下方验收摘要'}
                     </div>
                   )}
                   {canCreatePr && createPr && (
@@ -441,7 +441,7 @@ export function AcceptAllDialog({
                   onClick={() => setShowSummary(v => !v)}
                   className="text-blue-600 hover:underline dark:text-blue-400"
                 >
-                  {showSummary ? '收起 Proof 验收摘要预览' : '查看 Proof 验收摘要预览'}
+                  {showSummary ? '收起验收摘要预览' : '查看验收摘要预览'}
                 </button>
                 <Button
                   type="button"

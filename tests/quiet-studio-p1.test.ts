@@ -170,6 +170,6 @@ describe('Quiet Studio P1 — live task activity & DAG inspector helpers', () =>
         { ts: '2026-12-26T10:00:00Z', event: 'start' },
         { ts: '2026-12-26T10:02:00Z', event: 'proof', message: 'pytest 480 passed' },
       ]),
-    ).toBe('Proof 交付验收 · pytest 480 passed')
+    ).toBe('自动验收 · pytest 480 passed')
   })
 })

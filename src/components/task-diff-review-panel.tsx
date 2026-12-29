@@ -10,15 +10,15 @@ import type {
 } from '@/lib/contracts/diff-review-audit'
 
 const VERDICT_META: Record<DiffReviewReport['verdict'], { label: string; cls: string }> = {
-  pass: { label: '静态审阅通过', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' },
+  pass: { label: '规则检查通过', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' },
   warn: { label: '有质量提醒', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' },
   block: { label: '发现高风险项', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' },
 }
 
 const AI_VERDICT_META: Record<IndependentReviewResult['verdict'], { label: string; cls: string }> = {
-  approve: { label: '独立 AI 建议合入', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' },
-  comment: { label: '独立 AI 有备注', cls: 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300' },
-  request_changes: { label: '独立 AI 建议先改', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' },
+  approve: { label: 'AI 建议合入', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' },
+  comment: { label: 'AI 有备注', cls: 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300' },
+  request_changes: { label: 'AI 建议修改', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' },
 }
 
 export function TaskDiffReviewPanel({
@@ -63,7 +63,7 @@ export function TaskDiffReviewPanel({
           ) : (
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
           )}
-          <span>合入前独立审阅</span>
+          <span>代码检查</span>
           {staticMeta && <Badge className={`text-xs font-normal ${staticMeta.cls}`}>{staticMeta.label}</Badge>}
           {aiMeta && <Badge className={`text-xs font-normal ${aiMeta.cls}`}>{aiMeta.label}</Badge>}
           {totalFindings > 0 && (
@@ -81,7 +81,7 @@ export function TaskDiffReviewPanel({
             className="h-7 px-2.5 text-xs gap-1"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {runningAiReview ? '只读复核中...' : aiReview ? '重新独立 AI 复核' : '独立 AI 复核（只读）'}
+            {runningAiReview ? '复查中...' : aiReview ? '重新复查' : 'AI 复查'}
           </Button>
         )}
       </div>
@@ -118,7 +118,7 @@ export function TaskDiffReviewPanel({
           {aiReview && (
             <div className="space-y-1">
               <div className="font-medium text-foreground">
-                {aiReview.reviewerAgent || '独立只读审阅官'}：{aiReview.summary}
+                {aiReview.reviewerAgent || 'AI 复查'}：{aiReview.summary}
               </div>
               {aiReview.findings.map((f, idx) => (
                 <div

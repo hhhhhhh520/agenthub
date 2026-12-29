@@ -56,7 +56,7 @@ export default function TeamSettingsPage() {
             团队协作与通知
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            面向 2–5 人小团队的局域网访问门禁、仓库级角色/技能共享与群机器人完工通知
+            管理访问口令、角色模板共享与群机器人通知
           </p>
         </div>
         {auth?.enabled && (
@@ -69,7 +69,7 @@ export default function TeamSettingsPage() {
 
       {readOnly && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-          当前使用<strong>只读令牌</strong>访问：可浏览工作区、下载团队模板和查看账本，但无法修改配置或触发任务执行。
+          当前使用<strong>只读令牌</strong>访问：可浏览工作区、下载团队模板和查看运行记录，但无法修改配置或触发任务执行。
         </div>
       )}
 
@@ -96,7 +96,7 @@ export default function TeamSettingsPage() {
         </div>
 
         <p className="text-xs text-muted-foreground">
-          仅本机自用时无需设置，保持零摩擦免登。如需在局域网或内网开发机给队友共用，启动前设置环境变量即可拦截未授权请求（支持浏览器 Cookie 与 API <code>Authorization: Bearer</code>）。
+          本机自用无需设置。若需局域网内多人共用，启动前设置访问口令即可开启登录校验（支持浏览器 Cookie 与 <code>Authorization: Bearer</code>）。
         </p>
 
         <div className="relative rounded-md border bg-muted/40 p-3">

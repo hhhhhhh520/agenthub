@@ -105,12 +105,12 @@ const QUEUE_STATUS_META: Record<string, { label: string; cls: string }> = {
 }
 
 const OUTCOME_META: Record<string, { label: string; tone: string }> = {
-  completed: { label: 'Proof 通过', tone: 'text-emerald-600 dark:text-emerald-400' },
-  proof_failed: { label: 'Proof 失败', tone: 'text-red-600 dark:text-red-400' },
+  completed: { label: '验收通过', tone: 'text-emerald-600 dark:text-emerald-400' },
+  proof_failed: { label: '验收未通过', tone: 'text-red-600 dark:text-red-400' },
   runtime_failed: { label: '运行异常', tone: 'text-red-600 dark:text-red-400' },
-  blocked_upstream: { label: '上游阻塞回退', tone: 'text-amber-600 dark:text-amber-400' },
-  sensitive_violation: { label: '敏感越界', tone: 'text-red-600 dark:text-red-400' },
-  cancelled: { label: '已取消', tone: 'text-gray-500' },
+  blocked_upstream: { label: '上游阻塞', tone: 'text-amber-600 dark:text-amber-400' },
+  sensitive_violation: { label: '敏感路径拦截', tone: 'text-red-600 dark:text-red-400' },
+  cancelled: { label: '已停止', tone: 'text-gray-500' },
 }
 
 function formatDuration(ms: number): string {
@@ -186,7 +186,7 @@ export function SessionRunsDrawer({
       setData(payload)
     } catch (err) {
       if ((err as Error).name === 'AbortError') return
-      setError(err instanceof Error ? err.message : '加载运行账本失败')
+      setError(err instanceof Error ? err.message : '加载运行记录失败')
     } finally {
       setLoading(false)
     }
@@ -222,7 +222,7 @@ export function SessionRunsDrawer({
           <div className="flex items-center justify-between gap-2">
             <SheetTitle className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-blue-500" />
-              运行账本与遥测
+              运行记录
             </SheetTitle>
             <Button
               variant="ghost"
@@ -236,7 +236,7 @@ export function SessionRunsDrawer({
             </Button>
           </div>
           <SheetDescription>
-            不可变任务尝试记录、耗时与 Token/预算聚合，以及持久运行队列断点状态。
+            本次会话的任务耗时、Token 消耗、预算与执行历史。
           </SheetDescription>
         </SheetHeader>
 
@@ -253,10 +253,10 @@ export function SessionRunsDrawer({
               </div>
             ) : error ? (
               <div className="rounded-lg border border-red-200 bg-red-50/60 p-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
-                加载运行账本失败：{error}
+                加载运行记录失败：{error}
               </div>
             ) : !data ? (
-              <EmptyState compact title="未选择会话" description="选择一个会话即可查看其执行账本与断点状态。" />
+              <EmptyState compact title="未选择会话" description="选择一个会话即可查看任务耗时与运行历史。" />
             ) : (
               <>
                 {data.queueState && queueMeta && (
@@ -300,7 +300,7 @@ export function SessionRunsDrawer({
                   <div className="rounded-lg border border-red-200 bg-red-50/70 dark:border-red-900/60 dark:bg-red-950/30 p-3 space-y-1">
                     <div className="flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-300">
                       <ShieldAlert className="h-4 w-4 shrink-0" />
-                      会话预算已触发熔断
+                      已达到会话预算上限
                     </div>
                     {data.budget.exceededReasons.map((r, i) => (
                       <div key={i} className="text-xs text-red-600 dark:text-red-400">{r}</div>
@@ -311,11 +311,11 @@ export function SessionRunsDrawer({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div className="rounded-lg border bg-card p-2.5">
                     <div className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Activity className="h-3 w-3" /> 尝试次数
+                      <Activity className="h-3 w-3" /> 执行次数
                     </div>
                     <div className="text-base font-semibold mt-0.5">{data.summary.totalAttempts}</div>
                     <div className="text-xs text-muted-foreground">
-                      {firstTryRate !== null ? `首过率 ${firstTryRate}%` : '暂无记录'}
+                      {firstTryRate !== null ? `一次过 ${firstTryRate}%` : '暂无记录'}
                     </div>
                   </div>
                   <div className="rounded-lg border bg-card p-2.5">
@@ -353,7 +353,7 @@ export function SessionRunsDrawer({
                   </div>
                   <div className="rounded-lg border bg-card p-2.5">
                     <div className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Coins className="h-3 w-3" /> 估算成本
+                      <Coins className="h-3 w-3" /> 估算费用
                     </div>
                     <div className="text-base font-semibold mt-0.5">
                       {data.summary.totalCostUsd > 0 ? `$${data.summary.totalCostUsd.toFixed(4)}` : '—'}
@@ -366,7 +366,7 @@ export function SessionRunsDrawer({
 
                 {modelEntries.length > 0 && (
                   <div className="rounded-lg border bg-card p-3 space-y-2">
-                    <div className="text-xs font-medium">分模型消耗分布</div>
+                    <div className="text-xs font-medium">模型消耗</div>
                     <div className="space-y-1.5">
                       {modelEntries.map(([modelKey, stat]) => {
                         const modelCached = stat.cachedReadTokens ?? 0
@@ -391,13 +391,13 @@ export function SessionRunsDrawer({
 
                 <div className="space-y-2">
                   <div className="text-xs font-medium text-muted-foreground">
-                    尝试时间线（{attemptsDesc.length} 条，最新在前）
+                    执行历史（{attemptsDesc.length} 条，最新在前）
                   </div>
                   {attemptsDesc.length === 0 ? (
                     <EmptyState
                       compact
-                      title="暂无尝试记录"
-                      description="任务进入 U14 执行与 Proof 验收后，每次尝试的耗时、模型、通道与结果会自动追加到这里。"
+                      title="暂无执行记录"
+                      description="任务开始执行后，每次运行的耗时、模型与验收结果会自动记录在这里。"
                     />
                   ) : (
                     attemptsDesc.map(item => {
@@ -419,7 +419,7 @@ export function SessionRunsDrawer({
                               </Badge>
                               {item.resultChannel && (
                                 <Badge variant="secondary" className="text-xs px-1.5 py-0">
-                                  {item.resultChannel === 'mcp' ? 'MCP通道' : '文本解析'}
+                                  {item.resultChannel === 'mcp' ? '结构化回报' : '文本回报'}
                                 </Badge>
                               )}
                             </div>
@@ -442,7 +442,7 @@ export function SessionRunsDrawer({
                           </div>
                           {item.failureFingerprint && (
                             <div className="text-xs font-mono text-amber-700 dark:text-amber-300 bg-muted px-2 py-0.5 rounded inline-block">
-                              指纹：{item.failureFingerprint}
+                              标识：{item.failureFingerprint}
                             </div>
                           )}
                           {item.error && (

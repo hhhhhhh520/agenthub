@@ -50,7 +50,7 @@ const ROLE_STYLES: Record<string, { bg: string; label: string }> = {
   },
   orchestrator: {
     bg: 'bg-card text-card-foreground border border-border/80 shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none',
-    label: 'Orchestrator',
+    label: '主控助手',
   },
 }
 
@@ -542,7 +542,7 @@ export function ChatArea({
             toolCalls.length === 0 && (
               <EmptyState
                 title="还没有消息"
-                description="在下方描述你的目标，Orchestrator 会先和你对齐需求，再拆解任务。"
+                description="在下方描述你的目标，主控助手会先和你对齐需求，再拆解任务。"
               />
             )}
           {chatItems.map(item => {

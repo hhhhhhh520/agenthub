@@ -42,13 +42,13 @@ export function PlanConfirmCard({
       <div className="px-4 py-3 border-b border-border/70 bg-secondary/35 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-foreground">开发执行计划确认卡</span>
+            <span className="text-sm font-semibold text-foreground">执行计划</span>
             <Badge variant="secondary" className="text-xs bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-              计划编译通过
+              校验通过
             </Badge>
             {plan.hasBrowserSmoke && (
               <Badge variant="secondary" className="text-xs bg-accent text-accent-foreground">
-                含浏览器双视口验收
+                含页面检查
               </Badge>
             )}
           </div>
@@ -111,7 +111,7 @@ export function PlanConfirmCard({
           <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
             <span className="inline-flex items-center gap-1 font-medium">
               <Layers className="h-3.5 w-3.5" />
-              任务拆解概览（已隐藏内部协议指令）
+              任务清单
             </span>
             <span>{plan.tasks.length} 项</span>
           </div>
@@ -162,7 +162,7 @@ export function PlanConfirmCard({
       {canApprove && (onApprove || onTeamReview) && (
         <div className="px-4 py-2.5 border-t border-border/70 bg-secondary/35 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-muted-foreground">
-            满意可直接开跑；复杂需求可先让工程师只读评审一轮
+            确认无误可直接开始，或先让团队评审一轮
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {onTeamReview && (

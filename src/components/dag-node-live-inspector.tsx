@@ -48,7 +48,7 @@ export function DagNodeLiveInspector({
           {runningTool
             ? `正在调用：${formatToolCallSummary(runningTool.toolName, runningTool.toolInput, 48)}`
             : node.status === 'reviewing'
-              ? '代码已提交，正在运行 Proof 交付验收…'
+              ? '代码已提交，正在运行自动验收…'
               : '实时执行中，等待下一次工具调用…'}
         </span>
       </div>

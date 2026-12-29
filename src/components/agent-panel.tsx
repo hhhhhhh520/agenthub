@@ -447,7 +447,7 @@ export function AgentPanel({
                     onClick={() => setRunsDrawerOpen(true)}
                   >
                     <Activity className={`h-3.5 w-3.5 ${runsBadge.budgetExceeded ? 'text-red-500' : runsBadge.resumable ? 'text-amber-500' : 'text-blue-500'}`} />
-                    <span>运行账本</span>
+                    <span>运行记录</span>
                     {runsBadge.resumable ? (
                       <Badge variant="secondary" className="text-xs px-1 py-0 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                         可续跑

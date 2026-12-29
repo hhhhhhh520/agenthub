@@ -161,15 +161,15 @@ export function TeamConfigCard({ readOnly }: { readOnly: boolean }) {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <FolderGit2 className="h-4 w-4 text-violet-600" />
-            <h2 className="text-base font-semibold">团队角色与技能模板（随 Git 仓库共享）</h2>
+            <h2 className="text-base font-semibold">角色与技能模板共享</h2>
           </div>
           <p className="text-xs text-muted-foreground">
-            把团队打磨好的角色提示词、工具白名单及项目 `.agenthub/` 记忆与技能同步到仓库，成员拉代码后一键复用。
+            导出或同步角色提示词、工具权限与 <code>.agenthub/</code> 项目约定，方便队友拉取仓库后直接复用。
           </p>
         </div>
         <Badge variant="secondary" className="text-xs gap-1">
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-          导出严格剥离 API Key / baseUrl
+          导出不含 API Key / baseUrl
         </Badge>
       </div>
 
