@@ -17,7 +17,7 @@ IM 风格的多 Agent 协作平台（Next.js 16 App Router · TypeScript · Tail
 ```text
 src/
 ├── proxy.ts               # 可选局域网门禁（AGENTHUB_ACCESS_TOKEN / _READONLY_TOKEN）
-├── app/(dashboard)/       # /、/agents、/projects、/analytics、/team；另有 /chat、/login
+├── app/(dashboard)/       # /、/agents、/analytics（含 /diagnostics）、/team（/projects 仅保留直链）；另有 /chat、/login
 ├── app/api/               # REST & SSE API（auth / team / sessions / agents / providers / config / analytics）
 ├── components/            # chat-area + chat/* / agent-panel / task-{card,dag-graph,diff-dialog} / accept-all-dialog / drawers / team/* / ui/
 ├── lib/
@@ -53,12 +53,12 @@ scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.p
 - **平台隔离**：Claude 走 `_meta.claudeCode.options`（禁宿主 `CLAUDE.md`、`baseUrl` 过 `assertSafeBaseUrl`）；OpenCode 走 `OPENCODE_CONFIG_CONTENT`（常出 `permission`、后台默认拒写；默认 `XDG_CONFIG_HOME` 隔离，`AGENTHUB_OPENCODE_INHERIT_USER_CONFIG=on` 逃生门；`set_mode('agenthub')` 短重试）；Codex 走 `CODEX_CONFIG`（方案 C 仅策略提示，不等价）。
 - **权限与子进程**：三助手支持 `default`/`auto`（`allow_once`）；严格模式 fail-closed；单 Agent 透传 `tools`；`spawn` 挂 `once('error')`，`AcpAdapter` 单调 `disposed`、副作用前崩溃重试 2 次/空闲 1 次；子进程经 `buildSanitizedChildEnv()` 剥离 `NODE_ENV`/`DATABASE_URL`/`PORT`/`HOSTNAME`/`NEXT_*`/`AGENTHUB_*`；Windows 验收优先直调 Node JS，回退 `cmd.exe` 带 `windowsVerbatimArguments: true` 拒 `%`。
 - **ProcessRegistry 与单例**：进程级 Map/Set 挂 `globalThis`；外部 ACP 标 `state:'working'`，溢出禁杀活跃项；Windows Stop 死父 exit-128 走带 `CreationDate` 窗口的 `terminateProcessTreeConfirmed`；`terminateProcessesForTask` 仅匹配 UUID/≥16 位 taskId 并排除祖先链；`respondPermissionByRequestId` 校验 `ownerSessionId`/`behavior`。
-- **UX 身份与快通道**：systemPrompt 经 `buildAgentSystemPrompt()`；`runDiscussion` 必传 `systemPrompt`/`chatSessionId`/`agentId`/`workDir`（不注 MCP）；`reviewResult` 绑 `ownerChatSessionId` 与 `TIMEOUT.MONITORING`；改名/改 prompt/换平台调 `invalidateAgentCliSessions()`；对齐与对话禁回落 `process.cwd()`（走 `alignment/work-dir.ts` 或 `useDefaultWorkspace`）。`decision-llm.ts` 固定 `enable_thinking: false`、接取消、全 Key 脱敏、失败上抛；禁硬编码模型 fallback；`callLLM*` 遇 `error` chunk 抛异常。
+- **UX 身份与快通道**：systemPrompt 经 `buildAgentSystemPrompt()`；`runDiscussion` 默认 1 轮传 `systemPrompt`/`chatSessionId`/`agentId`/`workDir`（无 MCP）；私聊/`@某人`/讨论不跑 `reviewResult`（仅委派留用，绑 `ownerChatSessionId`+`TIMEOUT.MONITORING`）；改名/prompt/平台调 `invalidateAgentCliSessions()`；对齐/对话禁回落 `process.cwd()`。`decision-llm.ts` 固定 `enable_thinking: false`、接取消、Key 脱敏、失败上抛；禁硬编码模型 fallback；`callLLM*` 遇 `error` chunk 抛错。
 - **MCP 与路径**：内置 MCP 经 `process.execPath`+`tsx`（`/*turbopackIgnore: true*/`）直启并透传 `AGENTHUB_TASK_ID`/`AGENTHUB_WORKSPACE_ROOT`；支持全局/项目 `.agenthub/mcp.json` 外部 MCP 透传（禁覆盖 `agenthub`/shell 包装/SSRF）；`read_artifact` 强检 `isPathSafe`+`isSensitivePath`+2MB，`list_files` 跳过 `node_modules`/`.git` 限 500；`isSensitivePath` 任意层级小写匹配；`isWithin` 兼容盘符根。
 
 ## 状态机、执行与并发不变量
 
-- **Phase 写入**：一律经 `transitionPhase()`（快照 CAS + 3 次重试 + fail-closed），非法转移 escalate；每轮决策先写 `appendDecisionTrace` 再派发（chat-router 已记路径传 `recordTrace: false`）。
+- **Phase 写入**：经 `transitionPhase()`（快照 CAS + 3 次重试 + fail-closed），非法转移 escalate；确定性按钮（`confirm_requirements`/`confirm_execution`/`resume_execution`）在 `getOrchestratorDecision` 前直通并记 `explicit-intent-direct` 轨迹；先写 `appendDecisionTrace` 再派发（已记路径传 `recordTrace: false`）。
 - **Task 状态写入**：全部带前置条件 `updateMany where { id, status: <前置> }`，`count === 0` 弃权并重读（新增写点必补 where 形状测试）。
 - **闸门与防重跑**：`idle → execute` 必过 `idleExecuteGate`（显式意图不绕过）；0 任务回退规划后停待审批态；U14 `allDone` 须全员 `completed`（不含 `blocked`）且代码任务必有 `verify-*` `VERIFY_RESULT: PASS`；`handleExecution` 保留 `preloadedIds`；`redo` 必过状态机并经 `startSessionRun` 走主链路。
 - **U14 与可信交付**：
@@ -104,7 +104,7 @@ scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.p
 | POST / GET | `/api/sessions/[id]/chat` · `/events` | SSE 聊天（会话锁）/ 断线重放与 `live=1` |
 | POST / GET/DELETE | `/api/sessions/[id]/{permission,stop,steer}` | 权限审批 / 强制停止 / 运行中插话纠偏 |
 | GET/POST | `/api/sessions/[id]/tasks/[taskId]/{diff,review,accept,reject,rollback,redo}` · `/tasks/accept-all` | 任务审查、只读 AI 复核、合入/回滚/重做与一键拓扑合入 |
-| GET/PUT/DELETE | `/api/sessions/[id]/{process,runs,memory}` · `/api/analytics/process` | 决策轨迹、账本/队列、项目记忆与流程挖掘 |
+| GET/PUT/DELETE | `/api/sessions/[id]/{process,runs,memory}` · `/api/analytics/{runs,process}` | 运行统计、决策轨迹、账本/队列与项目记忆 |
 | GET/POST/PUT/DELETE | `/api/agents` · `/api/providers` · `/api/providers/db` | 智能体与服务商管理 |
 | GET/POST/PUT | `/api/auth/{status,session}` · `/api/team/{config,webhook}` | 门禁、无密钥团队模板与 Webhook |
 | GET/POST | `/api/config` · `/config/{orchestrator,test-connection}` · `/opencode/models` · `/recent-dirs` | 配置（掩码密钥）、连接测试与模型/目录 |

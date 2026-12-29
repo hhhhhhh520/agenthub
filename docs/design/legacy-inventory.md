@@ -1,6 +1,6 @@
 # Legacy Inventory（历史包袱清单）
 
-> 建立：2026-11-16 | 最后更新：2026-12-07（P0/P1/P2 瘦身收口后）
+> 建立：2026-11-16 | 最后更新：2026-12-29（补记 `recommend-agents` / `/projects` 仅保留直链兼容）
 >
 > 删除/复用决策以 [TODO-NEXT](../TODO-NEXT.md) 为准；U14 设计见 [u14-isolated-workspace](u14-isolated-workspace.md)；Phase 2.9 见 [task-execution-contract](task-execution-contract.md)。本文件记录“仍在仓库中的历史保留项”与“已正式退役项”，避免新贡献者和 AI Agent 把遗留当主链路。
 
@@ -22,6 +22,8 @@
 | 讨论摘要写端标记 | `src/lib/services/review.ts` 的 `[DISCUSSION_SUMMARY][STATUS:...]` | `ff6c9b8`（2026-06-14）；读取端已于 `0ef2470`（2026-11-16）移除 | `message-parser` / `context-builder` 仍识别与剥离该前缀 | 保持旧消息前缀兼容；待统一协议常量（P1）时再简化 |
 | `EXPERIMENT_*` 研究开关 | `state-machine.ts`、`alignment.ts`、`structured-monitor.ts`、`preflight-verify.ts`、`experiments/p5/` | 2026-08~09 消融实验引入 | `EXPERIMENT_STRUCTURED_MONITOR` 已转正默认开；`EXPERIMENT_PREFLIGHT_VERIFY` 已被 Phase 2.9 验收命令取代（默认关） | 冻结到历史 tag 后可在主干撤除生产分支 |
 | P5 报告旧政策文字 | `experiments/p5/report.ts` | `d29169b`（2026-09-21） | 保留实验当时历史口径 | 不改写历史实验结果 |
+| LLM 建群角色推荐端点 | `src/app/api/sessions/recommend-agents/route.ts` | 2026-12-29（`ebbf585`） | `CreateGroupDialog` 已改打开预拉 `/api/agents` 秒开并默认勾核心 4 角色，前端已无调用方 | 暂保留 API 路由防外部脚本 404；确认无需求后可移除 |
+| 重复「项目」卡片页 | `src/app/(dashboard)/projects/page.tsx` | 2026-12-29（`ebbf585`） | 已从主侧栏移除，统一收口到「工作区」(`/`)；页内按钮已统一复用 `CreateGroupDialog` | 保留直链防旧书签 404，不再新增独立创建逻辑 |
 
 ## 已完成退役清理的项（勿再寻找或重建）
 

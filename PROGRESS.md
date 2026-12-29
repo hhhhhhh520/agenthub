@@ -1,5 +1,5 @@
 # AgentHub 项目进度
-> 创建时间: 2026-05-22 | 进度记录更新至: 2026-12-28
+> 创建时间: 2026-05-22 | 进度记录更新至: 2026-12-29
 
 ## 项目概述
 **项目地址**: <repo> | **技术选型**: Next.js 16 + Prisma 7 + SQLite + ACP v1（Claude Code / OpenCode / Codex） | **目标**: IM 风格多 Agent 协作平台
@@ -378,13 +378,14 @@
 | 全仓 23 项跨层接缝清零 + Windows 启动器无句柄继承加固 | 2026-12-27 3 路并行审计定位的 23 项跨层接缝（8 P0 / 10 P1 / 5 P2）全部清零（`926f2ad`/`c589ff8`/`bf84d5b`/`d62ff37`），`spawn-detached.mjs` + ShellExecute 根治 Windows 管道句柄继承挂死并完成 3105 端口 4 阶段真机闭环（`0f87b02`），CI Run `#52244864719` 全绿。[跨层审计报告](docs/reports/2026-12-27-cross-layer-seam-audit/README.md) | 2026-12-28 |
 | 首轮存量老库硬改造压测 + 5/5 缺口闭环（`8fba4e0` / `26f67f7`） | 102 文件「面试助手」脱敏老库零剧透跨层改造：全 OpenCode Go 0 修补约 40m 直达 `phase=done`，6/6 经 MCP 过 Proof、16 份老测试 0 改动、独立 `pytest` 207 / `npm test` 26 / 真实旧版 SQLite 无损迁移 E2E 14/14 + Playwright 双视口全绿；紧随根治暴露的 5 项缺口（`.env.{example,sample,template}` 保留、存量已有文件 BFS 与 ≥600 行大文件模块化提示、审批/续跑短语对齐 UI 按钮常量、多依赖水桶配额与 `verify-*` 保底、账本非缓存/缓存读 Token 分显）。已推送 `origin/master` 且 CI Run `#52438057205` 全绿。[老库评测报告](docs/reports/2026-12-28-brownfield-interview-eval/README.md) | 2026-12-28 |
 | Phase 2.11 #1/#2/#3 落地（`ebec634` / `86417c2` / `ababf67`） | ① 外部 MCP 透传（全局/项目 `.agenthub/mcp.json`、`${WORK_DIR}`/`${ENV:*}`、防覆盖 `agenthub`/shell/SSRF）+ `.agenthub/workspace.json` `copyFiles`/白名单 `worktreeSetup` + `pnpm --offline` 硬链与 1–2 级 Monorepo `node_modules` 复用 + 抽离 `plan-commands.ts` 放行 `turbo`/`nx`/`make`；② 项目自带 Lint/Typecheck 硬门禁（按改动文件自动运行 `eslint --quiet`/`npm run lint`/`tsc --noEmit`/`ruff check`）+ 合入前零 Token 静态密钥/膨胀审阅 + `POST .../review` 全新只读 AI 复核与 Diff 面板（3110 无头 Edge 实测老库 `interview.py` 检出 `LARGE_FILE_BLOAT`）；③ 共享对象原生 `git worktree` 大仓快速模式（`git clone --shared` 零改 `projectDir/.git` + `git ls-tree` 毫秒级索引，≥500 文件自动切换，非 git/脏树回退 `copy`）。全量基线 **216 files (214 passed / 2 skipped) / 1,909 passed / 4 skipped**，`npm run build` ✓（29/29 路由）。 | 2026-12-28 |
+| 运行统计重构 + 全站去 AI 味 + 上半身交互瘦身（`bee18cc` / `ebbf585`） | ① 新增零 `node:fs` L0 `run-analytics.ts` + `GET /api/analytics/runs`，将 `/analytics` 重做为跨会话「运行统计」（一次通过率、耗时、非缓存/缓存 Token、模型对比、中文返工原因、近期运行），原状态机视图清洗论文黑话后下沉 `/analytics/diagnostics`；清扫全站 `U14`/`Proof`/`拓扑`/`遥测`/`确认卡`/`播报` 等 AI 腔文案，`TaskCard` 旧 Emoji 统一换 Lucide 细线图标（3112 端口真实老库账本双主题实点 0 报错）；② `runMultiAgentDiscussion` 默认改为 1 轮并移除私聊/`@某人`/讨论后的冗余 `reviewResult`；确定性按钮（确认需求/批准执行/断点续跑）前置在 `getOrchestratorDecision` 前 0 延迟直通并记 `explicit-intent-direct` 轨迹；建群弹窗移除阻塞 LLM 推荐改为打开预拉 `/api/agents` 秒开（142ms）默认勾核心 4 角色；`agent-qa.ts` 仅问领任务成员并容错 `无问题。`；主侧栏收口为 4 项（移除重复「项目」菜单）。全量基线 **217 files (215 passed / 2 skipped) / 1,919 passed / 4 skipped**，`npm run build` ✓（31/31 路由）。 | 2026-12-29 |
 
 ### ⏳ 进行中
 
 | 任务 | 状态 |
 |------|------|
 | Round 7 三项补修（#21/#24/#14） | 实现与本地/浏览器回归通过；**待独立复核**，复核前不写“0 项待修” |
-| 复杂项目验收与 Phase 2.11 基础设施升级 | 绿地全栈（2026-12-26 B4-Go）与百文件存量老库跨层改造（2026-12-28 面试助手）均已全 OpenCode Go 零修补 100% 过关（Codex 额度恢复后补三平台混编验收）；Phase 2.11 #1/#2/#3 已于 2026-12-28 全部落地并过 1,909 项全量回归与真浏览器 Diff 面板验收，待推送远端 CI 及用多包 TS Monorepo（如 `homerail` 脱敏副本）做端到端实测；#4 容器沙箱（Dagger `container-use` / `.devcontainer`）暂缓待定。 |
+| 复杂项目验收与 Phase 2.11 基础设施升级 | 绿地全栈（2026-12-26 B4-Go）与百文件存量老库跨层改造（2026-12-28 面试助手）均已全 OpenCode Go 零修补 100% 过关（Codex 额度恢复后补三平台混编验收）；Phase 2.11 #1/#2/#3 与 2026-12-29 运行统计重构/上半身交互瘦身均已落地（217 files / 1,919 passed，31/31 路由），待推送远端 CI 及用多包 TS Monorepo（如 `homerail` 脱敏副本）做端到端实测；#4 容器沙箱（Dagger `container-use` / `.devcontainer`）暂缓待定。 |
 
 ### 📋 待办（2026-09-20 更新）
 

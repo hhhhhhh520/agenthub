@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1909%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1919%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -41,11 +41,11 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **文件边界审计** — 每批任务后做影子 git diff；未声明的敏感路径让整批失败，普通越界只告警或隔离（不删除），共享目录文件不自动删除。
 - **任务级隔离、一键拓扑合入与运行中插话（默认开启）** — 任务在私有 git worktree 执行（干净大 Git 仓 ≥500 文件自动切共享对象 `git-shared` 快速模式，零改 `projectDir/.git`），支持 `.agenthub/workspace.json` `copyFiles`/白名单 `worktreeSetup`、`pnpm` 离线硬链与 1–2 级 Monorepo `node_modules` 复用；Accept 才写回 `projectDir`，支持单任务 Diff（含零 Token 静态密钥/膨胀审阅与一键独立只读 AI 复核）/Reject/Rollback，以及一键拓扑 `Accept All`（可选新建独立 Git 分支精准提交并生成附带 `proof.json` 验收摘要的 PR）；执行期间支持无锁运行中插话纠偏（Mid-flight Steer）；`AGENTHUB_U14_ISOLATION=off` 可回退到直接写项目目录。
 - **外部 MCP 透传与项目自带 Lint 硬门禁（Phase 2.11）** — 支持通过全局 `<workspaceRoot>/mcp.json` 或项目 `<projectDir>/.agenthub/mcp.json` 向三家助手透传外部 MCP Server（如 `oraios/serena` LSP，支持 `${WORK_DIR}`/`${ENV:VAR}`，禁覆盖内置 `agenthub`/shell 包装/SSRF）；Proof 阶段自动探测并强制执行项目已安装的 `eslint --quiet` / `npm run lint`、`tsc --noEmit` / `npm run typecheck` 及宿主 `ruff check`，Plan Compiler 同步放行 `turbo`/`nx`/`make`/`eslint`/`biome`/`ruff`。
-- **运行账本、项目记忆与小团队共用（`/team`）** — 右侧任务栏提供「运行账本」（不可变尝试记录、ACP token/耗时聚合、预算熔断、90 分钟可配上限与断点续跑）与「项目记忆」（`.agenthub/{MEMORY.md,skills/*.md}` 在线编辑与跨会话排坑自动沉淀）；`/team` 提供可选局域网访问门禁（`AGENTHUB_ACCESS_TOKEN` / `AGENTHUB_READONLY_TOKEN`）、无密钥仓库级团队模板导入导出（`.agenthub/team-config.json`）及飞书/钉钉/Slack 完工与熔断 Webhook 通知。
+- **运行统计、项目记忆与小团队共用（`/analytics` · `/team`）** — `/analytics` 汇总跨会话任务一次通过率、累计耗时、非缓存/缓存 Token、各模型性价比对比与高频返工原因（状态机诊断视图收于右上角 `/analytics/diagnostics`）；右侧任务栏提供单会话「运行记录」（耗时/Token/预算与断点续跑）与「项目记忆」（`.agenthub/{MEMORY.md,skills/*.md}` 在线编辑与历史避坑记录）；`/team` 提供可选局域网访问门禁（`AGENTHUB_ACCESS_TOKEN` / `AGENTHUB_READONLY_TOKEN`）、无密钥仓库级角色模板导入导出（`.agenthub/team-config.json`）及飞书/钉钉/Slack 群机器人通知。
 - **三助手统一 ACP（唯一接法）** — Claude Code + OpenCode + Codex 统一走 ACP v1；旧 Claude/OpenCode CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。转接程序安装在项目外，启动时不自动下载。
 - **角色身份与权限护栏** — Agent 以角色名发言，不复述 CLI 身份；ACP 支持逐次确认与 default/auto，身份/平台变更会清旧会话。
 - **会话管理** — 搜索、按项目/时间分组、重命名、首条消息自动标题、批量归档/删除。
-- **可读的任务、DAG 流程图与 Quiet Studio 工作台** — 任务按批次/进度/系统校验分层并支持纯 SVG 拓扑 DAG 视图（自动折叠冗余跨层边、运行中节点实时工具流透视、点击联动 Diff/轨迹/重做、全景缩放），可拖宽/收起右侧栏；架构师计划收束为展示层确认卡（折叠长文、隐藏内部指令、支持一键「让团队快评 1 轮 / 批准执行」）；执行阶段主聊天区提供批次完成轻播报卡；宽屏任务 Diff 支持按文件切分与合并/左右分栏高亮；全站仪表盘统一浅/暗双主题，告警进右侧系统事件抽屉，trace 可下载。
+- **可读的任务、DAG 流程图与 Quiet Studio 工作台** — 任务按批次/进度/系统校验分层并支持纯 SVG 依赖 DAG 视图（自动折叠冗余跨层边、运行中节点实时工具流透视、点击联动 Diff/轨迹/重做、全景缩放），可拖宽/收起右侧栏；架构师计划收束为展示层「执行计划」卡片（折叠长文、隐藏内部指令、一键快评 1 轮与 0 延迟确定性按钮直通执行）；主聊天区提供任务进展卡；宽屏任务 Diff 支持按文件切分、合并/左右分栏高亮与「代码检查 / AI 复查」；建群弹窗秒开默认勾选核心研发角色；全站仪表盘统一浅/暗双主题，告警进右侧系统事件抽屉，trace 可下载。
 - **新手引导** — Setup Wizard 完成后的 3 步 checklist、空工作区示例需求、对齐三拍说明和首次产物提示。
 - **可停止、可恢复** — 同会话串行执行；stop/delete 会取消执行并等待进程真实退出；失败/阻塞任务可编辑后重做并级联下游。
 - **流式与回放** — 执行在后台继续。断线、刷新或从另一标签页打开同一会话后，可以接着看进度。
@@ -114,7 +114,7 @@ npm test          # Vitest 全量 + 覆盖率
 npm run test:e2e  # Playwright UI E2E
 ```
 
-基线（2026-12-28）：**216 个测试文件（214 passed / 2 skipped），1,909 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
+基线（2026-12-29）：**217 个测试文件（215 passed / 2 skipped），1,919 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
 
 ## 路线
 
