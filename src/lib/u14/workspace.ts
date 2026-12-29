@@ -19,6 +19,10 @@ import {
 import { dirname, join, relative, resolve } from 'path'
 import { writeJsonAtomic } from '@/lib/contracts/task-contract'
 import { DEFAULT_EXCLUSIONS, shouldExclude, writeGitExclude } from './exclusions'
+import {
+  initFastSharedIntegrationRepo,
+  probeFastGitWorkspaceEligibility,
+} from './fast-workspace'
 import { cherryPickCommitOrRange, configureRepo, git, isAncestorCommit } from './git'
 import {
   copyProjectNestedNodeModules,
@@ -158,6 +162,8 @@ export async function ensureSessionWorkspace({
   projectDir,
   workspaceRoot,
   nodeModulesMode = 'copy',
+  workspaceMode,
+  fastThreshold,
 }: EnsureWorkspaceOptions): Promise<WorkspacePaths> {
   const absProject = resolve(projectDir)
   if (!existsSync(absProject) || !statSync(absProject).isDirectory()) {
@@ -177,21 +183,50 @@ export async function ensureSessionWorkspace({
   const existedBefore = existsSync(paths.root)
   try {
     mkdirSync(paths.root, { recursive: true, mode: 0o700 })
-    mkdirSync(paths.integration, { recursive: true })
     mkdirSync(paths.tasksDir, { recursive: true })
     mkdirSync(paths.backupsDir, { recursive: true, mode: 0o700 })
     mkdirSync(join(paths.backupsDir, 'undeclared'), { recursive: true, mode: 0o700 })
     mkdirSync(join(paths.backupsDir, 'evidence'), { recursive: true, mode: 0o700 })
     mkdirSync(paths.emptyHooksDir, { recursive: true })
-    copyProjectTree(absProject, paths.integration)
-    git(['init', '-b', 'base'], paths.integration)
-    configureRepo(paths.integration, paths.emptyHooksDir)
-    writeGitExclude(paths.integration)
-    git(['add', '-A'], paths.integration)
-    git(['commit', '--allow-empty', '-m', 'agenthub baseline'], paths.integration)
-    const baselineSha = git(['rev-parse', 'HEAD'], paths.integration).trim()
-    git(['branch', 'accepted'], paths.integration)
-    git(['checkout', 'accepted'], paths.integration)
+
+    let baselineSha = ''
+    let manifest: Manifest = {}
+    let resolvedMode: 'copy' | 'git-shared' = 'copy'
+    let trackedFileCount: number | undefined
+
+    const fastProbe = probeFastGitWorkspaceEligibility(absProject, {
+      mode: workspaceMode,
+      threshold: fastThreshold,
+    })
+    if (fastProbe.eligible) {
+      try {
+        const fastInit = initFastSharedIntegrationRepo(absProject, paths)
+        baselineSha = fastInit.baselineSha
+        manifest = fastInit.manifest
+        resolvedMode = 'git-shared'
+        trackedFileCount = fastProbe.trackedFileCount
+      } catch (fastErr) {
+        console.warn('[u14] git-shared 快速模式初始化失败，自动回退 copy 模式:', fastErr instanceof Error ? fastErr.message : String(fastErr))
+        if (existsSync(paths.integration)) {
+          try { rmSync(paths.integration, { recursive: true, force: true }) } catch { /* ignore */ }
+        }
+      }
+    }
+
+    if (resolvedMode === 'copy') {
+      mkdirSync(paths.integration, { recursive: true })
+      copyProjectTree(absProject, paths.integration)
+      git(['init', '-b', 'base'], paths.integration)
+      configureRepo(paths.integration, paths.emptyHooksDir)
+      writeGitExclude(paths.integration)
+      git(['add', '-A'], paths.integration)
+      git(['commit', '--allow-empty', '-m', 'agenthub baseline'], paths.integration)
+      baselineSha = git(['rev-parse', 'HEAD'], paths.integration).trim()
+      git(['branch', 'accepted'], paths.integration)
+      git(['checkout', 'accepted'], paths.integration)
+      manifest = buildManifest(paths.integration)
+    }
+
     const meta: WorkspaceMeta = {
       version: 1,
       sessionId,
@@ -205,8 +240,10 @@ export async function ensureSessionWorkspace({
       createdAt: new Date().toISOString(),
       exclusions: [...DEFAULT_EXCLUSIONS],
       nodeModulesMode,
+      workspaceMode: resolvedMode,
+      ...(trackedFileCount !== undefined ? { trackedFileCount } : {}),
     }
-    atomicWriteJson(paths.manifestPath, buildManifest(paths.integration))
+    atomicWriteJson(paths.manifestPath, manifest)
     atomicWriteJson(paths.metaPath, meta)
     return paths
   } catch (err) {

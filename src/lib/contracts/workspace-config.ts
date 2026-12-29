@@ -8,9 +8,34 @@ export const DEFAULT_EXECUTION_DEADLINE_MS = 90 * 60 * 1000
 const MIN_EXECUTION_DEADLINE_MS = 60 * 1000
 const MAX_EXECUTION_DEADLINE_MS = 12 * 60 * 60 * 1000
 
+export type U14WorkspaceMode = 'auto' | 'fast' | 'copy'
+export const DEFAULT_U14_FAST_THRESHOLD = 500
+
 /** U14 defaults on; only an explicit `off` disables it (escape hatch). */
 export function isU14Enabled(): boolean {
   return process.env.AGENTHUB_U14_ISOLATION !== 'off'
+}
+
+/**
+ * U14 workspace initialization mode (Phase 2.11 #3):
+ * - `auto` (default): use shared-object native git worktree fast mode for clean
+ *   Git repositories at or above `AGENTHUB_U14_FAST_THRESHOLD` tracked files;
+ *   fall back to private-git copy mode for non-git, dirty, or small repos.
+ * - `fast`: use shared-object fast mode for any clean Git repository.
+ * - `copy`: always use legacy full-tree copy mode (escape hatch).
+ */
+export function getU14WorkspaceMode(env: NodeJS.ProcessEnv = process.env): U14WorkspaceMode {
+  const raw = env.AGENTHUB_U14_WORKSPACE_MODE?.trim().toLowerCase()
+  if (raw === 'fast' || raw === 'copy' || raw === 'auto') return raw
+  return 'auto'
+}
+
+export function getU14FastThreshold(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.AGENTHUB_U14_FAST_THRESHOLD?.trim()
+  if (!raw) return DEFAULT_U14_FAST_THRESHOLD
+  const parsed = Number.parseInt(raw, 10)
+  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_U14_FAST_THRESHOLD
+  return parsed
 }
 
 export function getWorkspaceRoot(): string {

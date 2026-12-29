@@ -6,6 +6,7 @@
  */
 
 export type NodeModulesMode = 'copy' | 'none'
+export type WorkspaceInitMode = 'copy' | 'git-shared'
 
 /** All paths are absolute. The layout is relative to `root`. */
 export interface WorkspacePaths {
@@ -61,6 +62,10 @@ export interface WorkspaceMeta {
   createdAt: string
   exclusions: string[]
   nodeModulesMode: NodeModulesMode
+  /** Phase 2.11 #3 workspace initialization backend (`copy` | `git-shared`). */
+  workspaceMode?: WorkspaceInitMode
+  /** Tracked file count observed when fast shared-object mode was selected. */
+  trackedFileCount?: number
   /** Phase 2.9 resource ownership state (`active` | `cleanup_pending` | `clean`). */
   workspaceState?: WorkspaceLifecycleState
   /** Per-task cleanup status & retry evidence. */
@@ -73,6 +78,8 @@ export interface WorkspaceMeta {
 
 export interface ManifestEntry {
   sha256: string
+  /** Git blob OID populated in `git-shared` fast mode (avoids synchronous full-tree SHA-256). */
+  gitBlob?: string
   size: number
   mode: number
 }
@@ -103,6 +110,10 @@ export interface EnsureWorkspaceOptions {
   projectDir: string
   workspaceRoot?: string
   nodeModulesMode?: NodeModulesMode
+  /** Optional override for `AGENTHUB_U14_WORKSPACE_MODE` (`auto` | `fast` | `copy`). */
+  workspaceMode?: 'auto' | 'fast' | 'copy'
+  /** Optional override for `AGENTHUB_U14_FAST_THRESHOLD` tracked file threshold. */
+  fastThreshold?: number
 }
 
 export interface CreateTaskWorktreeOptions {
