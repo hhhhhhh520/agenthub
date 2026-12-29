@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2026-12-28）：**213 个测试文件（211 passed / 2 skipped）/ 1,888 passed / 4 skipped**，`npm run build` ✓（29/29 路由）；PR #2 已合入 `master`（`97a3f0c`）且主线 CI 全绿。U1–U13 已完成，U14 默认开启（`AGENTHUB_U14_ISOLATION=off` 可回退）；ACP 三助手唯一接法；Phase 2.9/2.10、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、运行账本/记忆抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` / `Mid-flight Steer`（`33881c3`）、B4-Go 全 OpenCode Go 0 修补全栈全绿实证（[B4-Go 报告](reports/2026-12-26-phase210-ab-eval-b4-go/README.md)）、小团队三件套（`7c6fffa`）、**任务 DAG + Quiet Studio P0/P1 全站升级（`b1bd0ed`/`422c5e6`）**、**Windows 一键启停及桌面图标（`4a955e1`/`0f87b02`）**、**日常桌面调优与 6 项主流程漏洞修复（`1f8b26a`/`2d0222f`）**、**23 项跨层接缝审计清零（`926f2ad..0f87b02`，[审计报告](reports/2026-12-27-cross-layer-seam-audit/README.md)）** 及 **首轮存量老库硬改造压测与 5/5 缺口闭环（[老库评测报告](reports/2026-12-28-brownfield-interview-eval/README.md)）** 均已落地；仍不宣称三平台工具限制等价或超大型存量库全自动交付。
+> 当前基线（2026-12-28）：**216 个测试文件（214 passed / 2 skipped）/ 1,909 passed / 4 skipped**，`npm run build` ✓（29/29 路由）；PR #2 已合入 `master`（`97a3f0c`）且主线 CI 全绿。U1–U13 已完成，U14 默认开启（`AGENTHUB_U14_ISOLATION=off` 可回退）；ACP 三助手唯一接法；Phase 2.9/2.10、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、运行账本/记忆抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` / `Mid-flight Steer`（`33881c3`）、B4-Go 全 OpenCode Go 0 修补全栈全绿实证（[B4-Go 报告](reports/2026-12-26-phase210-ab-eval-b4-go/README.md)）、小团队三件套（`7c6fffa`）、**任务 DAG + Quiet Studio P0/P1 全站升级（`b1bd0ed`/`422c5e6`）**、**Windows 一键启停及桌面图标（`4a955e1`/`0f87b02`）**、**日常桌面调优与 6 项主流程漏洞修复（`1f8b26a`/`2d0222f`）**、**23 项跨层接缝审计清零（`926f2ad..0f87b02`，[审计报告](reports/2026-12-27-cross-layer-seam-audit/README.md)）**、**首轮存量老库硬改造压测与 5/5 缺口闭环（`8fba4e0`/`26f67f7`，[老库评测报告](reports/2026-12-28-brownfield-interview-eval/README.md)）** 及 **Phase 2.11 #1/#2/#3（外部 MCP 透传与 Monorepo Worktree Setup `ebec634`、项目自带 Lint 硬门禁与合入前独立只读审阅 `86417c2`、共享对象原生 `git worktree` 大仓快速模式 `ababf67`）** 均已落地；仍不宣称三平台工具限制等价或超大型存量库全自动交付。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -102,10 +102,11 @@ handleExecution（默认 U14：src/lib/execution/u14-pipeline.ts；off 回退 pi
 | 文件 | 作用 |
 |---|---|
 | [`src/lib/contracts/`](../src/lib/contracts/) | L0 纯契约与规则基石（`task-contract` / `state-machine-spec` / `verification-spec` / `agent-capabilities` / `plan-schema` / `task-trace` / `json-extract` / `workspace-config`，零上层/DB 依赖） |
-| [`src/lib/services/plan-compiler.ts`](../src/lib/services/plan-compiler.ts) | 架构师计划纯编译器（Prompt 模板与输出提取在 `architect-plan-prompts.ts`；硬校验失败报 `PLAN_INVALID`） |
-| [`src/lib/services/task-proof.ts`](../src/lib/services/task-proof.ts) | `Proof of Done` 校验器（文件存在/三态 diff/`blocked_reason`/schema/真实命令退出码/`proof.json`） |
+| [`src/lib/services/plan-compiler.ts`](../src/lib/services/plan-compiler.ts) | 架构师计划纯编译器（命令解析与白名单在 `plan-commands.ts`、Prompt 模板与输出提取在 `architect-plan-prompts.ts`；硬校验失败报 `PLAN_INVALID`） |
+| [`src/lib/services/task-proof.ts`](../src/lib/services/task-proof.ts) | `Proof of Done` 校验器（文件存在/三态 diff/`blocked_reason`/schema/项目自带 Lint 硬门禁/静态密钥与膨胀审阅/真实命令退出码/`proof.json`） |
+| [`src/lib/services/independent-reviewer.ts`](../src/lib/services/independent-reviewer.ts) | 合入前独立只读 AI 审阅官（全新无偏置会话、`Read`/`Grep`/`Glob` + `default`，接 `POST /api/sessions/[id]/tasks/[taskId]/review`） |
 | [`src/lib/u14/lifecycle.ts`](../src/lib/u14/lifecycle.ts) | 统一工作树销毁与进程树回收入口（`destroyTaskWorkspace` / `cleanup_pending` 腾退与重试） |
-| [`src/lib/u14/workspace.ts`](../src/lib/u14/workspace.ts) | 会话私有 git、task worktree、diff、quarantine、meta/operation |
+| [`src/lib/u14/workspace.ts`](../src/lib/u14/workspace.ts) | 会话私有 git / 共享对象大仓快速模式（`fast-workspace.ts`）、task worktree、`worktree-setup.ts`、`node-modules.ts`、diff、quarantine、meta/operation |
 | [`src/lib/u14/actions.ts`](../src/lib/u14/actions.ts) | 任务级 Accept / Reject / Rollback |
 | [`src/lib/u14/reconcile.ts`](../src/lib/u14/reconcile.ts) | 启动恢复、孤儿工作区、缩短目录识别 |
 | [`src/lib/execution/u14-pipeline.ts`](../src/lib/execution/u14-pipeline.ts) | U14 主循环编排（子职责在 `execution/u14/{graph-helpers,task-review-stage,verification-rollback}.ts`） |
@@ -131,7 +132,8 @@ handleExecution（默认 U14：src/lib/execution/u14-pipeline.ts；off 回退 pi
 | 文件审计 / 敏感路径 | `src/lib/services/shadow-git.ts`、`sensitive-paths.ts` | `shadow-git*.test.ts`、`execution-audit.test.ts`、`sensitive-paths.test.ts` |
 | outputSchema / 结构化监控 / preflight | `schema-validator.ts`、`structured-monitor.ts`、`preflight-verify.ts` | `schema-validator.test.ts`、`structured-monitor*.test.ts`、`preflight-*.test.ts` |
 | CLI 适配器 / 进程生命周期 / 权限 | `src/lib/adapter/*` | `adapter.test.ts`、`acp-*.test.ts`、`permission-mode.test.ts`、`opencode-permissions.test.ts`、`process-registry-*.test.ts` |
-| MCP 工具 | `src/lib/mcp-config.ts`、`src/mcp-server/` | `mcp-*.test.ts` |
+| 外部 MCP 与内置 MCP 工具 | `src/lib/contracts/external-mcp.ts`、`src/lib/mcp-config.ts`、`src/mcp-server/` | `mcp-*.test.ts`、`phase211-external-mcp-and-monorepo.test.ts` |
+| Monorepo Setup / Lint 门禁 / 独立审阅 / 大仓快速模式 | `contracts/{workspace-setup,project-lint-gate,diff-review-audit}.ts`、`u14/{worktree-setup,node-modules,fast-workspace}.ts`、`services/independent-reviewer.ts`、`task-diff-review-panel.tsx` | `phase211-*.test.ts` |
 | 决策分析 / 流程挖掘 | `src/lib/orchestrator/decision-trace.ts`、`process-mining.ts`、`src/app/(dashboard)/analytics/` | `decision-trace.test.ts`、`process-mining.test.ts`、`api-analytics-process.test.ts` |
 | 数据库 / 新字段 | `prisma/schema.prisma`、`src/lib/db.ts` | 先读 `AGENTS.md` 的 Prisma 规则；系统提示/历史文案不改 `Message.rawContent`（regenerate 是唯一覆盖路径） |
 
@@ -211,4 +213,4 @@ node scripts/check-doc-links.mjs   # 文档相对链接检查
 2. U14 核心与收尾批次代码已实现，**默认开启**；固定输入真实 CLI Run11/24/25 3/3 PASS。`AGENTHUB_U14_ISOLATION=off` 保留为逃生门。
 3. ACP 三助手是唯一接法，旧 CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。验收项已通过；Codex 任意工具白名单按方案 C 接受差异（`Agent.tools` 仅策略提示，不是安全边界）。证据见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md)。
 4. Phase 2.9（TaskContract / Proof of Done / Resource Ownership）已落地 v1 并完成三模型复跑校验与定向跨栈回退复验（`VERIFY_TARGETS` 实测定向重置 3/5 上游、保留 2 个健康后端零重跑，4 核心任务 Accept 写回后实跑全栈测试与构建全绿）。设计见 [任务执行契约](design/task-execution-contract.md)，报告见 [Phase 2.9 评测报告](reports/2026-12-06-phase29-three-model-eval/README.md) 与 [定向跨栈回退复验报告](reports/2026-12-07-targeted-rollback-eval/README.md)。
-5. 下一步（2026-12-27）：优先按 [2026-12-27 跨层接缝与演化漂移审计](reports/2026-12-27-cross-layer-seam-audit/README.md) 分 3 批清零 23 项跨层接缝缺陷（8 P0 / 10 P1 / 5 P2），随后按 [主流多 Agent 差距调研](reports/2026-12-25-mainstream-multi-agent-gap/README.md) 推进 Mac/Linux 跨平台解绑与 Docker 分发、可选容器或资源沙箱（Windows Job Object）、Codex 额度恢复后的三平台混编验收及 `v0.1.0` Release；仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成超大型存量库”，不做 P2–P6 独立重构。
+5. 下一步（2026-12-28）：23 项跨层接缝清零（`926f2ad..0f87b02`）、首轮 102 文件老库压测及 5/5 缺口闭环（`8fba4e0`/`26f67f7`）与 Phase 2.11 #1/#2/#3（`ebec634`/`86417c2`/`ababf67`）均已落地；后续优先核实推送远端 CI、用多包 TS Monorepo 脱敏副本（如 `homerail`）实测 Phase 2.11 实战表现、按需决定 Phase 2.11 #4 容器沙箱（Dagger `container-use`/`.devcontainer`）、推进 Mac/Linux 跨平台解绑与 Docker 分发、Codex 额度恢复后的三平台混编验收及 `v0.1.0` Release；仍不宣称“三家工具限制完全等价”或“可零人工介入自主完成超大型存量库”，不做 P2–P6 独立重构。
