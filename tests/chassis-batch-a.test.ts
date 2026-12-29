@@ -323,18 +323,19 @@ describe('Chassis Batch A — P0-12 SSE cancel cleanup & reviewResult sessionId/
     expect(findMany.mock.calls.length).toBe(callsAfterCancel)
   })
 
-  it('reviewResult passes sessionId & TIMEOUT.MONITORING, and delegateToAgent emits retried content on done', async () => {
+  it('delegateToAgent forwards tools without redundant reviewResult, while reviewResult still enforces sessionId & TIMEOUT.MONITORING', async () => {
     vi.resetModules()
     const executeSingleAgent = vi.fn()
-      // 1. initial agent execution
-      .mockResolvedValueOnce({ result: 'draft-v1' })
-      // 2. review of v1 -> needs correction
+      // 1. delegateToAgent single execution (no secondary 500-char reviewResult)
+      .mockResolvedValueOnce({ result: 'design-ok', sessionId: 'acp:v1:opencode:h:s1' })
+      // 2. direct reviewResult call: review of v1 -> needs correction
       .mockResolvedValueOnce({ result: JSON.stringify({ needsCorrection: true, correctionNote: '补充边界处理', quality: 'poor' }) })
       // 3. agent retry -> improved v2
       .mockResolvedValueOnce({ result: 'improved-v2' })
       // 4. review of v2 -> good
       .mockResolvedValueOnce({ result: JSON.stringify({ needsCorrection: false, quality: 'good' }) })
 
+    const sessionMemberUpdate = vi.fn().mockResolvedValue({})
     vi.doMock('@/lib/orchestrator', () => ({
       executeSingleAgent,
       runDiscussion: vi.fn(),
@@ -343,8 +344,8 @@ describe('Chassis Batch A — P0-12 SSE cancel cleanup & reviewResult sessionId/
     vi.doMock('@/lib/db', () => ({
       prisma: {
         session: { findUnique: vi.fn().mockResolvedValue({ id: 's-rev', projectDir: 'D:\\proj', permissionMode: 'default' }) },
-        sessionMember: { findUnique: vi.fn().mockResolvedValue(null) },
-        message: { create: vi.fn().mockResolvedValue({}) },
+        sessionMember: { findUnique: vi.fn().mockResolvedValue(null), update: sessionMemberUpdate },
+        message: { create: vi.fn().mockResolvedValue({ id: 'm-1' }) },
       },
     }))
     const { delegateToAgent, reviewResult } = await import('@/lib/services/review')
@@ -360,15 +361,29 @@ describe('Chassis Batch A — P0-12 SSE cancel cleanup & reviewResult sessionId/
       sendEvent,
     )
 
-    // Initial call forwards agent.tools (P0-6)
+    // Initial call forwards agent.tools (P0-6) and does NOT run a redundant second review call
+    expect(executeSingleAgent).toHaveBeenCalledTimes(1)
     expect(executeSingleAgent.mock.calls[0][0].tools).toBe('["Read","Glob"]')
-    // Monitoring call uses TIMEOUT.MONITORING & sessionId (P0-12)
+    expect(sessionMemberUpdate).toHaveBeenCalledWith({
+      where: { sessionId_agentId: { sessionId: 's-rev', agentId: 'a1' } },
+      data: { cliSessionId: 'acp:v1:opencode:h:s1' },
+    })
+    const doneEv = events.find(e => e.type === 'done')
+    expect(doneEv?.content).toBe('design-ok')
+
+    // Standalone reviewResult still passes TIMEOUT.MONITORING, sessionId, and invokes onRetryResult (P0-12)
+    let retriedResult = ''
+    const verdict = await reviewResult('draft-v1', '审查设计', 's-rev', sendEvent, {
+      agent: { id: 'a1', name: '架构师', systemPrompt: 'sp', platform: 'opencode', model: 'm', baseUrl: '', apiKey: '', tools: '["Read","Glob"]' },
+      currentRetry: 0,
+      chatSessionId: 's-rev',
+      projectDir: 'D:\\proj',
+      onRetryResult: (r) => { retriedResult = r },
+    })
+    expect(verdict.quality).toBe('good')
+    expect(retriedResult).toBe('improved-v2')
     expect(executeSingleAgent.mock.calls[1][0].timeoutMs).toBe(TIMEOUT.MONITORING)
     expect(executeSingleAgent.mock.calls[1][4]).toBe('s-rev')
-    // Done event emits the latest retried result, not stale draft-v1 (P0-12)
-    const doneEv = events.find(e => e.type === 'done')
-    expect(doneEv?.content).toBe('improved-v2')
-    expect(doneEv?.data).toEqual({ quality: 'good' })
 
     // Direct reviewResult without retryContext still passes sessionId as ownerChatSessionId
     executeSingleAgent.mockResolvedValueOnce({ result: JSON.stringify({ needsCorrection: false, quality: 'good' }) })

@@ -1,17 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // --- Mocks ---
-const { mockMessageFindMany, mockSessionFindUnique, mockMessageCreate } = vi.hoisted(() => ({
+const { mockMessageFindMany, mockSessionFindUnique, mockMessageCreate, mockSessionMemberUpdate } = vi.hoisted(() => ({
   mockMessageFindMany: vi.fn().mockResolvedValue([]),
   mockSessionFindUnique: vi.fn(),
   mockMessageCreate: vi.fn(),
+  mockSessionMemberUpdate: vi.fn(),
 }))
 
 vi.mock('@/lib/db', () => ({
   prisma: {
     message: { findMany: mockMessageFindMany, create: mockMessageCreate },
     session: { findUnique: mockSessionFindUnique },
-    sessionMember: { findUnique: vi.fn().mockResolvedValue(null) },
+    sessionMember: { findUnique: vi.fn().mockResolvedValue(null), update: mockSessionMemberUpdate },
   },
 }))
 
@@ -84,10 +85,18 @@ describe('delegateToAgent', () => {
     }))
   })
 
-  it('reviews result and includes quality in done event', async () => {
+  it('skips redundant 500-char reviewResult and persists returned cliSessionId', async () => {
+    mockExecuteSingleAgent.mockResolvedValueOnce({ result: 'agent output', sessionId: 'acp:v1:claude-code:abc:ses-1' })
     await delegateToAgent('PM', 'task', 's1', agents, sendEvent)
+    expect(mockExecuteSingleAgent).toHaveBeenCalledTimes(1)
+    expect(mockSessionMemberUpdate).toHaveBeenCalledWith({
+      where: { sessionId_agentId: { sessionId: 's1', agentId: 'a1' } },
+      data: { cliSessionId: 'acp:v1:claude-code:abc:ses-1' },
+    })
     expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({
-      data: { quality: 'good' },
+      agentId: 'PM',
+      type: 'done',
+      content: 'agent output',
     }))
   })
 

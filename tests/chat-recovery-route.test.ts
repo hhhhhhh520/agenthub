@@ -293,4 +293,27 @@ describe('chat recovery route — P2-04 未获批计划不得自动执行', () =
       .map(c => c[0]?.data)
       .filter(d => d && Object.hasOwn(d, 'phase'))).toHaveLength(0)
   })
+
+  it('群聊中提及「创建一个 Agent」不再被劫持动态插库，正常交由 Orchestrator 决策', async () => {
+    mocks.sessionFindUnique.mockResolvedValue({ ...session, phase: 'idle', phaseStep: '' })
+    mocks.getOrchestratorDecision.mockResolvedValueOnce({
+      decision: {
+        action: 'self',
+        message: '请在左侧「智能体」页面新增自定义角色，配置更安全清晰。',
+        reason: '引导到智能体页配置',
+      },
+      sessionId: 'orch',
+    })
+
+    const request = new Request('http://localhost/api/sessions/s1/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '帮我创建一个安全审计 Agent' }),
+    })
+    const res = await POST(request, params)
+    await res.text()
+
+    expect(res.status).toBe(200)
+    expect(mocks.getOrchestratorDecision).toHaveBeenCalledTimes(1)
+  })
 })

@@ -41,9 +41,10 @@ export function buildVerifyDescription(codeTasks: Array<{ id?: string; descripti
     lines.join('\n'),
     ...(lintGuidance ? [lintGuidance] : []),
     ...(browserGuidance ? [browserGuidance] : []),
-    `逐项说明检查结果。如果验证不通过（FAIL），请在最后一行之前附加一行结构化定位（仅列出需要修改的最小失配任务集合，不要把无问题的上游任务一并列入）：`,
+    `逐项说明检查结果。优先调用 MCP 工具 submit_task_result 提交权威结论（传 verify_result: "PASS" 或 "FAIL"、summary；若不通过，在 blocked_targets 中仅列出需要修改的最小失配上游任务集合）。`,
+    `同时请在正文末尾保留文本兜底标记：若不通过（FAIL），最后一行之前附加一行结构化定位：`,
     `${VERIFY_TARGETS_PREFIX} {"failedTasks":[{"taskId":"<失配任务ID>","reason":"<具体失配原因与修复要求>","files":["<涉及文件>"]}]}`,
-    `最后一行必须只输出 ${VERIFY_RESULT_PASS} 或 ${VERIFY_RESULT_FAIL} 之一，不要加标点、代码块或其它文字；全部通过用 PASS，有任何问题用 FAIL。`,
+    `最后一行只输出 ${VERIFY_RESULT_PASS} 或 ${VERIFY_RESULT_FAIL} 之一，不要加标点、代码块或其它文字；全部通过用 PASS，有任何问题用 FAIL。`,
   ].join('\n')
 }
 

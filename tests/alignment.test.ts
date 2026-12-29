@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   mockMessageCreate: vi.fn(),
   mockSessionMemberFindMany: vi.fn().mockResolvedValue([]),
   mockSessionMemberFindUnique: vi.fn().mockResolvedValue(null),
+  mockSessionMemberCreate: vi.fn(),
+  mockAgentFindMany: vi.fn().mockResolvedValue([]),
+  mockAgentCreate: vi.fn(),
   mockExecuteSingleAgent: vi.fn(),
   mockDecomposeTasks: vi.fn(),
   mockCallLLMForAnalysis: vi.fn(),
@@ -30,7 +33,8 @@ vi.mock('@/lib/db', () => ({
     $transaction: mocks.mockTransaction,
     session: { update: mocks.mockSessionUpdate, updateMany: mocks.mockSessionUpdateMany, findUnique: mocks.mockSessionFindUnique },
     message: { findMany: mocks.mockMessageFindMany, create: mocks.mockMessageCreate },
-    sessionMember: { findMany: mocks.mockSessionMemberFindMany, findUnique: mocks.mockSessionMemberFindUnique },
+    sessionMember: { findMany: mocks.mockSessionMemberFindMany, findUnique: mocks.mockSessionMemberFindUnique, create: mocks.mockSessionMemberCreate },
+    agent: { findMany: mocks.mockAgentFindMany, create: mocks.mockAgentCreate },
   },
 }))
 
@@ -1158,6 +1162,31 @@ describe('P3 #12 — phase transition returns checked in alignment handlers', ()
     )
     expect(mocks.mockSendEvent).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'text', content: expect.stringContaining('无疑问') }),
+    )
+  })
+
+  it('handlePMConfirm: 空群挂载已有核心 4 角色，不再调用 LLM 临场编造新 Agent 污染全局表', async () => {
+    clearSessionCancel('sess-empty-team')
+    const presetAgents = [
+      { id: 'ag-arch', name: '架构师', systemPrompt: 'arch', platform: 'opencode', expertise: 'arch', model: '', baseUrl: '', apiKey: '', tools: '[]' },
+      { id: 'ag-fe', name: '前端工程师', systemPrompt: 'fe', platform: 'opencode', expertise: 'fe', model: '', baseUrl: '', apiKey: '', tools: '[]' },
+      { id: 'ag-be', name: '后端工程师', systemPrompt: 'be', platform: 'opencode', expertise: 'be', model: '', baseUrl: '', apiKey: '', tools: '[]' },
+      { id: 'ag-qa', name: '测试工程师', systemPrompt: 'qa', platform: 'opencode', expertise: 'qa', model: '', baseUrl: '', apiKey: '', tools: '[]' },
+      { id: 'ag-ui', name: 'UI 设计师', systemPrompt: 'ui', platform: 'opencode', expertise: 'ui', model: '', baseUrl: '', apiKey: '', tools: '[]' },
+    ]
+    mocks.mockAgentFindMany.mockResolvedValueOnce(presetAgents)
+    mocks.mockSessionMemberCreate.mockResolvedValue({})
+    mocks.mockSessionMemberFindMany.mockResolvedValueOnce(presetAgents.slice(0, 4).map(a => ({ agent: a })))
+    mocks.mockSessionUpdateMany.mockResolvedValueOnce({ count: 1 })
+    mocks.mockCallLLMForAnalysis.mockResolvedValueOnce('核心目标明确，待确认 1 个细节')
+    mocks.mockMessageCreate.mockResolvedValueOnce({ id: 'm-pm' })
+
+    await handlePMConfirm('开发一个仪表盘', 'sess-empty-team', [], mocks.mockSendEvent)
+
+    expect(mocks.mockAgentCreate).not.toHaveBeenCalled()
+    expect(mocks.mockSessionMemberCreate).toHaveBeenCalledTimes(4)
+    expect(mocks.mockSendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'members_changed', content: '架构师、前端工程师、后端工程师、测试工程师' }),
     )
   })
 })

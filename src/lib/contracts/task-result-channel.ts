@@ -12,6 +12,13 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { writeJsonAtomic } from './task-contract'
 import { getWorkspaceRoot } from './workspace-config'
+import {
+  VERIFY_RESULT_FAIL,
+  VERIFY_RESULT_PASS,
+  VERIFY_TARGETS_PREFIX,
+  TARGETS_LINE_RE,
+  markerValue,
+} from './verification-spec'
 
 export interface StructuredBlockedTarget {
   taskId?: string
@@ -30,6 +37,8 @@ export interface StructuredTaskResult {
   blockedReason: string
   blockedTargets: StructuredBlockedTarget[]
   verificationNotes?: string
+  /** Authoritative verdict submitted by `verify-*` system verification tasks via MCP. */
+  verifyResult?: 'PASS' | 'FAIL'
   submittedAt: string
 }
 
@@ -47,6 +56,7 @@ export interface SubmitTaskResultInput {
     reason?: string
   }>
   verificationNotes?: string
+  verifyResult?: 'PASS' | 'FAIL' | string
 }
 
 export type ValidateTaskResultOutcome =
@@ -136,6 +146,14 @@ export function validateAndNormalizeTaskResult(input: SubmitTaskResultInput): Va
   }
 
   const verificationNotes = input.verificationNotes?.trim() || undefined
+  let verifyResult: 'PASS' | 'FAIL' | undefined
+  if (typeof input.verifyResult === 'string' && input.verifyResult.trim()) {
+    const upper = input.verifyResult.trim().toUpperCase()
+    if (upper !== 'PASS' && upper !== 'FAIL') {
+      return { ok: false, error: `verify_result 只能为 PASS 或 FAIL，收到：${input.verifyResult}` }
+    }
+    verifyResult = upper
+  }
 
   return {
     ok: true,
@@ -150,6 +168,7 @@ export function validateAndNormalizeTaskResult(input: SubmitTaskResultInput): Va
       blockedReason: blockedReason.slice(0, 2000),
       blockedTargets,
       ...(verificationNotes ? { verificationNotes: verificationNotes.slice(0, 2000) } : {}),
+      ...(verifyResult ? { verifyResult } : {}),
       submittedAt: new Date().toISOString(),
     },
   }
@@ -205,6 +224,9 @@ export function loadStructuredTaskResult(
       ...(typeof raw.verificationNotes === 'string' && raw.verificationNotes.trim()
         ? { verificationNotes: raw.verificationNotes.trim() }
         : {}),
+      ...(raw.verifyResult === 'PASS' || raw.verifyResult === 'FAIL'
+        ? { verifyResult: raw.verifyResult }
+        : {}),
       submittedAt: typeof raw.submittedAt === 'string' ? raw.submittedAt : '',
     }
   } catch {
@@ -238,5 +260,53 @@ export function formatStructuredResultAsJson(result: StructuredTaskResult): stri
     blocked_reason: result.blockedReason,
     blocked_targets: result.blockedTargets,
     ...(result.verificationNotes ? { verification_notes: result.verificationNotes } : {}),
+    ...(result.verifyResult ? { verify_result: result.verifyResult } : {}),
   })
+}
+
+/**
+ * Reconcile a `verify-*` system verification task's raw text output with its
+ * authoritative MCP `submit_task_result` payload (`verify_result` / `blocked_targets`).
+ *
+ * Keeps human-readable body text while appending canonical `VERIFY_TARGETS` and
+ * `VERIFY_RESULT: PASS|FAIL` lines so downstream gates (`evaluateSystemVerification`,
+ * `enforceSystemVerification`, `resetUpstreamForVerificationFailure`) stay 100%
+ * compatible with both MCP structured submissions and legacy plain-text markers.
+ */
+export function applyStructuredVerifyResultToText(
+  rawResult: string,
+  structured: StructuredTaskResult | null | undefined,
+): string {
+  if (!structured) return rawResult
+  const explicitVerdict: 'PASS' | 'FAIL' | null = structured.verifyResult
+    ?? (structured.status === 'blocked' || structured.blockedReason || structured.blockedTargets.length > 0 ? 'FAIL' : null)
+  if (!explicitVerdict) return rawResult
+
+  const bodyLines = (rawResult || '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter(line => {
+      const trimmed = line.trim()
+      if (!trimmed) return true
+      if (markerValue(trimmed) !== null) return false
+      if (/^`?VERIFY_RESULT\b/i.test(trimmed)) return false
+      if (TARGETS_LINE_RE.test(trimmed)) return false
+      return true
+    })
+
+  const body = bodyLines.join('\n').trim()
+    || [structured.summary, structured.verificationNotes].filter(Boolean).join('\n').trim()
+
+  const trailer: string[] = []
+  if (explicitVerdict === 'FAIL' && structured.blockedTargets.length > 0) {
+    const failedTasks = structured.blockedTargets.map(t => ({
+      ...(t.taskId ? { taskId: t.taskId } : {}),
+      ...(t.files && t.files.length > 0 ? { files: t.files } : {}),
+      reason: t.reason,
+    }))
+    trailer.push(`${VERIFY_TARGETS_PREFIX} ${JSON.stringify({ failedTasks })}`)
+  }
+  trailer.push(explicitVerdict === 'PASS' ? VERIFY_RESULT_PASS : VERIFY_RESULT_FAIL)
+
+  return body ? `${body}\n${trailer.join('\n')}` : trailer.join('\n')
 }

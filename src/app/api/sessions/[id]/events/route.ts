@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { sessionEventBus, type SessionBusEvent } from '@/lib/services/session-event-bus'
 import { isSessionRunning } from '@/lib/services/session-runner'
 
-const DEFAULT_POLL_INTERVAL_MS = 500
+const DEFAULT_POLL_INTERVAL_MS = 3000
 
 /**
  * roadmap §3.1 + 2C SSE 重放与实时订阅端点：GET /api/sessions/[id]/events

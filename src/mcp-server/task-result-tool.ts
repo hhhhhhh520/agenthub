@@ -19,6 +19,7 @@ export interface SubmitTaskResultToolArgs {
     reason?: string
   }>
   verification_notes?: string
+  verify_result?: 'PASS' | 'FAIL'
 }
 
 export interface SubmitTaskResultToolContext {
@@ -42,6 +43,7 @@ export function handleSubmitTaskResultTool(
     blockedReason: args.blocked_reason,
     blockedTargets: args.blocked_targets,
     verificationNotes: args.verification_notes,
+    verifyResult: args.verify_result,
   })
   if (!validated.ok) {
     return { ok: false, text: `错误：${validated.error}` }
@@ -49,9 +51,11 @@ export function handleSubmitTaskResultTool(
   try {
     const saved = saveStructuredTaskResult(validated.value, ctx.workspaceRoot || undefined)
     const val = validated.value
-    const summaryText = val.status === 'blocked'
-      ? `已通过结构化通道记录阻塞状态（taskId=${val.taskId}，targets=${val.blockedTargets.length}）`
-      : `已通过结构化通道记录任务完成结果（taskId=${val.taskId}，implemented_files=${val.implementedFiles.length}）`
+    const summaryText = val.verifyResult
+      ? `已通过结构化通道记录系统验证结果（taskId=${val.taskId}，verify_result=${val.verifyResult}，targets=${val.blockedTargets.length}）`
+      : val.status === 'blocked'
+        ? `已通过结构化通道记录阻塞状态（taskId=${val.taskId}，targets=${val.blockedTargets.length}）`
+        : `已通过结构化通道记录任务完成结果（taskId=${val.taskId}，implemented_files=${val.implementedFiles.length}）`
     return { ok: true, text: summaryText, path: saved.path }
   } catch (err) {
     return { ok: false, text: `保存结构化任务结果失败: ${err instanceof Error ? err.message : String(err)}` }

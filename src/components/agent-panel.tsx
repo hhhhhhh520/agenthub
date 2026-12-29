@@ -185,7 +185,12 @@ export function AgentPanel({
       setLoading: (loading) => setTasksLoading(loading),
       redoFast: redoPollFast,
     })
-    return () => poller.stop()
+    const onTasksChanged = () => poller.triggerNow()
+    window.addEventListener('agenthub:tasks-changed', onTasksChanged)
+    return () => {
+      window.removeEventListener('agenthub:tasks-changed', onTasksChanged)
+      poller.stop()
+    }
   }, [sessionId, redoPollFast, taskRefreshTick])
 
   useEffect(() => {

@@ -1,8 +1,7 @@
 import { prisma } from '@/lib/db'
 import { executeSingleAgent } from '@/lib/orchestrator'
 import { acquireSessionLock } from '@/lib/session-lock'
-import { handleCreateAgent } from '@/lib/services/agent-factory'
-import { handleOrchestratorDecision, handleMentionAllDiscussion, handleDirectAgentChat, isCreateAgentIntent } from '@/lib/services/chat-router'
+import { handleOrchestratorDecision, handleMentionAllDiscussion, handleDirectAgentChat } from '@/lib/services/chat-router'
 import { sessionEventBus } from '@/lib/services/session-event-bus'
 import { startSessionRun } from '@/lib/services/session-runner'
 import { maybeAutoTitleSession } from '@/lib/services/session-title'
@@ -329,17 +328,7 @@ export async function POST(
                 sendEvent({ agentId: existingAgents[0].name, type: 'error', content: `执行失败: ${err instanceof Error ? err.message : String(err)}` })
               }
             } else {
-              // Only hijack for create-agent flow in idle/done phases; during active
-              // alignment/execution phases, route through the orchestrator state machine.
-              const isCreateIntent =
-                (currentSession.phase === 'idle' || currentSession.phase === 'done')
-                && isCreateAgentIntent(message)
-
-              if (isCreateIntent) {
-                await handleCreateAgent(message, sessionId, sendEvent)
-              } else {
-                await handleOrchestratorDecision(message, sessionId, existingAgents, sendEvent, { phase: currentSession.phase, phaseStep: currentSession.phaseStep, decisionTrace: currentSession.decisionTrace }, msgAttachments, workDir, permissionMode, globalDeadline)
-              }
+              await handleOrchestratorDecision(message, sessionId, existingAgents, sendEvent, { phase: currentSession.phase, phaseStep: currentSession.phaseStep, decisionTrace: currentSession.decisionTrace }, msgAttachments, workDir, permissionMode, globalDeadline)
             }
           },
         })

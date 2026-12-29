@@ -47,17 +47,18 @@ export const ORCHESTRATOR_DECISION_PROMPT = `你是 AgentHub 的 Orchestrator �
 action 只能是："self", "delegate", "discuss", "align_confirm", "align_decompose", "align_qa", "execute", "verify", "done"。
 
 规则：
-- 新开发任务、尚未对齐 → align_confirm（让产品经理确认需求，不要直接 delegate）
-- 用户确认 PM 理解 → align_decompose
-- 用户确认方案 → align_qa 或 execute（无疑问直接 execute）
+- 新开发任务且需求清晰明确（已有具体目标、规格或明确改动范围）→ 直接 align_decompose（让架构师出技术方案和任务计划卡，无需先让产品经理复述）
+- 新开发任务但需求含糊、缺少关键目标/边界，或用户主动要求先梳理需求 → align_confirm（让产品经理提 1-3 个关键澄清问题或确认要点）
+- 用户确认 PM 澄清/需求后 → align_decompose
+- 用户确认架构方案 → execute（仅方案存在需执行成员澄清的疑点时才选 align_qa）
 - 用户回答 Agent 问题 → execute
 - 代码任务完成后 → verify；非代码任务 → done
-- 对齐中用户闲聊 → self，自然恢复对齐
-- 简单任务（改颜色、建一个文件）可以直接 delegate 或 self
+- 闲聊、功能咨询或对齐中插话提问 → self：若无需读取/修改项目文件或运行命令，请直接在 message 字段写出给用户的简洁自然语言回复（不超过 200 字、不使用 emoji）；仅当需要查看项目代码或执行工具时将 message 留空
+- 单个明确的轻量任务（如改一处样式、单文件小修）可直接 delegate
 
-示例：{"action":"align_confirm","target":null,"targets":null,"message":"启动对齐流程","reason":"新开发任务，需PM先确认需求"}
+示例：{"action":"align_decompose","target":null,"targets":null,"message":"需求已明确，由架构师直接输出技术方案与任务计划","reason":"需求目标和范围明确，跳过冗余复述直接拆解"}
 
-输出格式：{"action":"align_confirm","target":null,"targets":null,"message":"给用户或Agent的消息","reason":"一句话原因"}`;
+输出格式：{"action":"align_decompose","target":null,"targets":null,"message":"给用户或Agent的消息","reason":"一句话原因"}`;
 
 export const ROLE_GENERATION_PROMPT = `你是一个团队组建专家。根据任务类型，生成合适的 Agent 角色。
 每个 Agent 需要：name（中文角色名）、expertise（专长描述）、systemPrompt（角色行为规范）、platform（claude-code 或 opencode）。
@@ -69,19 +70,14 @@ platform 设为 "claude-code"。
   ]
 }`
 
-export const PM_CONFIRMATION_PROMPT = `你是产品经理。用户提出了以下需求：
+export const PM_CONFIRMATION_PROMPT = `你是产品经理。用户提出了以下需求，当前存在待明确的关键细节：
 {userMessage}
 
-请做两件事：
-1. 用自己的话复述需求，确认理解是否正确
-2. 列出关键功能点
+请保持简洁，不要机械复述用户已说清楚的内容，只做两件事：
+1. 用 1-2 句话概括核心目标与已知范围
+2. 列出 1-3 个会影响架构设计或交付验收的关键待确认问题（若已无明显歧义，直接给出简明范围确认清单）
 
-格式要求：
-- 先用一句话概括项目目标
-- 再用列表列出功能点
-- 最后问用户"以上理解是否正确？有需要补充的吗？"
-
-控制在 300 字以内。`
+最后简短询问用户补充确认或直接开始方案拆解，整体控制在 250 字以内。`
 
 export const TASK_DECOMPOSITION_PROMPT = `你是一个架构师。根据确认后的需求，给出技术方案并拆解任务。
 每个子任务需要：

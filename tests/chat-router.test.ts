@@ -67,7 +67,7 @@ vi.mock('@/lib/services/alignment', () => ({
   recordPlanApproval: mockRecordPlanApproval,
 }))
 
-import { handleOrchestratorDecision, handleOrchestratorChat, isCreateAgentIntent, parseDeclaredFiles } from '@/lib/services/chat-router'
+import { handleOrchestratorDecision, handleOrchestratorChat, isCreateAgentIntent, parseDeclaredFiles, canDirectReplySelf } from '@/lib/services/chat-router'
 import { applyTransition } from '@/lib/orchestrator/state-machine'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
 import { prisma } from '@/lib/db'
@@ -830,5 +830,43 @@ describe('Phase 2.10 P0: deterministic explicit execution intent (pre-LLM direct
     expect(mockGetOrchestratorDecision).toHaveBeenCalledTimes(1)
     expect(mockExecuteSingleAgent).toHaveBeenCalledTimes(1)
     expect(mockTransitionToExecution).not.toHaveBeenCalled()
+  })
+
+  it('action=self with substantive natural reply answers directly without a second cold-start CLI call', async () => {
+    mockMessageCreate.mockResolvedValueOnce({ id: 'msg-self-direct' })
+    mockGetOrchestratorDecision.mockResolvedValueOnce({
+      decision: {
+        action: 'self',
+        message: '你好！我是协调者，直接发需求就能安排架构师与工程师开始协作。',
+        reason: '普通问候可直接回复',
+      },
+      sessionId: 'orch-ses',
+    })
+
+    await handleOrchestratorDecision('你好，介绍一下你自己', 's1', agents, sendEvent, { phase: 'idle', phaseStep: '' })
+
+    expect(mockExecuteSingleAgent).not.toHaveBeenCalled()
+    expect(mockMessageCreate).toHaveBeenCalledWith({
+      data: {
+        role: 'orchestrator',
+        rawContent: '你好！我是协调者，直接发需求就能安排架构师与工程师开始协作。',
+        sessionId: 's1',
+      },
+    })
+    expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({
+      agentId: 'orchestrator',
+      type: 'done',
+      content: '你好！我是协调者，直接发需求就能安排架构师与工程师开始协作。',
+      messageId: 'msg-self-direct',
+    }))
+  })
+
+  it('canDirectReplySelf falls back to full CLI chat for workspace probes, placeholders, or attachments', () => {
+    expect(canDirectReplySelf('你好', '你好！有什么开发任务可以帮到你？')).toBe(true)
+    expect(canDirectReplySelf('帮我查看一下 src/app/page.tsx 的代码', '好的，我帮你看一下这个文件。')).toBe(false)
+    expect(canDirectReplySelf('帮我排查一下日志报错', '我来帮你查一下错误日志。')).toBe(false)
+    expect(canDirectReplySelf('你好', 'hi')).toBe(false)
+    expect(canDirectReplySelf('你好', '启动对齐流程，交由处理')).toBe(false)
+    expect(canDirectReplySelf('你好', '你好！有什么可以帮到你？', true)).toBe(false)
   })
 })

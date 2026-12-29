@@ -28,6 +28,8 @@ export interface TaskPollerDeps {
 
 export interface TaskPoller {
   stop: () => void
+  /** 收到 SSE task_status / 外部任务变更事件时立即拉取一次，消除轮询延迟。 */
+  triggerNow: () => void
 }
 
 export function createTaskPoller({ fetchTasks, setTasks, setLoading, redoFast }: TaskPollerDeps): TaskPoller {
@@ -36,11 +38,21 @@ export function createTaskPoller({ fetchTasks, setTasks, setLoading, redoFast }:
   let changedSinceLastPoll = true // 首轮按活跃节奏
   let lastSig: string | null = null // 哨兵：首轮必视为有变化，空板不提前降频
   let timer: ReturnType<typeof setTimeout> | undefined
+  let inFlight = false
+  let pendingTrigger = false
   const controller = new AbortController()
   const schedule = () => {
+    clearTimeout(timer)
     timer = setTimeout(run, computePollInterval({ errorCount, changedSinceLastPoll, redoFast }))
   }
   const run = () => {
+    if (controller.signal.aborted) return
+    if (inFlight) {
+      pendingTrigger = true
+      return
+    }
+    inFlight = true
+    pendingTrigger = false
     fetchTasks(controller.signal)
       .then((data) => {
         if (!isTaskList(data)) throw new Error('tasks payload bad-shape')
@@ -77,7 +89,14 @@ export function createTaskPoller({ fetchTasks, setTasks, setLoading, redoFast }:
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) schedule() // 失败≥阈值转低频探测，成功一次即恢复，不永久停摆
+        inFlight = false
+        if (controller.signal.aborted) return
+        if (pendingTrigger) {
+          pendingTrigger = false
+          run()
+          return
+        }
+        schedule() // 失败≥阈值转低频探测，成功一次即恢复，不永久停摆
       })
   }
   setLoading(true)
@@ -86,7 +105,13 @@ export function createTaskPoller({ fetchTasks, setTasks, setLoading, redoFast }:
   return {
     stop: () => {
       clearTimeout(timer)
+      pendingTrigger = false
       controller.abort()
+    },
+    triggerNow: () => {
+      if (controller.signal.aborted) return
+      clearTimeout(timer)
+      run()
     },
   }
 }

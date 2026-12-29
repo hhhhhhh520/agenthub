@@ -1,8 +1,8 @@
 /**
- * Alignment step 1 (`align_confirm`): automatic team assembly + PM requirement confirmation.
+ * Alignment step 1 (`align_confirm`): default core-team attach (when empty) + PM requirement clarification.
  */
 import { prisma } from '@/lib/db'
-import { executeSingleAgent, callLLMForAnalysis, analyzeScene, generateRoles } from '@/lib/orchestrator'
+import { executeSingleAgent, callLLMForAnalysis } from '@/lib/orchestrator'
 import { PM_CONFIRMATION_PROMPT } from '@/lib/orchestrator/prompts'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
@@ -10,6 +10,8 @@ import type { AgentConfig } from '@/lib/adapter/types'
 import type { SendEvent } from '../review'
 import { sendStopped } from './plan-protocol'
 import { resolveAlignmentWorkDir } from './work-dir'
+
+const CORE_ROLE_NAMES = ['架构师', '前端工程师', '后端工程师', '测试工程师'] as const
 
 export async function handlePMConfirm(
   message: string,
@@ -25,30 +27,40 @@ export async function handlePMConfirm(
   let currentAgents = agents
 
   if (currentAgents.length === 0) {
-    sendEvent({ agentId: 'orchestrator', type: 'status', content: '正在分析任务并组建团队...' })
+    sendEvent({ agentId: 'orchestrator', type: 'status', content: '正在为当前群聊挂载核心开发成员...' })
     try {
-      const scene = await analyzeScene(message, sessionId)
-      const agentConfigs = await generateRoles(scene.type, scene.description, sessionId)
+      const available = await prisma.agent.findMany({
+        where: { isOrchestrator: false },
+      })
+      const coreMatched = CORE_ROLE_NAMES
+        .map(roleName => available.find(a => a.name === roleName))
+        .filter((a): a is NonNullable<typeof a> => Boolean(a))
+      const selected = coreMatched.length > 0 ? coreMatched : available.slice(0, 4)
 
-      for (const config of agentConfigs) {
-        const existing = await prisma.agent.findUnique({ where: { name: config.name } })
-        const name = existing ? `${config.name}_${Date.now().toString(36).slice(-4)}` : config.name
-        const agent = await prisma.agent.create({
-          data: { name, expertise: config.expertise, systemPrompt: config.systemPrompt, platform: config.platform, capabilities: '[]', accentColor: '#6366f1', isPreset: false },
+      if (selected.length === 0) {
+        sendEvent({
+          agentId: 'orchestrator',
+          type: 'error',
+          content: '当前群聊暂无成员且未找到可用预设智能体，请先在「智能体」页面配置后再试。',
         })
+        return
+      }
+
+      for (const agent of selected) {
         await prisma.sessionMember.create({ data: { sessionId, agentId: agent.id } })
       }
 
       const members = await prisma.sessionMember.findMany({ where: { sessionId }, include: { agent: true } })
       currentAgents = members.map(m => m.agent)
       const names = currentAgents.map(a => a.name).join('、')
-      sendEvent({ agentId: 'orchestrator', type: 'text', content: `已组建团队：${names}` })
+      sendEvent({ agentId: 'orchestrator', type: 'members_changed', content: names })
+      sendEvent({ agentId: 'orchestrator', type: 'text', content: `已自动加入核心成员：${names}` })
     } catch {
       if (isSessionCancelled(sessionId)) {
         sendStopped(sendEvent)
         return
       }
-      sendEvent({ agentId: 'orchestrator', type: 'error', content: '组建团队失败，请重试或手动添加 Agent' })
+      sendEvent({ agentId: 'orchestrator', type: 'error', content: '自动挂载成员失败，请手动添加智能体后重试' })
       return
     }
   }

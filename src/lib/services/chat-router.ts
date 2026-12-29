@@ -18,6 +18,29 @@ import { classifyExplicitIntent, resolveExplicitIntentAction } from './explicit-
 
 export { isCreateAgentIntent } from './explicit-intent'
 
+const SELF_WORKSPACE_PROBE_RE = /(?:(?:\.[a-z0-9]{1,6}\b)|(?:[\\/][\w.-]+)|(?:查看|检查|读一下|看一下|分析|扫描|检索|搜索|定位|排查|运行|执行|修改|重构|修复|删除|创建).{0,8}(?:代码|文件|目录|仓库|项目|日志|报错|错误|测试|构建|配置|脚本|依赖|分支|git|diff|db|数据库))/i
+const SELF_ROUTING_META_RE = /^(?:启动对齐|进入对齐|开始对齐|交由|转给|路由到|切换到|Orchestrator\s*(?:直连|处理|回复)|self$|ok$|hi$|hello$)/i
+
+/**
+ * 判断 `action === 'self'` 是否可直接复用决策器给出的自然语言 `message`，
+ * 避免闲聊/简单咨询再次冷启动一次完整 ACP CLI 进程（双跳延迟）。
+ * 带附件、或用户明确要求读取/检查/修改项目文件与命令时，仍走完整 `handleOrchestratorChat`。
+ */
+export function canDirectReplySelf(
+  userMessage: string,
+  decisionMessage: string | null | undefined,
+  hasAttachments = false,
+): boolean {
+  if (hasAttachments) return false
+  const reply = (decisionMessage || '').trim()
+  if (reply.length < 6) return false
+  if (SELF_ROUTING_META_RE.test(reply)) return false
+  if (/\b(?:align_confirm|align_decompose|align_qa|delegate|discuss|execute)\b/.test(reply)) return false
+  if (reply.startsWith('{') && reply.endsWith('}')) return false
+  if (SELF_WORKSPACE_PROBE_RE.test(userMessage || '')) return false
+  return true
+}
+
 function sendStopped(sendEvent: SendEvent) {
   sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止' })
   sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行已停止' })
@@ -306,7 +329,16 @@ export async function handleOrchestratorDecision(
 
   switch (decision.action) {
     case 'self':
-      await handleOrchestratorChat(message, sessionId, sendEvent, agents, orchSessionId)
+      if (canDirectReplySelf(message, decision.message, Boolean(attachments && attachments.length > 0))) {
+        const directReply = decision.message.trim()
+        const savedMsg = await prisma.message.create({
+          data: { role: 'orchestrator', rawContent: directReply, sessionId },
+        })
+        sendEvent({ agentId: 'orchestrator', type: 'text', content: directReply })
+        sendEvent({ agentId: 'orchestrator', type: 'done', content: directReply, messageId: savedMsg?.id })
+      } else {
+        await handleOrchestratorChat(message, sessionId, sendEvent, agents, orchSessionId)
+      }
       break
     case 'delegate':
       if (decision.target) {
@@ -453,7 +485,7 @@ ${agentList || '（无）'}
 }
 
 /**
- * @所有人 讨论：调用 runMultiAgentDiscussion（含质量审查）
+ * @所有人 讨论：调用 runMultiAgentDiscussion（默认 1 轮自然发言，不跑冗余质检）
  * 从 chat/route.ts 提取，消除重复逻辑。
  */
 export async function handleMentionAllDiscussion(

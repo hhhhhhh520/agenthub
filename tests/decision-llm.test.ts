@@ -129,6 +129,7 @@ describe('callDecisionLLM', () => {
     expect(payload.max_tokens).toBe(8192)
     // 关思考：混合思考模型的思考耗尽 max_tokens 会致 content 空（验收实测根因）
     expect(payload.enable_thinking).toBe(false)
+    expect(payload.response_format).toEqual({ type: 'json_object' })
     expect(payload.messages).toEqual([
       { role: 'system', content: '系统提示' },
       { role: 'user', content: '用户输入' },
@@ -185,5 +186,28 @@ describe('callDecisionLLM', () => {
   it('fetch 网络异常 → 原样上抛（调用方显性处理，禁止静默回落慢路径）', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')))
     await expect(callDecisionLLM(cfg, 's', 'u')).rejects.toThrow('ECONNREFUSED')
+  })
+
+  it('400 且报错不支持 response_format → 自动去掉 response_format 无缝重试一次', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        text: async () => '{"error":{"message":"unsupported parameter: response_format"}}',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: '{"action":"align_decompose","message":"","reason":"ok"}' } }] }),
+      })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const out = await callDecisionLLM(cfg, 'sys', 'usr')
+    expect(out).toContain('align_decompose')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const firstBody = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)
+    const secondBody = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)
+    expect(firstBody.response_format).toEqual({ type: 'json_object' })
+    expect(secondBody.response_format).toBeUndefined()
   })
 })

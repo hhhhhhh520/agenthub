@@ -111,11 +111,14 @@ function classifyFetchAbortError(err: unknown, chatSessionId?: string): Error | 
   return null
 }
 
+const RESPONSE_FORMAT_UNSUPPORTED_RE = /response_format|json_object|unsupported|invalid[_\s-]?param|unknown[_\s-]?field|unrecognized/i
+
 export async function callDecisionLLM(
   cfg: DecisionLLMConfig,
   systemPrompt: string,
   userPrompt: string,
   chatSessionId?: string,
+  opts?: { jsonObject?: boolean },
 ): Promise<string> {
   if (chatSessionId && isSessionCancelled(chatSessionId)) {
     throw new SessionCancelledError(chatSessionId)
@@ -124,32 +127,41 @@ export async function callDecisionLLM(
   const cancelSignal = getSessionCancelSignal(chatSessionId)
   const signal = cancelSignal ? AbortSignal.any([timeoutSignal, cancelSignal]) : timeoutSignal
 
-  // redirect:'error'——默认 follow 会让 https 入口被 302 降级到任意 http 目标，
-  // 绕过下方 scheme 校验对"实际请求终点"的约束（审查 🟡）。
-  let res: Response
-  try {
-    res = await fetch(openAiChatUrl(cfg.baseUrl), {
+  const sendOnce = async (useJsonObject: boolean): Promise<Response> => {
+    const bodyObj: Record<string, unknown> = {
+      model: cfg.model,
+      temperature: 0.2,
+      max_tokens: 8192,
+      // 关闭混合思考模型的思考模式（Qwen3 系参数，tokenrhythm 后端识别；不识别的网关多忽略之）。
+      // 思考对结构化决策无益：探针实测同 prompt 关思考 5.0s vs 带思考 45.7s，且思考耗尽
+      // max_tokens 会让 content 为空（finish_reason=length）——ISSUE-028 验收实测根因。
+      enable_thinking: false,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    }
+    if (useJsonObject) {
+      bodyObj.response_format = { type: 'json_object' }
+    }
+    // redirect:'error'——默认 follow 会让 https 入口被 302 降级到任意 http 目标，
+    // 绕过下方 scheme 校验对"实际请求终点"的约束（审查 🟡）。
+    return fetch(openAiChatUrl(cfg.baseUrl), {
       method: 'POST',
       redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${cfg.apiKey}`,
       },
-      body: JSON.stringify({
-        model: cfg.model,
-        temperature: 0.2,
-        max_tokens: 8192,
-        // 关闭混合思考模型的思考模式（Qwen3 系参数，tokenrhythm 后端识别；不识别的网关多忽略之）。
-        // 思考对结构化决策无益：探针实测同 prompt 关思考 5.0s vs 带思考 45.7s，且思考耗尽
-        // max_tokens 会让 content 为空（finish_reason=length）——ISSUE-028 验收实测根因。
-        enable_thinking: false,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
+      body: JSON.stringify(bodyObj),
       signal,
     })
+  }
+
+  const preferJsonObject = opts?.jsonObject !== false
+  let res: Response
+  try {
+    res = await sendOnce(preferJsonObject)
   } catch (err) {
     const classified = classifyFetchAbortError(err, chatSessionId)
     if (classified) throw classified
@@ -163,7 +175,28 @@ export async function callDecisionLLM(
       const classified = classifyFetchAbortError(err, chatSessionId)
       if (classified) throw classified
     }
-    throw new Error(`决策快模型 HTTP ${res.status}: ${sanitizeGatewayBody(body, cfg.apiKey).slice(0, 200)}`)
+    // 部分中转网关/模型不识别 response_format，遇 400 自动去掉 response_format 无缝重试一次。
+    if (preferJsonObject && res.status === 400 && RESPONSE_FORMAT_UNSUPPORTED_RE.test(body)) {
+      try {
+        res = await sendOnce(false)
+      } catch (err) {
+        const classified = classifyFetchAbortError(err, chatSessionId)
+        if (classified) throw classified
+        throw err
+      }
+      if (!res.ok) {
+        let retryBody = ''
+        try {
+          retryBody = await res.text()
+        } catch (err) {
+          const classified = classifyFetchAbortError(err, chatSessionId)
+          if (classified) throw classified
+        }
+        throw new Error(`决策快模型 HTTP ${res.status}: ${sanitizeGatewayBody(retryBody, cfg.apiKey).slice(0, 200)}`)
+      }
+    } else {
+      throw new Error(`决策快模型 HTTP ${res.status}: ${sanitizeGatewayBody(body, cfg.apiKey).slice(0, 200)}`)
+    }
   }
   let data: { choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }> }
   try {

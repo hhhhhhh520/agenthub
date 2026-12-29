@@ -193,4 +193,22 @@ describe('createTaskPoller 轮询生命周期', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(calls).toBe(1)
   })
+
+  it('triggerNow 收到事件立即拉取并合并在途重复触发；stop 后调用无效', async () => {
+    const h = harness((call) => [task(call === 1 ? 'pending' : 'completed')])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.calls()).toBe(1)
+    expect(h.tasks()).toEqual([task('pending')])
+
+    // 远未到 3s 轮询周期，但 triggerNow 应零延迟拉取最新状态
+    h.poller.triggerNow()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.calls()).toBe(2)
+    expect(h.tasks()).toEqual([task('completed')])
+
+    h.poller.stop()
+    h.poller.triggerNow()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.calls()).toBe(2)
+  })
 })

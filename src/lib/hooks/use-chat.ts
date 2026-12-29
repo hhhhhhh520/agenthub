@@ -78,7 +78,17 @@ export function useChat(sessionId: string | null) {
   const seqGateRef = useRef(createSeqGate(0))
   const streamBufferRef = useRef<Record<string, string>>({})
   const streamTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const taskRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingUserTempIdRef = useRef<string | null>(null)
+
+  const scheduleTasksRefresh = useCallback(() => {
+    if (typeof window === 'undefined') return
+    if (taskRefreshTimerRef.current) return
+    taskRefreshTimerRef.current = setTimeout(() => {
+      taskRefreshTimerRef.current = null
+      window.dispatchEvent(new Event('agenthub:tasks-changed'))
+    }, 150)
+  }, [])
 
   const loadMessages = useCallback(async () => {
     if (!sessionId) return
@@ -233,8 +243,9 @@ export function useChat(sessionId: string | null) {
     } else if (event.type === 'phase_transition') {
       setPhase(event.content)
       setAwaitingInput(null)
+      scheduleTasksRefresh()
     } else if (event.type === 'task_status') {
-      // Task status updates are handled by the agent panel polling
+      scheduleTasksRefresh()
     } else if (event.type === 'session') {
       // CLI session ID - don't display, just ignore
     } else if (event.type === 'members_changed') {
@@ -341,7 +352,7 @@ export function useChat(sessionId: string | null) {
         }, 100)
       }
     }
-  }, [sessionId, loadMessages])
+  }, [sessionId, loadMessages, scheduleTasksRefresh])
 
   // P3 #21: 切换会话必须中止旧流并清空瞬时状态，避免 A 会话的 streaming/权限/
   // 思考块/工具调用串到 B；游标同时切到 B 的 lastSeq（或 0），不能继承 A。
@@ -354,6 +365,10 @@ export function useChat(sessionId: string | null) {
     if (streamTimerRef.current) {
       clearTimeout(streamTimerRef.current)
       streamTimerRef.current = null
+    }
+    if (taskRefreshTimerRef.current) {
+      clearTimeout(taskRefreshTimerRef.current)
+      taskRefreshTimerRef.current = null
     }
     streamBufferRef.current = {}
     pendingUserTempIdRef.current = null
@@ -633,6 +648,10 @@ export function useChat(sessionId: string | null) {
     if (streamTimerRef.current) {
       clearTimeout(streamTimerRef.current)
       streamTimerRef.current = null
+    }
+    if (taskRefreshTimerRef.current) {
+      clearTimeout(taskRefreshTimerRef.current)
+      taskRefreshTimerRef.current = null
     }
   }, [])
 

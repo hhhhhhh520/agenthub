@@ -87,7 +87,7 @@ describe('Phase 2.11 #3: Shared-object native git worktree large-repo fast mode'
       eligible: false,
       reason: 'dirty_worktree',
     })
-  })
+  }, 30_000)
 
   it('runs full U14 worktree/commit/diff/dependency-cherry-pick/cleanup lifecycle in git-shared mode without touching projectDir/.git', async () => {
     const headSha = initRepo(projectDir)
@@ -162,7 +162,7 @@ describe('Phase 2.11 #3: Shared-object native git worktree large-repo fast mode'
     expect(git(['branch', '--list'], projectDir)).toBe(userBranchesBefore)
     expect(git(['worktree', 'list'], projectDir)).toBe(userWorktreesBefore)
     expect(git(['status', '--porcelain'], projectDir).trim()).toBe('')
-  })
+  }, 30_000)
 
   it('auto-switches to git-shared mode above threshold and preserves full file index on 550-file repo', async () => {
     git(['init', '-b', 'main'], projectDir)

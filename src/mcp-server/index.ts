@@ -165,6 +165,7 @@ server.tool(
       reason: z.string().describe('具体失配原因与修复要求'),
     })).optional().describe('因上游缺陷阻塞时，指定需定向回退的最小上游任务集合'),
     verification_notes: z.string().optional().describe('已执行的验证命令与结果摘要'),
+    verify_result: z.enum(['PASS', 'FAIL']).optional().describe('系统验证任务（verify-*）专用权威结论：全部通过传 PASS，存在问题传 FAIL（可配 blocked_targets 定位失配上游）'),
   },
   async (args) => {
     const outcome = handleSubmitTaskResultTool(args, {

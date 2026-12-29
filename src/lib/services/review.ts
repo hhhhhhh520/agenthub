@@ -147,6 +147,7 @@ export async function delegateToAgent(
   attachments?: TaskAttachment[],
   orchSessionId?: string
 ) {
+  void orchSessionId
   let agent = agents.find(a => a.name === agentName)
   if (!agent) {
     agent = agents.find(a => a.name.includes(agentName) || agentName.includes(a.name))
@@ -168,7 +169,7 @@ export async function delegateToAgent(
     where: { sessionId_agentId: { sessionId, agentId: agent.id } },
   })
 
-  const { result } = await executeSingleAgent(
+  const { result, sessionId: cliSessionId } = await executeSingleAgent(
     { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, tools: agent.tools, workDir, permissionMode: effectivePermissionMode, sessionId: member?.cliSessionId || undefined },
     taskMessage,
     '',  // 不传 context，CLI 通过 session 恢复管理历史
@@ -187,23 +188,18 @@ export async function delegateToAgent(
     return
   }
 
+  if (cliSessionId && typeof prisma.sessionMember?.update === 'function') {
+    await prisma.sessionMember.update({
+      where: { sessionId_agentId: { sessionId, agentId: agent.id } },
+      data: { cliSessionId },
+    })
+  }
+
   const savedMsg = await prisma.message.create({
     data: { role: 'agent', rawContent: result, sessionId, agentId: agent.name },
   })
 
-  let finalResult = result
-  let finalMessageId: string | undefined = savedMsg?.id
-  const { quality } = await reviewResult(result, taskMessage, sessionId, sendEvent, {
-    agent: { name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, id: agent.id, tools: agent.tools, permissionMode: effectivePermissionMode },
-    currentRetry: 0,
-    chatSessionId: sessionId,
-    projectDir: workDir,
-    onRetryResult: (newResult, retryMsgId) => {
-      finalResult = newResult
-      if (retryMsgId) finalMessageId = retryMsgId
-    },
-  }, orchSessionId)
-  sendEvent({ agentId: agent.name, type: 'done', content: finalResult, messageId: finalMessageId, data: { quality } })
+  sendEvent({ agentId: agent.name, type: 'done', content: result, messageId: savedMsg?.id })
 }
 
 export async function runMultiAgentDiscussion(

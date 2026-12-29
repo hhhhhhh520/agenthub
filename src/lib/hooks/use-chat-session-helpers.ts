@@ -15,7 +15,7 @@ export interface HeaderTask {
 }
 
 /**
- * 轮询会话任务列表：活跃阶段每 5s 拉取一次，页签隐藏时暂停；切换会话立即清空。
+ * 同步会话任务列表：优先由 SSE `agenthub:tasks-changed` 实时驱动，活跃阶段保留 15s 低频兜底，页签隐藏时暂停；切换会话立即清空。
  */
 export function useSessionTasksPoller(sessionId: string | null, effectivePhase: string): HeaderTask[] {
   const [tasks, setTasks] = useState<HeaderTask[]>([])
@@ -55,7 +55,7 @@ export function useSessionTasksPoller(sessionId: string | null, effectivePhase: 
       }
     }
 
-    const timer = setInterval(load, 5000)
+    const timer = setInterval(load, 15_000)
     return () => {
       cancelled = true
       controller.abort()

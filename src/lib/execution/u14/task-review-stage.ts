@@ -28,6 +28,7 @@ import { buildReviewEvent, type ReviewEvent } from '@/lib/u14/review'
 import { MAX_CORRECTION_RETRIES } from '@/lib/contracts/state-machine-spec'
 import type { TaskContract } from '@/lib/contracts/task-contract'
 import {
+  applyStructuredVerifyResultToText,
   clearStructuredTaskResult,
   loadStructuredTaskResult,
 } from '@/lib/contracts/task-result-channel'
@@ -689,20 +690,23 @@ export async function processBatchReviewAndCompletion(
     })
     const successTrace = appendTrace(task.trace || '[]', { ts: new Date().toISOString(), event: 'success' })
     const reviewTrace = appendTrace(successTrace, review)
+    const finalResultText = isVerificationTaskId(taskId)
+      ? applyStructuredVerifyResultToText(outcome.result, structuredResult)
+      : outcome.result
     const updated = await prisma.task.updateMany({
       where: { id: taskId, status: 'reviewing' },
       data: {
         status: 'completed',
         correctionCount: 0,
-        result: outcome.result,
+        result: finalResultText,
         cliSessionId: outcome.sessionId || undefined,
         trace: reviewTrace,
       },
     })
     if (updated.count !== 1) continue
-    allResults.set(taskId, outcome.result)
+    allResults.set(taskId, finalResultText)
     task.status = 'completed'
-    task.result = outcome.result
+    task.result = finalResultText
     task.trace = reviewTrace
     reviews.set(taskId, review)
     recordLedgerAttempt(task, 'completed', {

@@ -4,16 +4,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
+  applyStructuredVerifyResultToText,
   clearStructuredTaskResult,
   getTaskResultChannelPath,
   loadStructuredTaskResult,
   saveStructuredTaskResult,
   validateAndNormalizeTaskResult,
 } from '@/lib/contracts/task-result-channel'
+import { parseVerifyResult } from '@/lib/contracts/verification-spec'
 import type { TaskContract } from '@/lib/contracts/task-contract'
 import { buildMCPConfig } from '@/lib/mcp-config'
 import { verifyTaskProof } from '@/lib/services/task-proof'
-import { selectCrossTaskBlockedResetTargets } from '@/lib/execution/verification'
+import { selectCrossTaskBlockedResetTargets, selectVerificationResetTargets } from '@/lib/execution/verification'
 import { handleSubmitTaskResultTool } from '@/mcp-server/task-result-tool'
 
 describe('Phase 2.10 (2.2) — MCP submit_task_result structured side-channel', () => {
@@ -296,5 +298,63 @@ describe('Phase 2.10 (2.2) — MCP submit_task_result structured side-channel', 
     vi.doUnmock('@/lib/db')
     vi.doUnmock('@/lib/services/cli-session')
     vi.doUnmock('@/lib/u14/lifecycle')
+  })
+
+  it('reconciles verify-* MCP submit_task_result (verify_result + blocked_targets) into canonical PASS/FAIL + VERIFY_TARGETS markers', () => {
+    const passTool = handleSubmitTaskResultTool(
+      {
+        summary: '全部前后端与浏览器冒烟通过',
+        verify_result: 'PASS',
+        verification_notes: 'pytest 20 passed, vitest 10 passed',
+      },
+      {
+        sessionId: 'sess-verify-1',
+        taskId: 'verify-1',
+        agentName: '测试工程师',
+        workspaceRoot: tempRoot,
+      },
+    )
+    expect(passTool.ok).toBe(true)
+    const loadedPass = loadStructuredTaskResult('sess-verify-1', 'verify-1', tempRoot)
+    expect(loadedPass?.verifyResult).toBe('PASS')
+
+    // Even if prose forgot or mangled the trailing marker with backticks, MCP verdict wins cleanly.
+    const reconciledPass = applyStructuredVerifyResultToText(
+      '所有测试均通过。\n`VERIFY_RESULT: PASS`',
+      loadedPass,
+    )
+    expect(parseVerifyResult(reconciledPass).status).toBe('pass')
+
+    const failTool = handleSubmitTaskResultTool(
+      {
+        summary: '前端未对齐 /api/compare 返回结构',
+        verify_result: 'FAIL',
+        blocked_reason: 'POST /api/compare 字段失配',
+        blocked_targets: [
+          {
+            taskId: 't-fe',
+            files: ['frontend/src/Compare.tsx'],
+            reason: '改读 response.phones',
+          },
+        ],
+      },
+      {
+        sessionId: 'sess-verify-1',
+        taskId: 'verify-2',
+        agentName: '测试工程师',
+        workspaceRoot: tempRoot,
+      },
+    )
+    expect(failTool.ok).toBe(true)
+    const loadedFail = loadStructuredTaskResult('sess-verify-1', 'verify-2', tempRoot)
+    const reconciledFail = applyStructuredVerifyResultToText('前端对比页报错', loadedFail)
+    expect(parseVerifyResult(reconciledFail).status).toBe('fail')
+
+    const targets = selectVerificationResetTargets(reconciledFail, [
+      { id: 't-be', description: '后端', declaredFiles: ['app/main.py'], dependencies: [] },
+      { id: 't-fe', description: '前端', declaredFiles: ['frontend/src/Compare.tsx'], dependencies: ['t-be'] },
+    ])
+    expect(targets.strategy).toBe('structured_targets')
+    expect(targets.targetIds).toEqual(['t-fe'])
   })
 })
