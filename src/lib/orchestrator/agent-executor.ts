@@ -284,7 +284,10 @@ export async function executeTaskBatch(
         }
         const adapter = createAdapter({ platform })
         const mcpConfig = chatSessionId
-          ? buildMCPConfig(chatSessionId, agent.name, taskWorkDir || '', { taskId: task.id })
+          ? buildMCPConfig(chatSessionId, agent.name, taskWorkDir || '', {
+              taskId: task.id,
+              projectDir: projectDir || undefined,
+            })
           : undefined
         const toolsList = parseAgentTools(agent.tools)
         const systemPrompt = buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt)
@@ -501,7 +504,9 @@ export async function executeSingleAgent(
   try {
     const adapter = createAdapter({ platform })
     const mcpConfig = chatSessionId
-      ? buildMCPConfig(chatSessionId, agent.name, projectDir || agent.workDir || '')
+      ? buildMCPConfig(chatSessionId, agent.name, projectDir || agent.workDir || '', {
+          projectDir: projectDir || agent.workDir || undefined,
+        })
       : undefined
     const systemPrompt = agent.rawSystemPrompt
       ? agent.systemPrompt

@@ -1,19 +1,38 @@
 /**
- * U14 per-task node_modules seeding (pure fs helpers, no DB/UI).
+ * U14 per-task node_modules seeding (pure fs + optional pnpm offline helper, no DB/UI).
  *
- * Root node_modules comes from projectDir and is bounded strictly. Nested
- * package node_modules (e.g. frontend/node_modules, path depth 2) can be
- * reused read-only from dependency task worktrees when the new worktree has
- * the sibling package.json; failures only warn and never block the task.
+ * Seeding strategy (Phase 2.11 #1 Monorepo upgrade):
+ * 1. When root `pnpm-lock.yaml` exists, prefer `pnpm install --offline --frozen-lockfile --ignore-scripts`
+ *    so pnpm natively hardlinks root + all workspace packages from the local content-addressable store.
+ * 2. Otherwise (or on offline miss), copy root `node_modules` and 1-to-2-depth nested
+ *    workspace `node_modules` (e.g. `frontend/node_modules`, `packages/<pkg>/node_modules`,
+ *    `apps/<app>/node_modules`) from `projectDir` within `maxBytes`.
+ * 3. Finally, reuse 1-to-2-depth nested `node_modules` from dependency task worktrees
+ *    (reverse topological order) whenever manifests match.
  */
-import { createHash } from 'crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, type Dirent } from 'fs'
-import { dirname, join, resolve, sep } from 'path'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  type Dirent,
+} from 'node:fs'
+import { dirname, join, resolve, sep } from 'node:path'
+import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 
 const SKIP_NESTED_DIRS = new Set([
   '.git', 'node_modules', '.next', 'dist', 'build', 'coverage', 'test-results', '.agenthub', 'workspaces',
   '__pycache__', '.pytest_cache', '.venv', 'venv',
 ])
+
+const LOCKFILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'] as const
 
 function isRealDirectory(path: string): boolean {
   try {
@@ -69,24 +88,163 @@ function copyTreeSafely(src: string, dest: string): void {
   })
 }
 
-function manifestFingerprint(pkgDir: string): string | null {
+function manifestFingerprint(pkgDir: string, workspaceRootDir?: string): string | null {
   const pkgPath = join(pkgDir, 'package.json')
   if (!existsSync(pkgPath)) return null
   const h = createHash('sha256')
   h.update(readFileSync(pkgPath))
-  for (const lock of ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']) {
+  let hasLocalLock = false
+  for (const lock of LOCKFILES) {
     const lockPath = join(pkgDir, lock)
     if (existsSync(lockPath)) {
+      hasLocalLock = true
       h.update('\0' + lock + '\0')
       h.update(readFileSync(lockPath))
+    }
+  }
+  if (!hasLocalLock && workspaceRootDir && resolve(workspaceRootDir) !== resolve(pkgDir)) {
+    for (const lock of LOCKFILES) {
+      const rootLock = join(workspaceRootDir, lock)
+      if (existsSync(rootLock)) {
+        h.update('\0root:' + lock + '\0')
+        h.update(readFileSync(rootLock))
+      }
     }
   }
   return h.digest('hex')
 }
 
+interface NestedNodeModulesCandidate {
+  src: string
+  dest: string
+  srcPkgDir: string
+  destPkgDir: string
+}
+
+/**
+ * Scan 1-level (`<dir>/<sub1>/node_modules`) and 2-level (`<dir>/<sub1>/<sub2>/node_modules`,
+ * e.g. `packages/<pkg>/node_modules`, `apps/<app>/node_modules`) directories
+ * whose sibling `package.json` exists in `destRoot`.
+ */
+function collectNestedNodeModulesCandidates(
+  srcRoot: string,
+  destRoot: string,
+  includeRoot: boolean,
+): NestedNodeModulesCandidate[] {
+  const candidates: NestedNodeModulesCandidate[] = []
+
+  if (includeRoot) {
+    const rootSrc = join(srcRoot, 'node_modules')
+    if (isRealDirectory(rootSrc) && existsSync(join(destRoot, 'package.json'))) {
+      candidates.push({
+        src: rootSrc,
+        dest: join(destRoot, 'node_modules'),
+        srcPkgDir: srcRoot,
+        destPkgDir: destRoot,
+      })
+    }
+  }
+
+  const readSubdirs = (dir: string): Dirent[] => {
+    try {
+      return readdirSync(dir, { withFileTypes: true })
+        .filter(e => e.isDirectory() && !e.isSymbolicLink() && !SKIP_NESTED_DIRS.has(e.name))
+    } catch {
+      return []
+    }
+  }
+
+  for (const lvl1 of readSubdirs(srcRoot)) {
+    const srcLvl1 = join(srcRoot, lvl1.name)
+    const destLvl1 = join(destRoot, lvl1.name)
+    const lvl1Nm = join(srcLvl1, 'node_modules')
+    if (isRealDirectory(lvl1Nm) && existsSync(join(destLvl1, 'package.json'))) {
+      candidates.push({
+        src: lvl1Nm,
+        dest: join(destLvl1, 'node_modules'),
+        srcPkgDir: srcLvl1,
+        destPkgDir: destLvl1,
+      })
+    }
+
+    for (const lvl2 of readSubdirs(srcLvl1)) {
+      const srcLvl2 = join(srcLvl1, lvl2.name)
+      const destLvl2 = join(destLvl1, lvl2.name)
+      const lvl2Nm = join(srcLvl2, 'node_modules')
+      if (isRealDirectory(lvl2Nm) && existsSync(join(destLvl2, 'package.json'))) {
+        candidates.push({
+          src: lvl2Nm,
+          dest: join(destLvl2, 'node_modules'),
+          srcPkgDir: srcLvl2,
+          destPkgDir: destLvl2,
+        })
+      }
+    }
+  }
+
+  return candidates
+}
+
+/**
+ * Attempt zero-network pnpm store hardlink seeding when `pnpm-lock.yaml` is present.
+ * Returns `{ ok: true }` on clean exit 0; failures clean up any partial empty tree
+ * and fall back to normal directory copy without blocking the task.
+ */
+export function trySeedPnpmOffline(
+  worktree: string,
+  opts?: { timeoutMs?: number; runner?: (worktree: string, timeoutMs: number) => void },
+): { ok: boolean; reason?: string } {
+  if (process.env.AGENTHUB_PNPM_OFFLINE?.trim().toLowerCase() === 'off') {
+    return { ok: false, reason: 'disabled' }
+  }
+  if (!existsSync(join(worktree, 'pnpm-lock.yaml')) || !existsSync(join(worktree, 'package.json'))) {
+    return { ok: false, reason: 'no_pnpm_lock' }
+  }
+  if (existsSync(join(worktree, 'node_modules'))) {
+    return { ok: false, reason: 'already_present' }
+  }
+
+  const timeoutMs = opts?.timeoutMs ?? 90_000
+  const runPnpm = opts?.runner ?? ((dir: string, ms: number) => {
+    const pnpmArgs = ['install', '--offline', '--frozen-lockfile', '--ignore-scripts']
+    const isWin = process.platform === 'win32'
+    const bin = isWin ? (process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe') : 'pnpm'
+    const args = isWin ? ['/d', '/s', '/c', `"pnpm ${pnpmArgs.join(' ')}"`] : pnpmArgs
+    const res = spawnSync(bin, args, {
+      cwd: dir,
+      timeout: ms,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      ...(isWin ? { windowsVerbatimArguments: true } : {}),
+      env: buildSanitizedChildEnv({ CI: 'true' }),
+    })
+    if (res.error) throw res.error
+    if (res.status !== 0) {
+      throw new Error((res.stderr || res.stdout || `pnpm exited with ${res.status ?? res.signal}`).trim().slice(0, 300))
+    }
+  })
+
+  try {
+    runPnpm(worktree, timeoutMs)
+    if (isRealDirectory(join(worktree, 'node_modules'))) {
+      return { ok: true }
+    }
+    return { ok: false, reason: 'no_node_modules_produced' }
+  } catch (err) {
+    // Clean partial root node_modules created by an aborted offline attempt so
+    // the directory-copy fallback can seed cleanly.
+    const partial = join(worktree, 'node_modules')
+    if (existsSync(partial)) {
+      try { rmSync(partial, { recursive: true, force: true }) } catch { /* best effort */ }
+    }
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 export function copyRootNodeModules(projectDir: string, worktree: string, maxBytes: number): void {
   const src = join(projectDir, 'node_modules')
-  if (!existsSync(src)) return
+  if (!existsSync(src) || existsSync(join(worktree, 'node_modules'))) return
   const size = directorySize(src)
   if (size > maxBytes) {
     throw new Error(`node_modules (${size} bytes) exceeds limit ${maxBytes}; use nodeModulesMode 'none'`)
@@ -99,6 +257,41 @@ export function copyRootNodeModules(projectDir: string, worktree: string, maxByt
   } catch (err) {
     try { rmSync(tmpDest, { recursive: true, force: true }) } catch { /* ignore */ }
     throw err
+  }
+}
+
+/**
+ * Copy 1-to-2-depth pre-existing nested `node_modules` from `projectDir`
+ * (e.g. `frontend/node_modules`, `packages/<pkg>/node_modules`, `apps/<app>/node_modules`)
+ * whenever manifests match and cumulative size stays within `maxBytes`.
+ */
+export function copyProjectNestedNodeModules(
+  projectDir: string,
+  worktree: string,
+  maxBytes: number,
+): void {
+  const candidates = collectNestedNodeModulesCandidates(projectDir, worktree, false)
+  let copiedBytes = 0
+  for (const candidate of candidates) {
+    if (existsSync(candidate.dest)) continue
+    const tmpDest = `${candidate.dest}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    try {
+      const srcFp = manifestFingerprint(candidate.srcPkgDir, projectDir)
+      const destFp = manifestFingerprint(candidate.destPkgDir, worktree)
+      if (srcFp && destFp && srcFp !== destFp) continue
+      const size = directorySize(candidate.src)
+      if (copiedBytes + size > maxBytes) {
+        console.warn(`[u14] 跳过复制项目嵌套 node_modules（${candidate.src}: ${copiedBytes + size} bytes > ${maxBytes}）`)
+        continue
+      }
+      mkdirSync(dirname(candidate.dest), { recursive: true })
+      copyTreeSafely(candidate.src, tmpDest)
+      renameSync(tmpDest, candidate.dest)
+      copiedBytes += size
+    } catch (err) {
+      try { rmSync(tmpDest, { recursive: true, force: true }) } catch { /* ignore */ }
+      console.warn('[u14] 复制项目嵌套 node_modules 失败（不阻断）:', err instanceof Error ? err.message : String(err))
+    }
   }
 }
 
@@ -116,44 +309,14 @@ export function reuseNestedNodeModulesFromDependencies(opts: NestedNodeModulesRe
   for (const depTaskId of [...dependencyTaskIds].reverse()) {
     const depRoot = join(tasksDir, depTaskId)
     if (!isRealDirectory(depRoot)) continue
-    const candidates: Array<{ src: string; dest: string; srcPkgDir: string; destPkgDir: string }> = []
-
-    const rootSrc = join(depRoot, 'node_modules')
-    if (isRealDirectory(rootSrc) && existsSync(join(worktree, 'package.json'))) {
-      candidates.push({
-        src: rootSrc,
-        dest: join(worktree, 'node_modules'),
-        srcPkgDir: depRoot,
-        destPkgDir: worktree,
-      })
-    }
-
-    let entries: Dirent[] = []
-    try {
-      entries = readdirSync(depRoot, { withFileTypes: true })
-    } catch {
-      entries = []
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.isSymbolicLink() || SKIP_NESTED_DIRS.has(entry.name)) continue
-      const nestedSrc = join(depRoot, entry.name, 'node_modules')
-      if (!isRealDirectory(nestedSrc)) continue
-      // The new worktree must already have the sibling package.json (after dependency cherry-pick).
-      if (!existsSync(join(worktree, entry.name, 'package.json'))) continue
-      candidates.push({
-        src: nestedSrc,
-        dest: join(worktree, entry.name, 'node_modules'),
-        srcPkgDir: join(depRoot, entry.name),
-        destPkgDir: join(worktree, entry.name),
-      })
-    }
+    const candidates = collectNestedNodeModulesCandidates(depRoot, worktree, true)
 
     for (const candidate of candidates) {
       if (existsSync(candidate.dest)) continue
       const tmpDest = `${candidate.dest}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       try {
-        const srcFp = manifestFingerprint(candidate.srcPkgDir)
-        const destFp = manifestFingerprint(candidate.destPkgDir)
+        const srcFp = manifestFingerprint(candidate.srcPkgDir, depRoot)
+        const destFp = manifestFingerprint(candidate.destPkgDir, worktree)
         if (srcFp && destFp && srcFp !== destFp) {
           continue
         }

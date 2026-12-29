@@ -2,6 +2,7 @@ import { execFileSync } from 'child_process'
 import { existsSync } from 'fs'
 import { dirname, isAbsolute, join, resolve } from 'path'
 import type { McpServer } from '@agentclientprotocol/sdk'
+import { loadExternalMcpServers, type ResolvedExternalMcpServer } from '@/lib/contracts/external-mcp'
 import { getWorkspaceRoot } from '@/lib/contracts/workspace-config'
 
 const WIN_EXECUTABLE_PRIORITY = ['.exe', '.cmd', '.bat', '.com'] as const
@@ -120,6 +121,10 @@ export interface BuildMCPConfigOptions {
   taskId?: string
   /** Explicit workspace root override so MCP side-channel writes match the host runner. */
   workspaceRoot?: string
+  /** Real repository root so U14 task worktrees still discover `<projectDir>/.agenthub/mcp.json`. */
+  projectDir?: string
+  /** Include opt-in global/project external MCP servers (defaults to true). */
+  includeExternalMcp?: boolean
 }
 
 /**
@@ -155,8 +160,23 @@ export function buildMCPConfig(
     ...(opts?.taskId?.trim() ? { AGENTHUB_TASK_ID: opts.taskId.trim() } : {}),
   }
 
+  let externalServers: Record<string, ResolvedExternalMcpServer> = {}
+  if (opts?.includeExternalMcp !== false) {
+    const loaded = loadExternalMcpServers({
+      projectDir: opts?.projectDir ?? workDir,
+      workDir,
+      workspaceRoot,
+    })
+    for (const warning of loaded.warnings) {
+      console.warn(warning)
+    }
+    externalServers = loaded.servers
+  }
+
   const config = {
     mcpServers: {
+      ...externalServers,
+      // Built-in `agenthub` server always takes precedence and can never be shadowed.
       agenthub: {
         command,
         args,

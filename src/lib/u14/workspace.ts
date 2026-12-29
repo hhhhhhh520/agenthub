@@ -20,7 +20,13 @@ import { dirname, join, relative, resolve } from 'path'
 import { writeJsonAtomic } from '@/lib/contracts/task-contract'
 import { DEFAULT_EXCLUSIONS, shouldExclude, writeGitExclude } from './exclusions'
 import { cherryPickCommitOrRange, configureRepo, git, isAncestorCommit } from './git'
-import { copyRootNodeModules, reuseNestedNodeModulesFromDependencies } from './node-modules'
+import {
+  copyProjectNestedNodeModules,
+  copyRootNodeModules,
+  reuseNestedNodeModulesFromDependencies,
+  trySeedPnpmOffline,
+} from './node-modules'
+import { applyWorktreeSetup } from './worktree-setup'
 import {
   assertAcceptPathSafe,
   assertQuarantineRootSafe,
@@ -263,7 +269,12 @@ export async function createTaskWorktree({
       cherryPickCommitOrRange(worktree, dep.commitSha, dep.baseSha, `task ${dep.taskId}`)
     }
     if (meta.nodeModulesMode === 'copy') {
-      copyRootNodeModules(resolve(projectDir), worktree, nodeModulesMaxBytes)
+      const absProjectDir = resolve(projectDir)
+      const pnpmSeeded = trySeedPnpmOffline(worktree)
+      if (!pnpmSeeded.ok) {
+        copyRootNodeModules(absProjectDir, worktree, nodeModulesMaxBytes)
+        copyProjectNestedNodeModules(absProjectDir, worktree, nodeModulesMaxBytes)
+      }
       // Dependency cherry-picks ran first so nested package.json files are
       // present when matching dependency worktrees' node_modules directories.
       reuseNestedNodeModulesFromDependencies({
@@ -273,6 +284,11 @@ export async function createTaskWorktree({
         maxBytes: nodeModulesMaxBytes,
       })
     }
+    applyWorktreeSetup({
+      projectDir: resolve(projectDir),
+      worktree,
+      integrationDir: paths.integration,
+    })
   } catch (err) {
     // Leave the failed worktree for diagnosis instead of half-cleaning it.
     throw err

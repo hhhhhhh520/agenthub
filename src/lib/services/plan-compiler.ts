@@ -6,7 +6,6 @@
  * `PLAN_INVALID` whenever requirements, agent capabilities, file overlaps,
  * acceptance commands, or tech-stack rules are violated.
  */
-import { isAbsolute } from 'node:path'
 import { topologicalSort, type ScheduledTask } from '@/lib/orchestrator/scheduler'
 import { MAX_CORRECTION_RETRIES } from '@/lib/contracts/state-machine-spec'
 import {
@@ -19,7 +18,6 @@ import {
 } from '@/lib/contracts/agent-capabilities'
 import type {
   TaskContract,
-  TaskContractCommand,
   TaskContractDeliverable,
 } from '@/lib/contracts/task-contract'
 import type {
@@ -37,6 +35,7 @@ import {
   deriveSpecRequirements,
   mergeAndValidateSpecRequirements,
 } from '@/lib/contracts/spec-requirements'
+import { normalizePlanCommands } from './plan-commands'
 import { checkTaskAcceptanceSatisfiability } from './plan-satisfiability'
 
 export type {
@@ -117,143 +116,8 @@ const TEST_FILE_RE = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[a-z0-9]+$
 const CONTRACT_FILE_RE = /(?:^|\/)(?:(?:api[_-]?)?contract|openapi|swagger|schema|types)\.(?:md|json|ya?ml|ts|d\.ts|py|graphql|proto)$/i
 const CONTRACT_DESC_RE = /(?:接口契约|api\s*契约|api[_-]?contract|openapi|共享契约|数据契约|schema\s*定义|schema-first)/i
 
-const ALLOWED_COMMAND_BINARIES = new Set([
-  'pytest',
-  'python',
-  'python3',
-  'py',
-  'npm',
-  'npx',
-  'pnpm',
-  'yarn',
-  'node',
-  'vitest',
-  'jest',
-  'tsc',
-  'uv',
-  'cargo',
-  'go',
-  'dotnet',
-])
-
 function normalizeFileKey(file: string): string {
   return file.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '').toLowerCase()
-}
-
-function isSafeRelativeCwd(cwd: string): boolean {
-  const trimmed = cwd.trim()
-  if (!trimmed || trimmed === '.') return true
-  if (isAbsolute(trimmed) || /^[A-Za-z]:/.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\')) {
-    return false
-  }
-  const parts = trimmed.replace(/\\/g, '/').split('/').filter(Boolean)
-  return parts.every(p => p !== '..')
-}
-
-function tokenizeCommandString(raw: string): { command: string; args: string[] } | null {
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  // Reject shell chaining / redirection operators inside string shorthand.
-  if (/[;&|`$<>\r\n]/.test(trimmed)) return null
-  const tokens = trimmed.match(/(?:"[^"]*"|'[^']*'|\S+)/g)
-  if (!tokens || tokens.length === 0) return null
-  const clean = tokens.map(t => t.replace(/^["']|["']$/g, ''))
-  return { command: clean[0], args: clean.slice(1) }
-}
-
-function normalizeCommands(
-  rawCommands: Array<string | RawPlanCommand> | undefined,
-  taskLabel: string,
-  errors: PlanValidationError[],
-): TaskContractCommand[] {
-  if (!rawCommands || rawCommands.length === 0) return []
-  const commands: TaskContractCommand[] = []
-  for (const item of rawCommands) {
-    let cwd = '.'
-    let command = ''
-    let args: string[] = []
-    let timeoutMs = 120_000
-    let required = true
-
-    if (typeof item === 'string') {
-      const parsed = tokenizeCommandString(item)
-      if (!parsed) {
-        errors.push({
-          code: 'UNSAFE_ACCEPTANCE_COMMAND',
-          taskId: taskLabel,
-          message: `任务 ${taskLabel} 的验收命令不合法或包含禁止的 shell 操作符：${item}`,
-        })
-        continue
-      }
-      command = parsed.command
-      args = parsed.args
-    } else if (item && typeof item === 'object' && typeof item.command === 'string') {
-      cwd = item.cwd?.trim() || '.'
-      if (Array.isArray(item.args)) {
-        command = item.command.trim()
-        args = item.args.map(a => String(a))
-        const isProcessExec = command === process.execPath
-        const badCmd = !command
-          || /[;&|`$<>\r\n\0]/.test(command)
-          || (!isProcessExec && /\s/.test(command))
-        const badArgs = args.some(a => /[;&|`$<>\r\n\0]/.test(a))
-        if (badCmd || badArgs) {
-          errors.push({
-            code: 'UNSAFE_ACCEPTANCE_COMMAND',
-            taskId: taskLabel,
-            message: `任务 ${taskLabel} 的验收命令或参数包含禁止的 shell 操作符或控制字符：${command}`,
-          })
-          continue
-        }
-      } else {
-        const parsed = tokenizeCommandString(item.command)
-        if (!parsed) {
-          errors.push({
-            code: 'UNSAFE_ACCEPTANCE_COMMAND',
-            taskId: taskLabel,
-            message: `任务 ${taskLabel} 的验收命令不合法：${item.command}`,
-          })
-          continue
-        }
-        command = parsed.command
-        args = parsed.args
-      }
-      if (typeof item.timeoutMs === 'number' && item.timeoutMs > 0) {
-        timeoutMs = Math.min(item.timeoutMs, 10 * 60 * 1000)
-      }
-      if (typeof item.required === 'boolean') required = item.required
-    } else {
-      errors.push({
-        code: 'UNSAFE_ACCEPTANCE_COMMAND',
-        taskId: taskLabel,
-        message: `任务 ${taskLabel} 的验收命令格式无效`,
-      })
-      continue
-    }
-
-    if (!isSafeRelativeCwd(cwd)) {
-      errors.push({
-        code: 'UNSAFE_ACCEPTANCE_COMMAND',
-        taskId: taskLabel,
-        message: `任务 ${taskLabel} 的验收命令 cwd 越界（必须为工作区内相对路径）：${cwd}`,
-      })
-      continue
-    }
-
-    const baseBin = command.replace(/\\/g, '/').split('/').pop()?.replace(/\.(?:exe|cmd|bat)$/i, '').toLowerCase() || ''
-    const isProcessExec = command === process.execPath
-    if (!isProcessExec && !ALLOWED_COMMAND_BINARIES.has(baseBin)) {
-      errors.push({
-        code: 'UNSAFE_ACCEPTANCE_COMMAND',
-        taskId: taskLabel,
-        message: `任务 ${taskLabel} 的验收命令程序不在允许白名单内：${command}`,
-      })
-      continue
-    }
-
-    commands.push({ cwd, command, args, timeoutMs, required })
-  }
-  return commands
 }
 
 function detectSpecExpectations(requestText: string, specText?: string): {
@@ -428,11 +292,12 @@ export function compilePlan(input: CompilePlanInput): CompilePlanResult {
     const reqIds = (rawTask.requirementIds ?? rawTask.requirement_ids ?? [])
       .filter((r): r is string => typeof r === 'string' && r.trim().length > 0)
 
-    const commands = normalizeCommands(
+    const normalizedCommands = normalizePlanCommands(
       rawTask.acceptance_commands ?? rawTask.acceptanceCommands,
       `#${rawKey}`,
-      errors,
     )
+    const commands = normalizedCommands.commands
+    errors.push(...normalizedCommands.errors)
 
     const deliverables: TaskContractDeliverable[] = Array.isArray(rawTask.deliverables) && rawTask.deliverables.length > 0
       ? rawTask.deliverables

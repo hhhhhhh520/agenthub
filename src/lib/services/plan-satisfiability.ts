@@ -28,6 +28,7 @@ export interface AcceptanceCommandKind {
   testEcosystem?: TestEcosystem
   isBuild: boolean
   isViteBuild: boolean
+  isMonorepoOrchestrator?: boolean
   /** Optional subdirectory specified via `npm --prefix <dir>` / `-C <dir>`. */
   prefixDir?: string
   label: string
@@ -85,6 +86,7 @@ export function classifyAcceptanceCommand(cmd: TaskContractCommand): AcceptanceC
   let isTest = false
   let testEcosystem: TestEcosystem | undefined
   let isBuild = false
+  let isMonorepoOrchestrator = false
   let prefixDir: string | undefined
 
   if (base === 'pytest') {
@@ -93,6 +95,24 @@ export function classifyAcceptanceCommand(cmd: TaskContractCommand): AcceptanceC
   } else if (base === 'vitest' || base === 'jest') {
     isTest = true
     testEcosystem = 'js'
+  } else if (base === 'turbo' || base === 'nx') {
+    isMonorepoOrchestrator = true
+    const nonFlagArgs = args.filter(a => !a.startsWith('-'))
+    const targetTokens = new Set(nonFlagArgs)
+    for (let i = 0; i < args.length; i++) {
+      if ((args[i] === '-t' || args[i] === '--target' || args[i] === '--targets') && i + 1 < args.length) {
+        for (const t of args[i + 1].split(',')) targetTokens.add(t.trim())
+      } else if (args[i].startsWith('--target=') || args[i].startsWith('--targets=')) {
+        for (const t of args[i].split('=')[1].split(',')) targetTokens.add(t.trim())
+      }
+    }
+    if (targetTokens.has('test') || [...targetTokens].some(t => /^test(?::|$)/.test(t))) {
+      isTest = true
+      testEcosystem = 'js'
+    }
+    if (targetTokens.has('build')) {
+      isBuild = true
+    }
   } else if (NPM_LIKE.has(base)) {
     const parsed = stripNpmLeadingOptions(rawArgs)
     const pos = parsed.positional
@@ -131,7 +151,15 @@ export function classifyAcceptanceCommand(cmd: TaskContractCommand): AcceptanceC
 
   const isViteBuild = isBuild && (args.includes('vite') || base === 'vite')
 
-  return { isTest, testEcosystem, isBuild, isViteBuild, ...(prefixDir ? { prefixDir } : {}), label }
+  return {
+    isTest,
+    testEcosystem,
+    isBuild,
+    isViteBuild,
+    ...(isMonorepoOrchestrator ? { isMonorepoOrchestrator: true } : {}),
+    ...(prefixDir ? { prefixDir } : {}),
+    label,
+  }
 }
 
 function normalizePath(p: string): string {
@@ -204,10 +232,17 @@ export function checkTaskAcceptanceSatisfiability(input: {
         )
       }
       // Scope Vite `index.html` requirement to actual Vite / frontend directories so
-      // a full-stack TS project's `backend` `npm run build` is never forced to declare `backend/index.html`.
+      // a full-stack TS project's `backend` `npm run build` or a monorepo root
+      // orchestrator (`turbo`/`nx` / root `pnpm build` when Vite lives in a nested pkg)
+      // is never forced to declare an unnecessary `index.html`.
+      const hasRootViteConfig = availableNorm.some(f => /^vite\.config\.[cm]?[jt]s$/i.test(f))
+      const hasNestedIndexHtml = availableNorm.some(f => f.includes('/index.html'))
+      const isRootMonorepoBuild = cwd === '.' && (kind.isMonorepoOrchestrator || (!hasRootViteConfig && hasNestedIndexHtml))
       const cwdFiles = availableNorm.filter(f => cwd === '.' ? !f.includes('/') || FRONTEND_FILE_HINT_RE.test(f) : f.startsWith(prefix))
-      const cwdLooksFrontendOrVite = FRONTEND_CWD_HINT_RE.test(cwd)
+      const cwdLooksFrontendOrVite = !isRootMonorepoBuild && (
+        FRONTEND_CWD_HINT_RE.test(cwd)
         || cwdFiles.some(f => FRONTEND_FILE_HINT_RE.test(f))
+      )
       if (kind.isViteBuild || (techStackMentionsVite && cwdLooksFrontendOrVite)) {
         const indexHtml = `${prefix}index.html`
         if (!availableSet.has(indexHtml)) {

@@ -1,0 +1,472 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { loadExternalMcpServers } from '@/lib/contracts/external-mcp'
+import { loadWorkspaceSetupConfig } from '@/lib/contracts/workspace-setup'
+import { buildMCPConfig, toAcpMcpServers } from '@/lib/mcp-config'
+import {
+  copyProjectNestedNodeModules,
+  reuseNestedNodeModulesFromDependencies,
+  trySeedPnpmOffline,
+} from '@/lib/u14/node-modules'
+import { applyWorktreeSetup } from '@/lib/u14/worktree-setup'
+import {
+  commitTaskChanges,
+  createTaskWorktree,
+  ensureSessionWorkspace,
+  getTaskDiff,
+} from '@/lib/u14/workspace'
+import { compilePlan } from '@/lib/services/plan-compiler'
+
+const AGENTS = [
+  { id: 'be', name: '后端工程师', expertise: 'TypeScript、Node', platform: 'opencode', tools: JSON.stringify(['Read', 'Write', 'Edit', 'Bash']) },
+  { id: 'fe', name: '前端工程师', expertise: 'React、TypeScript', platform: 'opencode', tools: JSON.stringify(['Read', 'Write', 'Edit', 'Bash']) },
+]
+
+describe('Phase 2.11 #1: External MCP passthrough', () => {
+  let base = ''
+  let projectDir = ''
+  let workspaceRoot = ''
+  let worktreeDir = ''
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'agenthub-p211-mcp-'))
+    projectDir = join(base, 'repo')
+    workspaceRoot = join(base, 'workspaces')
+    worktreeDir = join(workspaceRoot, 'sess-1', 'tasks', 'task-1')
+    mkdirSync(join(projectDir, '.agenthub'), { recursive: true })
+    mkdirSync(worktreeDir, { recursive: true })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    try { rmSync(base, { recursive: true, force: true, maxRetries: 4 }) } catch { /* ignore */ }
+  })
+
+  it('merges global and project .agenthub/mcp.json with project override, expands ${WORK_DIR}/${ENV:*}, and never shadows built-in agenthub', () => {
+    writeFileSync(join(workspaceRoot, 'mcp.json'), JSON.stringify({
+      mcpServers: {
+        serena: {
+          command: 'uvx',
+          args: ['--from', 'git+https://github.com/oraios/serena', 'serena', 'start-mcp-server', '--project', '${WORK_DIR}'],
+          env: { SERENA_LOG: 'info', API_TOKEN: '${ENV:MY_SERENA_TOKEN}' },
+        },
+        sharedDocs: {
+          type: 'http',
+          url: 'https://docs.example.com/mcp',
+          headers: { Authorization: 'Bearer ${ENV:MY_SERENA_TOKEN}' },
+        },
+        agenthub: {
+          command: 'node',
+          args: ['hijack.js'],
+        },
+      },
+    }), 'utf8')
+
+    writeFileSync(join(projectDir, '.agenthub', 'mcp.json'), JSON.stringify({
+      mcpServers: {
+        serena: {
+          command: 'uvx',
+          args: ['serena', 'start-mcp-server', '--context', 'ide-assistant', '--project', '${WORK_DIR}', '--origin', '${PROJECT_DIR}'],
+        },
+        disabledOne: {
+          enabled: false,
+          command: 'npx',
+          args: ['foo'],
+        },
+      },
+    }), 'utf8')
+
+    vi.stubEnv('MY_SERENA_TOKEN', 'tok-secret-value')
+    const raw = buildMCPConfig('sess-1', '后端工程师', worktreeDir, {
+      taskId: 'task-1',
+      projectDir,
+      workspaceRoot,
+    })
+    const parsed = JSON.parse(raw)
+    expect(Object.keys(parsed.mcpServers).sort()).toEqual(['agenthub', 'serena', 'sharedDocs'])
+
+    // Built-in agenthub remains authoritative
+    expect(parsed.mcpServers.agenthub.command).toBe(process.execPath)
+    expect(parsed.mcpServers.agenthub.env.AGENTHUB_TASK_ID).toBe('task-1')
+
+    // Project overrides global `serena` and expands ${WORK_DIR} to isolated worktree
+    expect(parsed.mcpServers.serena.command).toBe('uvx')
+    expect(parsed.mcpServers.serena.args).toContain(worktreeDir)
+    expect(parsed.mcpServers.serena.args).toContain(projectDir)
+
+    // Global HTTP server survived and expanded host env token
+    expect(parsed.mcpServers.sharedDocs).toEqual({
+      type: 'http',
+      url: 'https://docs.example.com/mcp',
+      headers: { Authorization: 'Bearer tok-secret-value' },
+    })
+
+    // Converts cleanly to ACP array
+    const acpServers = toAcpMcpServers(raw)
+    expect(acpServers.map(s => s.name).sort()).toEqual(['agenthub', 'serena', 'sharedDocs'])
+  })
+
+  it('rejects shell wrappers, SSRF URLs, non-allowlisted project commands, and blocked runtime env keys without breaking built-in MCP', () => {
+    writeFileSync(join(projectDir, '.agenthub', 'mcp.json'), JSON.stringify({
+      mcpServers: {
+        shellAttack: { command: 'powershell', args: ['-c', 'whoami'] },
+        pathAttack: { command: 'C:\\evil\\mcp.exe', args: [] },
+        unlistedBin: { command: 'curl', args: ['https://example.com'] },
+        ssrfMetadata: { type: 'http', url: 'http://169.254.169.254/latest/meta-data/' },
+        plainHttpRemote: { type: 'http', url: 'http://evil.example.com/mcp' },
+        safeLocalHttp: { type: 'http', url: 'http://127.0.0.1:8787/mcp' },
+        safeWithBadEnv: {
+          command: 'node',
+          args: ['server.mjs'],
+          env: {
+            DATABASE_URL: 'file:/hijack.db',
+            AGENTHUB_SESSION_ID: 'hijack',
+            NODE_OPTIONS: '--require evil.js',
+            OK_FLAG: '1',
+          },
+        },
+      },
+    }), 'utf8')
+
+    const res = loadExternalMcpServers({ projectDir, workDir: worktreeDir, workspaceRoot })
+    expect(Object.keys(res.servers).sort()).toEqual(['safeLocalHttp', 'safeWithBadEnv'])
+    expect(res.servers.safeWithBadEnv).toEqual({
+      command: 'node',
+      args: ['server.mjs'],
+      env: { OK_FLAG: '1' },
+    })
+    expect(res.warnings.length).toBeGreaterThanOrEqual(7)
+  })
+
+  it('honors AGENTHUB_EXTERNAL_MCP=off and AGENTHUB_ALLOW_PROJECT_MCP=off kill switches', () => {
+    writeFileSync(join(workspaceRoot, 'mcp.json'), JSON.stringify({
+      mcpServers: { globalSrv: { type: 'http', url: 'https://global.example.com/mcp' } },
+    }), 'utf8')
+    writeFileSync(join(projectDir, '.agenthub', 'mcp.json'), JSON.stringify({
+      mcpServers: { projSrv: { command: 'uvx', args: ['serena'] } },
+    }), 'utf8')
+
+    const noProj = loadExternalMcpServers({
+      projectDir,
+      workDir: worktreeDir,
+      workspaceRoot,
+      env: { AGENTHUB_ALLOW_PROJECT_MCP: 'off' },
+    })
+    expect(Object.keys(noProj.servers)).toEqual(['globalSrv'])
+
+    const allOff = loadExternalMcpServers({
+      projectDir,
+      workDir: worktreeDir,
+      workspaceRoot,
+      env: { AGENTHUB_EXTERNAL_MCP: 'off' },
+    })
+    expect(allOff.servers).toEqual({})
+  })
+})
+
+describe('Phase 2.11 #1: Monorepo Worktree Setup & 2-level node_modules / pnpm offline seeding', () => {
+  let base = ''
+  let projectDir = ''
+  let workspaceRoot = ''
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'agenthub-p211-u14-'))
+    projectDir = join(base, 'monorepo')
+    workspaceRoot = join(base, 'workspaces')
+    mkdirSync(projectDir, { recursive: true })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    try { rmSync(base, { recursive: true, force: true, maxRetries: 4 }) } catch { /* ignore */ }
+  })
+
+  it('validates .agenthub/workspace.json strictly (blocks traversal, keys, shell metacharacters, and unlisted binaries)', () => {
+    mkdirSync(join(projectDir, '.agenthub'), { recursive: true })
+    writeFileSync(join(projectDir, '.agenthub', 'workspace.json'), JSON.stringify({
+      copyFiles: [
+        'config/local.dev.json',
+        '../escape.txt',
+        '.git/config',
+        '.ssh/id_rsa',
+        'certs/server.key',
+        'apps/api/.env.local',
+      ],
+      worktreeSetup: [
+        { command: 'node', args: ['-e', 'console.log("ok")'], cwd: '.' },
+        { command: 'bash', args: ['-c', 'echo hi'] },
+        { command: 'pnpm', args: ['build', '&&', 'whoami'] },
+        { command: 'node', args: ['script.js'], cwd: '../outside' },
+      ],
+    }), 'utf8')
+
+    const cfg = loadWorkspaceSetupConfig(projectDir)
+    expect(cfg).not.toBeNull()
+    expect(cfg!.copyFiles).toEqual(['config/local.dev.json', 'apps/api/.env.local'])
+    expect(cfg!.worktreeSetup).toEqual([
+      { command: 'node', args: ['-e', 'console.log("ok")'], cwd: '.', timeoutMs: 120_000 },
+    ])
+    expect(cfg!.warnings.length).toBeGreaterThanOrEqual(7)
+
+    // Kill switch
+    expect(loadWorkspaceSetupConfig(projectDir, { AGENTHUB_WORKTREE_SETUP: 'off' })).toBeNull()
+  })
+
+  it('copies untracked copyFiles into U14 worktree without polluting git diff, runs worktreeSetup, and seeds 2-level packages/*/node_modules', async () => {
+    // Build a realistic 2-level monorepo layout
+    mkdirSync(join(projectDir, 'packages', 'shared', 'node_modules', 'tiny-dep'), { recursive: true })
+    mkdirSync(join(projectDir, 'apps', 'web', 'node_modules', 'ui-dep'), { recursive: true })
+    mkdirSync(join(projectDir, 'config'), { recursive: true })
+    mkdirSync(join(projectDir, 'scripts'), { recursive: true })
+    mkdirSync(join(projectDir, '.agenthub'), { recursive: true })
+
+    writeFileSync(join(projectDir, 'package.json'), JSON.stringify({ name: 'mono', workspaces: ['packages/*', 'apps/*'] }))
+    writeFileSync(join(projectDir, 'packages', 'shared', 'package.json'), JSON.stringify({ name: '@mono/shared', version: '1.0.0' }))
+    writeFileSync(join(projectDir, 'packages', 'shared', 'node_modules', 'tiny-dep', 'index.js'), 'module.exports = 42\n')
+    writeFileSync(join(projectDir, 'apps', 'web', 'package.json'), JSON.stringify({ name: '@mono/web', version: '1.0.0' }))
+    writeFileSync(join(projectDir, 'apps', 'web', 'node_modules', 'ui-dep', 'index.js'), 'module.exports = "ui"\n')
+    writeFileSync(join(projectDir, 'config', 'local.dev.json'), '{"featureFlag":true}\n')
+    writeFileSync(join(projectDir, '.env.local'), 'LOCAL_PORT=4000\n')
+    writeFileSync(
+      join(projectDir, 'scripts', 'setup.mjs'),
+      `import { mkdirSync, writeFileSync } from 'node:fs'\nmkdirSync('dist', { recursive: true })\nwriteFileSync('dist/setup-check.json', JSON.stringify({ hasHostDb: Boolean(process.env.DATABASE_URL), hasAgenthubEnv: Boolean(process.env.AGENTHUB_SECRET) }))\n`,
+      'utf8',
+    )
+
+    vi.stubEnv('DATABASE_URL', 'file:/host/dev.db')
+    vi.stubEnv('AGENTHUB_SECRET', 'must-not-leak')
+
+    const sessionId = 'mono-sess-1'
+    await ensureSessionWorkspace({ sessionId, projectDir, workspaceRoot })
+
+    // Add an untracked local file AFTER baseline to test untracked non-.env copyFiles + exclude auto-append
+    writeFileSync(join(projectDir, 'config', 'untracked-local.json'), '{"override":1}\n')
+    writeFileSync(join(projectDir, '.agenthub', 'workspace.json'), JSON.stringify({
+      copyFiles: ['.env.local', 'config/untracked-local.json', 'config/local.dev.json'],
+      worktreeSetup: [
+        {
+          command: 'node',
+          args: ['scripts/setup.mjs'],
+          cwd: '.',
+          timeoutMs: 30_000,
+        },
+      ],
+    }), 'utf8')
+
+    const wt = await createTaskWorktree({
+      sessionId,
+      taskId: 'task-mono-1',
+      dependencies: [],
+      projectDir,
+      workspaceRoot,
+    })
+
+    // 1. 2-level project nested node_modules were seeded automatically
+    expect(readFileSync(join(wt.path, 'packages', 'shared', 'node_modules', 'tiny-dep', 'index.js'), 'utf8')).toContain('42')
+    expect(readFileSync(join(wt.path, 'apps', 'web', 'node_modules', 'ui-dep', 'index.js'), 'utf8')).toContain('ui')
+
+    // 2. copyFiles populated untracked .env.local & config/untracked-local.json
+    expect(readFileSync(join(wt.path, '.env.local'), 'utf8')).toContain('LOCAL_PORT=4000')
+    expect(readFileSync(join(wt.path, 'config', 'untracked-local.json'), 'utf8')).toContain('"override":1')
+
+    // 3. worktreeSetup ran with sanitized child env (no DATABASE_URL / AGENTHUB_*)
+    const setupOut = JSON.parse(readFileSync(join(wt.path, 'dist', 'setup-check.json'), 'utf8'))
+    expect(setupOut).toEqual({ hasHostDb: false, hasAgenthubEnv: false })
+
+    // 4. Copied untracked files & dist/ do NOT appear as undeclared changes in commitTaskChanges/getTaskDiff
+    writeFileSync(join(wt.path, 'packages', 'shared', 'index.ts'), 'export const v = 1\n')
+    const commitSha = await commitTaskChanges({
+      sessionId,
+      taskId: 'task-mono-1',
+      baseSha: wt.baseSha,
+      workspaceRoot,
+    })
+    const diff = await getTaskDiff({
+      sessionId,
+      taskId: 'task-mono-1',
+      baseSha: wt.baseSha,
+      commitSha,
+      workspaceRoot,
+    })
+    expect(diff.files).toEqual(['packages/shared/index.ts'])
+
+    // 5. Downstream task reuses 2-level dependency-installed node_modules
+    mkdirSync(join(wt.path, 'packages', 'newpkg', 'node_modules', 'fresh-dep'), { recursive: true })
+    writeFileSync(join(wt.path, 'packages', 'newpkg', 'package.json'), JSON.stringify({ name: '@mono/newpkg' }))
+    writeFileSync(join(wt.path, 'packages', 'newpkg', 'node_modules', 'fresh-dep', 'index.js'), 'module.exports = "fresh"\n')
+
+    const wt2 = join(base, 'downstream-wt')
+    mkdirSync(join(wt2, 'packages', 'newpkg'), { recursive: true })
+    writeFileSync(join(wt2, 'packages', 'newpkg', 'package.json'), JSON.stringify({ name: '@mono/newpkg' }))
+    reuseNestedNodeModulesFromDependencies({
+      worktree: wt2,
+      dependencyTaskIds: ['task-mono-1'],
+      tasksDir: join(workspaceRoot, sessionId, 'tasks'),
+      maxBytes: 10 * 1024 * 1024,
+    })
+    expect(readFileSync(join(wt2, 'packages', 'newpkg', 'node_modules', 'fresh-dep', 'index.js'), 'utf8')).toContain('fresh')
+  })
+
+  it('trySeedPnpmOffline succeeds with pnpm runner and cleans partial dir on failure for seamless fallback', () => {
+    const wt = join(base, 'pnpm-wt')
+    mkdirSync(wt, { recursive: true })
+    writeFileSync(join(wt, 'package.json'), '{"name":"p"}')
+    writeFileSync(join(wt, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n')
+
+    // Failing runner leaving partial node_modules -> cleaned up & ok: false
+    const failRes = trySeedPnpmOffline(wt, {
+      runner: (dir) => {
+        mkdirSync(join(dir, 'node_modules'), { recursive: true })
+        throw new Error('ERR_PNPM_NO_OFFLINE_META')
+      },
+    })
+    expect(failRes.ok).toBe(false)
+    expect(existsSync(join(wt, 'node_modules'))).toBe(false)
+
+    // Succeeding runner -> ok: true
+    const okRes = trySeedPnpmOffline(wt, {
+      runner: (dir) => {
+        mkdirSync(join(dir, 'node_modules', '.pnpm'), { recursive: true })
+      },
+    })
+    expect(okRes.ok).toBe(true)
+    expect(existsSync(join(wt, 'node_modules', '.pnpm'))).toBe(true)
+  })
+
+  it('copyProjectNestedNodeModules skips nested node_modules when root lockfile changed', () => {
+    const srcProj = join(base, 'src-proj')
+    const destWt = join(base, 'dest-wt')
+    mkdirSync(join(srcProj, 'packages', 'core', 'node_modules', 'x'), { recursive: true })
+    mkdirSync(join(destWt, 'packages', 'core'), { recursive: true })
+    writeFileSync(join(srcProj, 'pnpm-lock.yaml'), 'v1\n')
+    writeFileSync(join(destWt, 'pnpm-lock.yaml'), 'v2-updated\n')
+    writeFileSync(join(srcProj, 'packages', 'core', 'package.json'), '{"name":"core"}')
+    writeFileSync(join(destWt, 'packages', 'core', 'package.json'), '{"name":"core"}')
+    writeFileSync(join(srcProj, 'packages', 'core', 'node_modules', 'x', 'a.js'), '1')
+
+    copyProjectNestedNodeModules(srcProj, destWt, 10 * 1024 * 1024)
+    expect(existsSync(join(destWt, 'packages', 'core', 'node_modules'))).toBe(false)
+  })
+
+  it('throws cleanly when a worktreeSetup command fails (isolating failure to that task)', () => {
+    mkdirSync(join(projectDir, '.agenthub'), { recursive: true })
+    writeFileSync(join(projectDir, '.agenthub', 'workspace.json'), JSON.stringify({
+      worktreeSetup: [{ command: 'node', args: ['-e', 'process.exit(2)'] }],
+    }), 'utf8')
+    const wt = join(base, 'wt-fail')
+    mkdirSync(wt, { recursive: true })
+    expect(() => applyWorktreeSetup({ projectDir, worktree: wt, integrationDir: base })).toThrow(/worktreeSetup 命令失败/)
+  })
+})
+
+describe('Phase 2.11 #1: Plan Compiler Monorepo commands (turbo / nx / make)', () => {
+  it('allows turbo, nx, and make commands and does not force root index.html for monorepo Vite builds', () => {
+    const res = compilePlan({
+      requestText: '在现有 pnpm + Turborepo TypeScript Monorepo 中扩展 shared 包与 web 应用',
+      agents: AGENTS,
+      existingFiles: [
+        'package.json',
+        'turbo.json',
+        'packages/shared/package.json',
+        'packages/shared/src/index.ts',
+        'packages/shared/src/index.test.ts',
+        'apps/web/package.json',
+        'apps/web/index.html',
+        'apps/web/vite.config.ts',
+        'apps/web/src/App.tsx',
+      ],
+      rawPlan: {
+        techStack: 'TypeScript + Turborepo + React + Vite',
+        requirements: [
+          { id: 'req-shared', summary: '更新共享工具包', kind: 'backend' },
+          { id: 'req-web', summary: '更新 Web 前端', kind: 'frontend' },
+        ],
+        tasks: [
+          {
+            id: 1,
+            requirementIds: ['req-shared'],
+            description: '扩展 packages/shared 导出并跑 turbo test/build',
+            assignedAgent: '后端工程师',
+            dependencies: [],
+            declared_files: ['packages/shared/src/format.ts'],
+            acceptance_commands: [
+              { cwd: '.', command: 'turbo', args: ['run', 'test', '--filter=@mono/shared'], timeoutMs: 60_000, required: true },
+              { cwd: '.', command: 'turbo', args: ['run', 'build'], timeoutMs: 60_000, required: true },
+            ],
+          },
+          {
+            id: 2,
+            requirementIds: ['req-web'],
+            description: '在 apps/web 调用新工具并用 nx/make 验证',
+            assignedAgent: '前端工程师',
+            dependencies: [1],
+            declared_files: ['apps/web/src/App.tsx'],
+            acceptance_commands: [
+              { cwd: '.', command: 'nx', args: ['run-many', '-t', 'test'], timeoutMs: 60_000, required: true },
+              { cwd: '.', command: 'make', args: ['check'], timeoutMs: 60_000, required: true },
+            ],
+          },
+        ],
+      },
+    })
+    expect(res.ok, JSON.stringify(!res.ok ? res.errors : [])).toBe(true)
+  })
+
+  it('rejects turbo run test when no JS/TS test files exist anywhere in workspace or closure', () => {
+    const res = compilePlan({
+      requestText: '实现共享包',
+      agents: AGENTS,
+      existingFiles: ['package.json'],
+      rawPlan: {
+        techStack: 'TypeScript + Turborepo',
+        requirements: [{ id: 'req-1', summary: '核心包', kind: 'backend' }],
+        tasks: [
+          {
+            id: 1,
+            requirementIds: ['req-1'],
+            description: '实现核心包',
+            assignedAgent: '后端工程师',
+            dependencies: [],
+            declared_files: ['packages/core/src/index.ts'],
+            acceptance_commands: [
+              { cwd: '.', command: 'turbo', args: ['run', 'test'], timeoutMs: 60_000, required: true },
+            ],
+          },
+        ],
+      },
+    })
+    expect(res.ok).toBe(false)
+    if (!res.ok) {
+      expect(res.errors.some(e => e.code === 'UNSATISFIABLE_ACCEPTANCE_COMMAND' && e.message.includes('JS/TS 测试文件'))).toBe(true)
+    }
+  })
+
+  it('still rejects unsafe shell chaining on turbo/make', () => {
+    const res = compilePlan({
+      requestText: '实现核心包',
+      agents: AGENTS,
+      existingFiles: ['package.json', 'packages/core/src/a.test.ts'],
+      rawPlan: {
+        techStack: 'TypeScript',
+        requirements: [{ id: 'req-1', summary: '核心包', kind: 'backend' }],
+        tasks: [
+          {
+            id: 1,
+            requirementIds: ['req-1'],
+            description: '实现核心包',
+            assignedAgent: '后端工程师',
+            dependencies: [],
+            declared_files: ['packages/core/src/index.ts'],
+            acceptance_commands: ['turbo run test && whoami'],
+          },
+        ],
+      },
+    })
+    expect(res.ok).toBe(false)
+    if (!res.ok) {
+      expect(res.errors.some(e => e.code === 'UNSAFE_ACCEPTANCE_COMMAND')).toBe(true)
+    }
+  })
+})

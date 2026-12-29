@@ -100,7 +100,7 @@ const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 const WINDOWS_CMD_WRAPPERS = new Set([
   'npm', 'npx', 'pnpm', 'yarn', 'vitest', 'jest', 'tsc',
   'vite', 'eslint', 'next', 'playwright', 'tsx', 'prettier', 'biome', 'prisma',
-  'rollup', 'esbuild', 'webpack', 'mocha', 'cypress',
+  'rollup', 'esbuild', 'webpack', 'mocha', 'cypress', 'turbo', 'nx',
 ])
 
 function assertSafeSegment(label: string, value: string): void {
