@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { auditTaskDiffHygiene } from '@/lib/contracts/diff-review-audit'
+import {
+  computePostFileLineCounts,
+  parseLatestCodeReview,
+} from '@/lib/services/independent-reviewer'
 import { parseReviewState } from '@/lib/u14/review'
-import { getTaskDiff } from '@/lib/u14/workspace'
-import { getWorkspaceRoot } from '@/lib/u14/config'
-import { isU14Enabled } from '@/lib/u14/config'
-import { readMeta } from '@/lib/u14/workspace'
-import { samePath } from '@/lib/u14/paths'
+import { getTaskDiff, readMeta } from '@/lib/u14/workspace'
+import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
+import { getWorkspacePaths, samePath } from '@/lib/u14/paths'
 import { evaluateSessionReviewReadiness } from '@/lib/review-readiness'
 
 export async function GET(
@@ -31,12 +34,14 @@ export async function GET(
   if (!review?.baseSha || !review.commitSha) {
     return NextResponse.json({ error: 'NO_DIFF', review }, { status: 404 })
   }
+  const workspaceRoot = getWorkspaceRoot()
+  const paths = getWorkspacePaths(sessionId, workspaceRoot)
   const [diff, sessionTasks] = await Promise.all([
     getTaskDiff({
       sessionId, taskId,
       baseSha: review.baseSha,
       commitSha: review.commitSha,
-      workspaceRoot: getWorkspaceRoot(),
+      workspaceRoot,
     }),
     typeof prisma.task?.findMany === 'function'
       ? prisma.task.findMany({ where: { sessionId }, select: { id: true, status: true, result: true } })
@@ -46,5 +51,21 @@ export async function GET(
     phase: session?.phase,
     tasks: sessionTasks,
   })
-  return NextResponse.json({ ...diff, review, status: task.status, readiness })
+  const postFileLineCounts = paths?.integration
+    ? computePostFileLineCounts(paths.integration, review.commitSha, diff.files)
+    : undefined
+  const staticReview = auditTaskDiffHygiene({
+    diff: diff.diff,
+    files: diff.files,
+    postFileLineCounts,
+  })
+  const aiReview = parseLatestCodeReview(task.trace)
+  return NextResponse.json({
+    ...diff,
+    review,
+    status: task.status,
+    readiness,
+    staticReview,
+    aiReview,
+  })
 }

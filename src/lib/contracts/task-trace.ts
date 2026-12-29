@@ -1,4 +1,5 @@
 /** Pure Task.trace schema and JSON append helper (L0 contract layer, zero internal dependencies). */
+import type { IndependentReviewResult } from './diff-review-audit'
 
 export interface TraceEntry {
   ts: string
@@ -14,6 +15,7 @@ export interface TraceEntry {
     | 'preflight'
     | 'audit_unavailable'
     | 'review'
+    | 'code_review'
     | 'verification'
     | 'contract'
     | 'proof'
@@ -57,6 +59,7 @@ export interface TraceEntry {
     attempts: number
     error?: string
   }
+  codeReview?: IndependentReviewResult
 }
 
 export type ReviewTraceEntry = TraceEntry & { event: 'review' }

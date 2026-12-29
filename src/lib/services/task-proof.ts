@@ -6,12 +6,17 @@
  *   <AGENTHUB_WORKSPACE_ROOT>/proofs/<sessionId>/<taskId>.json
  */
 import { createHash } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
+import {
+  auditTaskDiffHygiene,
+  type DiffReviewReport,
+} from '@/lib/contracts/diff-review-audit'
 import { extractJsonCandidates } from '@/lib/contracts/json-extract'
+import { detectProjectLintCommands } from '@/lib/contracts/project-lint-gate'
 import {
   computeContractHash,
   writeJsonAtomic,
@@ -69,6 +74,7 @@ export interface TaskProof {
   audit: 'pass' | 'violation' | 'audit_unavailable'
   blockedReasons: string[]
   failureReasons: string[]
+  reviewAudit?: DiffReviewReport
   resultChannel?: 'mcp' | 'text'
   verifiedAt: string
 }
@@ -85,6 +91,14 @@ export interface VerifyTaskProofInput {
   undeclaredFiles?: string[]
   /** Authoritative structured result submitted via MCP `submit_task_result`, when present. */
   structuredResult?: StructuredTaskResult | null
+  /** Optional unified diff text for deterministic hygiene/secret pre-accept audit. */
+  diffText?: string
+  /** Optional post-change file line counts for monolithic bloat detection. */
+  postFileLineCounts?: Readonly<Record<string, number>>
+  /** When true, auto-detect and enforce project-native lint/typecheck gates (Phase 2.11 #2). */
+  autoProjectLintGate?: boolean
+  /** Optional host binary probe override for tests (e.g. `ruff`). */
+  hasHostBinary?: (binary: string) => boolean
   /** Optional owning session ID used to wire cancel-on-stop into acceptance commands. */
   sessionId?: string
   /** Optional explicit AbortSignal cancelling in-flight acceptance commands immediately. */
@@ -94,6 +108,28 @@ export interface VerifyTaskProofInput {
     worktree: string,
     opts?: { cancelSignal?: AbortSignal },
   ) => Promise<TaskProofCommandResult>
+}
+
+const hostBinaryCache = new Map<string, boolean>()
+
+function defaultHasHostBinary(binary: string): boolean {
+  const key = binary.toLowerCase()
+  const cached = hostBinaryCache.get(key)
+  if (cached !== undefined) return cached
+  const probe = process.platform === 'win32' ? 'where.exe' : 'which'
+  try {
+    const res = spawnSync(probe, [binary], {
+      timeout: 2_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    })
+    const ok = res.status === 0
+    hostBinaryCache.set(key, ok)
+    return ok
+  } catch {
+    hostBinaryCache.set(key, false)
+    return false
+  }
 }
 
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
@@ -522,11 +558,36 @@ export async function verifyTaskProof(input: VerifyTaskProofInput): Promise<Task
     }
   }
 
-  // 5. Execute acceptance commands in the task worktree (skip if audit_unavailable or cancelled)
+  // 5. Deterministic diff hygiene & secret-leak audit (Phase 2.11 #2)
+  const reviewAudit: DiffReviewReport | undefined = typeof input.diffText === 'string' && input.diffText.length > 0
+    ? auditTaskDiffHygiene({
+        diff: input.diffText,
+        files: changedFiles,
+        postFileLineCounts: input.postFileLineCounts,
+      })
+    : undefined
+  if (reviewAudit?.verdict === 'block') {
+    const blockers = reviewAudit.findings
+      .filter(f => f.severity === 'error')
+      .map(f => `${f.file}${f.line ? `:${f.line}` : ''} ${f.message}`)
+    failureReasons.push(`静态审阅拦截高风险代码：${blockers.join('；')}`)
+  }
+
+  // 6. Execute acceptance commands + optional project-native lint/typecheck gates in the task worktree
   const effectiveCancelSignal = input.cancelSignal ?? resolveSessionCancelSignal(input.sessionId)
+  const autoLintCommands = input.autoProjectLintGate && diffState === 'changed'
+    ? detectProjectLintCommands({
+        worktree,
+        changedFiles,
+        existingCommands: contract.acceptance.commands,
+        hasHostBinary: input.hasHostBinary ?? defaultHasHostBinary,
+      })
+    : []
+  const commandsToRun = [...contract.acceptance.commands, ...autoLintCommands]
+
   const commands: TaskProofCommandResult[] = []
   if (diffState !== 'audit_unavailable') {
-    for (const cmd of contract.acceptance.commands) {
+    for (const cmd of commandsToRun) {
       if (effectiveCancelSignal?.aborted) {
         failureReasons.push('会话已取消，中止验收命令')
         break
@@ -551,6 +612,7 @@ export async function verifyTaskProof(input: VerifyTaskProofInput): Promise<Task
     audit,
     blockedReasons,
     failureReasons,
+    ...(reviewAudit ? { reviewAudit } : {}),
     resultChannel: structuredResult ? 'mcp' : 'text',
     verifiedAt: new Date().toISOString(),
   }

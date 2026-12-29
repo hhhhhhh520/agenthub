@@ -10,6 +10,7 @@ import type { AgentConfig } from '@/lib/adapter/types'
 import type { SendEvent } from '../review'
 import { VERIFY_RESULT_FAIL, VERIFY_RESULT_PASS, VERIFY_TARGETS_PREFIX } from '@/lib/contracts/verification-spec'
 import { buildBrowserSmokeVerifyGuidance } from '@/lib/contracts/browser-smoke-spec'
+import { buildLintVerifyGuidance } from '@/lib/contracts/project-lint-gate'
 
 export function sendStopped(sendEvent: SendEvent) {
   sendEvent({ agentId: 'orchestrator', type: 'text', content: '执行已停止' })
@@ -34,9 +35,11 @@ export function buildVerifyDescription(codeTasks: Array<{ id?: string; descripti
   })
   const browserSmokeScript = resolve(/*turbopackIgnore: true*/ process.cwd(), 'scripts', 'browser-smoke.mjs')
   const browserGuidance = buildBrowserSmokeVerifyGuidance(codeTasks, browserSmokeScript)
+  const lintGuidance = buildLintVerifyGuidance(codeTasks)
   return [
     `[系统验证任务] 验证以下代码任务的产出物是否真实可用。请逐项实际检查产出文件（是否存在、语法是否正确、能否运行），不要修改任何文件，只检查并报告：`,
     lines.join('\n'),
+    ...(lintGuidance ? [lintGuidance] : []),
     ...(browserGuidance ? [browserGuidance] : []),
     `逐项说明检查结果。如果验证不通过（FAIL），请在最后一行之前附加一行结构化定位（仅列出需要修改的最小失配任务集合，不要把无问题的上游任务一并列入）：`,
     `${VERIFY_TARGETS_PREFIX} {"failedTasks":[{"taskId":"<失配任务ID>","reason":"<具体失配原因与修复要求>","files":["<涉及文件>"]}]}`,

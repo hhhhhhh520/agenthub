@@ -16,7 +16,9 @@ import {
 } from '@/components/ui/dialog'
 import type { ReviewEvent } from '@/lib/u14/review'
 import type { SessionReviewReadiness } from '@/lib/review-readiness'
+import type { DiffReviewReport, IndependentReviewResult } from '@/lib/contracts/diff-review-audit'
 import { parseUnifiedDiff, type DiffLine, type ParsedFileDiff } from '@/lib/diff-parser'
+import { TaskDiffReviewPanel } from '@/components/task-diff-review-panel'
 
 interface DiffResponse {
   files: string[]
@@ -24,6 +26,8 @@ interface DiffResponse {
   review: ReviewEvent
   status: string
   readiness?: SessionReviewReadiness
+  staticReview?: DiffReviewReport
+  aiReview?: IndependentReviewResult | null
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -70,6 +74,7 @@ export function TaskDiffDialog({
   const [viewMode, setViewMode] = useState<'unified' | 'split'>('unified')
   const [declaredInput, setDeclaredInput] = useState('')
   const [confirmEarlyAccept, setConfirmEarlyAccept] = useState(false)
+  const [runningAiReview, setRunningAiReview] = useState(false)
 
   useEffect(() => {
     if (!open || !taskId) return
@@ -171,6 +176,28 @@ export function TaskDiffDialog({
     }
   }
 
+  const runAiReview = async () => {
+    if (!taskId || runningAiReview) return
+    setRunningAiReview(true)
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}/tasks/${taskId}/review`, {
+        method: 'POST',
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.message || json.error || '独立 AI 复核失败')
+      setData(prev => prev ? {
+        ...prev,
+        staticReview: json.staticReview ?? prev.staticReview,
+        aiReview: json.aiReview ?? prev.aiReview,
+      } : prev)
+      toast.success('已完成独立只读 AI 复核')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      setRunningAiReview(false)
+    }
+  }
+
   const status = data?.review?.status
   const blocked = data?.review?.acceptBlockedReason === 'no_declared_files'
   const needsEarlyAcceptConfirm = status === 'pending' && !blocked && Boolean(data?.readiness && !data.readiness.isReadyToAccept)
@@ -232,6 +259,16 @@ export function TaskDiffDialog({
               className="bg-card font-mono text-xs text-foreground"
             />
           </div>
+        )}
+
+        {data && (
+          <TaskDiffReviewPanel
+            staticReview={data.staticReview}
+            aiReview={data.aiReview}
+            runningAiReview={runningAiReview}
+            canRunAiReview={status === 'pending' && parsedFiles.length > 0 && !blocked}
+            onRunAiReview={runAiReview}
+          />
         )}
 
         {data && parsedFiles.length > 0 && activeFile && (

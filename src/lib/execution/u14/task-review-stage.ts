@@ -13,11 +13,16 @@ import type { SendEvent } from '@/lib/services/review'
 import { pickSensitive } from '@/lib/services/sensitive-paths'
 import { saveTaskProof, verifyTaskProof } from '@/lib/services/task-proof'
 import {
+  computePostFileLineCounts,
+  runIndependentCodeReview,
+} from '@/lib/services/independent-reviewer'
+import {
   commitTaskChanges,
   copySensitiveEvidence,
   getTaskDiff,
   quarantineUndeclared,
 } from '@/lib/u14/workspace'
+import { getWorkspacePaths } from '@/lib/u14/paths'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { buildReviewEvent, type ReviewEvent } from '@/lib/u14/review'
 import { MAX_CORRECTION_RETRIES } from '@/lib/contracts/state-machine-spec'
@@ -480,6 +485,10 @@ export async function processBatchReviewAndCompletion(
     const forbiddenInDiff = undeclaredInDiff.filter(f => !isPathInAllowedScopes(f, allowedScopes))
     const traceBeforeProof = task.trace || '[]'
     const structuredResult = loadStructuredTaskResult(sessionId, taskId, workspaceRoot)
+    const sessionPaths = getWorkspacePaths(sessionId, workspaceRoot)
+    const postFileLineCounts = diff.files.length > 0 && existsSync(sessionPaths.integration)
+      ? computePostFileLineCounts(sessionPaths.integration, commitSha, diff.files)
+      : undefined
 
     const proof = await verifyTaskProof({
       contract,
@@ -492,6 +501,9 @@ export async function processBatchReviewAndCompletion(
       auditStatus: audit.status,
       undeclaredFiles: forbiddenInDiff,
       structuredResult,
+      diffText: diff.diff,
+      postFileLineCounts,
+      autoProjectLintGate: !isVerificationTaskId(taskId),
       sessionId,
     })
     if (isSessionCancelled(sessionId)) break
@@ -634,6 +646,35 @@ export async function processBatchReviewAndCompletion(
 
     if (task.status !== 'reviewing') {
       continue
+    }
+
+    // Optional opt-in unattended read-only Reviewer pass (Phase 2.11 #2):
+    // `AGENTHUB_AUTO_REVIEWER=on` reviews every changed code task; `auto` reviews
+    // only when static diff audit flagged bloat/warnings. Default off (on-demand via Diff UI).
+    const autoReviewerMode = process.env.AGENTHUB_AUTO_REVIEWER?.trim().toLowerCase()
+    const shouldRunAutoReviewer = !isVerificationTaskId(taskId)
+      && diff.files.length > 0
+      && (autoReviewerMode === 'on' || (autoReviewerMode === 'auto' && proof.reviewAudit?.verdict === 'warn'))
+    if (shouldRunAutoReviewer && proof.reviewAudit) {
+      try {
+        const aiReview = await runIndependentCodeReview({
+          sessionId,
+          taskId,
+          taskDescription: task.description,
+          files: diff.files,
+          diff: diff.diff,
+          staticReport: proof.reviewAudit,
+          workDir: info.path,
+        })
+        const refreshed = await prisma.task.findUnique({ where: { id: taskId }, select: { trace: true } })
+        if (refreshed?.trace) task.trace = refreshed.trace
+        if (aiReview.verdict === 'request_changes' && process.env.AGENTHUB_AUTO_REVIEWER_BLOCK === 'on') {
+          const applied = await applyCorrection(`[独立只读审阅官] ${aiReview.summary}`, { mode: 'incremental' })
+          if (applied || task.status !== 'reviewing') continue
+        }
+      } catch (reviewErr) {
+        console.warn(`[u14] 任务 ${taskId} 自动只读审阅跳过:`, reviewErr instanceof Error ? reviewErr.message : String(reviewErr))
+      }
     }
 
     const review = buildReviewEvent({
