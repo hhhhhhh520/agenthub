@@ -190,6 +190,11 @@ ${dirAnchor}
 }
 
 export function buildDiscussionPrompt(round: number, maxRounds: number, previousOpinions: string, agentName: string, topic = ''): string {
+  if (maxRounds <= 1) {
+    return `你是 ${agentName}。
+${topic ? `用户消息：${topic}\n` : ''}${previousOpinions ? `其他成员已发表的回复：\n${previousOpinions}\n` : ''}请结合你的角色与职责直接给出简明回复，控制在 200 字以内。
+注意：本阶段仅做文字交流，禁止使用任何工具（不要读取文件、执行命令、查询数据），直接输出你的回复内容。`
+  }
   return `你是讨论参与者 ${agentName}。
 当前是第 ${round}/${maxRounds} 轮讨论。
 ${topic ? `本轮议题：${topic}\n` : ''}${previousOpinions ? `以下是其他参与者的发言：\n${previousOpinions}` : '你是第一个发言的。'}

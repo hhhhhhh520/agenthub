@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { PLAN_APPROVE_BUTTON_LABEL, TEAM_REVIEW_PROMPT } from './plan-confirm-card'
 
 export const RESUME_EXECUTION_BUTTON_LABEL = '断点继续执行'
+export const CONFIRM_REQUIREMENTS_PROMPT = '确认需求，请由架构师拆解架构方案与可执行任务计划'
 
 export interface ContextActionBarProps {
   awaitingInput: string | null
@@ -40,7 +41,7 @@ export function ContextActionBar({
           type="button"
           size="sm"
           className="h-7 px-3 text-xs rounded-full gap-1"
-          onClick={() => onQuickAction('确认需求，请由架构师拆解架构方案与可执行任务计划')}
+          onClick={() => onQuickAction(CONFIRM_REQUIREMENTS_PROMPT)}
         >
           <CheckCircle2 className="h-3.5 w-3.5" />
           确认需求，拆解方案

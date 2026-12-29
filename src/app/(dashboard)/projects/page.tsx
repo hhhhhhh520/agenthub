@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Plus, Bot, Clock } from "lucide-react"
-import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { CreateGroupDialog } from "@/components/create-group-dialog"
 
 interface Session {
   id: string
@@ -34,47 +34,43 @@ const phaseColors: Record<string, string> = {
 export default function ProjectsPage() {
   const router = useRouter()
   const [sessions, setSessions] = useState<Session[]>([])
+  const [showCreate, setShowCreate] = useState(false)
 
-  useEffect(() => {
+  const loadSessions = useCallback(() => {
     fetch("/api/sessions")
       .then(r => r.json())
       .then(data => { if (Array.isArray(data)) setSessions(data) })
+      .catch(() => {})
   }, [])
 
-  const handleCreateProject = async () => {
-    try {
-      const res = await fetch("/api/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "新项目", type: "group", useDefaultWorkspace: true }),
-      })
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({})) as { message?: string; error?: string }
-        toast.error(err.message || err.error || `创建项目失败 (${res.status})`)
-        return
-      }
-      const session = await res.json()
-      router.push(`/chat?session=${session.id}`)
-    } catch {
-      toast.error("网络异常，创建项目失败")
-    }
-  }
+  useEffect(() => {
+    loadSessions()
+  }, [loadSessions])
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6 md:p-8 max-w-5xl mx-auto w-full">
+      <CreateGroupDialog
+        open={showCreate}
+        onOpenChange={setShowCreate}
+        onCreated={async (sessionId) => {
+          loadSessions()
+          router.push(`/chat?session=${sessionId}`)
+        }}
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">项目</h1>
-          <p className="text-sm text-muted-foreground mt-1">管理你的多智能体协作项目</p>
+          <h1 className="text-2xl font-semibold tracking-tight">协作会话</h1>
+          <p className="text-sm text-muted-foreground mt-1">查看全部多智能体协作会话</p>
         </div>
-        <Button size="sm" className="gap-1.5 rounded-full px-4" onClick={handleCreateProject}>
-          <Plus className="h-4 w-4" /> 创建项目
+        <Button size="sm" className="gap-1.5 rounded-full px-4" onClick={() => setShowCreate(true)}>
+          <Plus className="h-4 w-4" /> 创建群聊
         </Button>
       </div>
 
       {sessions.length === 0 ? (
         <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">
-          暂无项目，点击&quot;创建项目&quot;开始
+          暂无会话，点击&quot;创建群聊&quot;开始
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

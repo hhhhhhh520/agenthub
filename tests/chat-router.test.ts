@@ -767,57 +767,67 @@ describe('ISSUE-028 决策失败显性回退', () => {
     }
   })
 
-  it('execution 阶段有 pending 任务且用户明确发「继续执行」时，误判 delegate 纠正为 execute', async () => {
-    mockGetOrchestratorDecision.mockResolvedValueOnce({
-      decision: { action: 'delegate', target: '架构师', message: '修一下前端', reason: '单修前端' },
-    })
+  it('execution 阶段有 pending 任务且用户明确发「继续执行」时，前置直通 execute 且不调用 LLM 决策', async () => {
     mockTaskCount.mockResolvedValueOnce(2)
 
     await handleOrchestratorDecision('继续执行', 's1', agents, sendEvent, { phase: 'execution', phaseStep: '' })
 
+    expect(mockGetOrchestratorDecision).not.toHaveBeenCalled()
     expect(mockTransitionToExecution).toHaveBeenCalledTimes(1)
     expect(mockDelegateToAgent).not.toHaveBeenCalled()
   })
 })
 
-describe('Phase 2.10 P0: deterministic explicit execution intent (converged entry)', () => {
-  it('「确认执行」 in align_arch with pending tasks overrides LLM self misroute to execute', async () => {
-    mockGetOrchestratorDecision.mockResolvedValueOnce({
-      decision: { action: 'self', message: '我没有上下文', reason: 'unclear' },
-    })
+describe('Phase 2.10 P0: deterministic explicit execution intent (pre-LLM direct route)', () => {
+  it('「确认需求，拆解方案」 in align_pm routes directly to align_decompose with 0 LLM calls', async () => {
+    await handleOrchestratorDecision(
+      '确认需求，请由架构师拆解架构方案与可执行任务计划',
+      's1',
+      agents,
+      sendEvent,
+      { phase: 'alignment', phaseStep: 'pm_confirm' },
+    )
+
+    expect(mockGetOrchestratorDecision).not.toHaveBeenCalled()
+    expect(mockHandleArchitectPlan).toHaveBeenCalledTimes(1)
+    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
+    const entry = JSON.parse(traceCall![0].data.decisionTrace)[0]
+    expect(entry.decisionPoint).toBe('explicit-intent-direct')
+    expect(entry.actualTransition).toMatchObject({ from: 'align_pm', to: 'align_arch', action: 'align_decompose', applied: true })
+  })
+
+  it('「确认执行」 in align_arch with pending tasks bypasses LLM router directly to execute', async () => {
     mockTaskCount.mockResolvedValueOnce(2)
 
     await handleOrchestratorDecision('确认执行', 's1', agents, sendEvent, { phase: 'alignment', phaseStep: 'architect_plan' })
 
+    expect(mockGetOrchestratorDecision).not.toHaveBeenCalled()
     expect(mockTransitionToExecution).toHaveBeenCalledTimes(1)
     expect(mockExecuteSingleAgent).not.toHaveBeenCalled()
     const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
     const entry = JSON.parse(traceCall![0].data.decisionTrace)[0]
-    expect(entry.llmProposal).toMatchObject({ action: 'self' })
-    expect(entry.corrections).toEqual(expect.arrayContaining([
-      expect.objectContaining({ from: 'self', to: 'execute', reason: expect.stringContaining('显式确认执行意图') }),
-    ]))
+    expect(entry.decisionPoint).toBe('explicit-intent-direct')
+    expect(entry.actualTransition).toMatchObject({ from: 'align_arch', to: 'exec', action: 'execute', applied: true })
   })
 
-  it('「继续执行」 in exec with pending tasks overrides LLM self misroute to execute', async () => {
-    mockGetOrchestratorDecision.mockResolvedValueOnce({
-      decision: { action: 'self', message: '请先确认', reason: 'unclear' },
-    })
+  it('「继续执行」 in exec with pending tasks bypasses LLM router directly to execute', async () => {
     mockTaskCount.mockResolvedValueOnce(1)
 
     await handleOrchestratorDecision('继续执行', 's1', agents, sendEvent, { phase: 'execution', phaseStep: '' })
 
+    expect(mockGetOrchestratorDecision).not.toHaveBeenCalled()
     expect(mockTransitionToExecution).toHaveBeenCalledTimes(1)
     expect(mockExecuteSingleAgent).not.toHaveBeenCalled()
   })
 
-  it('does not override non-explicit chat messages even when pending tasks exist', async () => {
+  it('does not bypass LLM router for non-explicit chat messages even when pending tasks exist', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({
       decision: { action: 'self', message: '你好', reason: 'greeting' },
     })
 
     await handleOrchestratorDecision('帮我看看这个接口', 's1', agents, sendEvent, { phase: 'execution', phaseStep: '' })
 
+    expect(mockGetOrchestratorDecision).toHaveBeenCalledTimes(1)
     expect(mockExecuteSingleAgent).toHaveBeenCalledTimes(1)
     expect(mockTransitionToExecution).not.toHaveBeenCalled()
   })

@@ -2,7 +2,7 @@ import { prisma } from '@/lib/db'
 import { getOrchestratorDecision, executeSingleAgent, getOrchestratorAgent } from '@/lib/orchestrator'
 import { reasonToString } from '@/lib/orchestrator/reason'
 import { buildContextFromHistory } from './context-builder'
-import { reviewResult, delegateToAgent, runMultiAgentDiscussion } from './review'
+import { delegateToAgent, runMultiAgentDiscussion } from './review'
 import { warnIfPendingU14Review } from './u14-review-notice'
 import { handlePMConfirm, handleArchitectPlan, handleAgentQA, transitionToExecution, isCodeTask, recordPlanApproval } from './alignment'
 import { resolveAlignmentWorkDir } from './alignment/work-dir'
@@ -52,106 +52,35 @@ export async function handleOrchestratorDecision(
     sendStopped(sendEvent)
     return
   }
-  sendEvent({ agentId: 'orchestrator', type: 'status', content: '思考中...' })
-
-  const history = await prisma.message.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' }, include: { attachments: true } })
-  const context = buildContextFromHistory(history)
-
-  let decision: { action: string; target?: string | null; targets?: string[] | null; message: string; reason: string }
-  let orchSessionId: string | undefined
-  try {
-    const result = await getOrchestratorDecision(
-      message,
-      agents.map(a => ({ name: a.name, expertise: a.expertise, platform: a.platform })),
-      context,
-      workDir,
-      permissionMode,
-      sessionId,
-    )
-    decision = result.decision
-    orchSessionId = result.sessionId
-  } catch (err) {
-    // 取消导致的进程被杀会以错误形式返回；停止语义优先于错误提示/回退。
-    if (isSessionCancelled(sessionId)) {
-      sendStopped(sendEvent)
-      return
-    }
-    if (err instanceof TimeoutError) {
-      console.error('[TIMEOUT] getOrchestratorDecision')
-      sendEvent({ agentId: 'orchestrator', type: 'error', content: 'Orchestrator 决策超时，请重试' })
-      return
-    }
-    // ISSUE-028: 决策失败不允许静默回退——console.error 透传原始错误（parseJSON 截断文本在内）、
-    // 告知用户、记一条回退 trace。回退 = 代码接管为 self 直连，与正常 self 决策同构记录
-    // （applied:true，'self' 属 NON_TRANSITIONING 旁路，to===from 表内合法，不污染 conformance 口径）。
-    // reasonToString（ISSUE-011 F1 先例）防 toString 抛异常击穿 fallback；JSON.stringify 转义换行
-    // 防 LLM 输出伪造日志行（同 escalate 分支先例）。
-    const errText = reasonToString(err)
-    console.error('[decision-fallback] getOrchestratorDecision 失败，回退直连:', JSON.stringify(errText))
-    sendEvent({ agentId: 'orchestrator', type: 'text', content: '[回退] 决策解析失败，本次由 Orchestrator 直连处理' })
-    const state = stateFromSession(sessionPhase.phase, sessionPhase.phaseStep)
-    const fallbackEntry: DecisionTraceEntry = {
-      decisionPoint: 'decision-fallback',
-      inputState: { phase: sessionPhase.phase, phaseStep: sessionPhase.phaseStep, state },
-      llmProposal: { action: 'self', target: null, targets: null, reason: `决策解析失败回退: ${errText.slice(0, 200)}` },
-      corrections: [],
-      validation: { passed: false, validator: 'decision-fallback', reason: errText.slice(0, 200) },
-      actualTransition: { from: state, to: state, action: 'self', applied: true, escalated: false },
-    }
-    // appendDecisionTrace 契约：写库异常/重试超限返回 null 不抛——失败即回退无 trace，不阻断直连
-    await appendDecisionTrace(sessionId, sessionPhase.decisionTrace, fallbackEntry)
-    await handleOrchestratorChat(message, sessionId, sendEvent, agents)
-    return
-  }
-
-  // 决策是长调用；返回后先检查取消，取消后绝不派发 handler。
-  if (isSessionCancelled(sessionId)) {
-    sendStopped(sendEvent)
-    return
-  }
-
-  // P3: LLM 提议原始返回（getOrchestratorDecision 快照，供 trace 的"它想干嘛"——纠正/守卫改动的是副本）
-  const llmProposal: DecisionTraceEntry['llmProposal'] = {
-    action: decision.action,
-    target: decision.target,
-    targets: decision.targets,
-    reason: decision.reason,
-  }
-  // P3: 被否决的备选（规范化纠正 + 业务守卫 redirect 都记；旁路 delegate 只补 reason 不改 action，不算纠正）
-  const corrections: Array<{ from: string; to: string; reason: string }> = []
-
   const state = stateFromSession(sessionPhase.phase, sessionPhase.phaseStep)
-  // P5 受控实验：OFF 开关只关 enforcement，不关 trace。跳过纠正+守卫，转移校验用 override，
+  // P5 受控实验：OFF 开关只关 enforcement，不关 trace。跳过前置直通与纠正+守卫，转移校验用 override，
   // trace 块照常记录（validator:'experiment-off'，表外 inTable:false → applied:false）。
   const experimentOff = isExperimentOff()
 
+  let decision: { action: string; target?: string | null; targets?: string[] | null; message: string; reason: string }
+  let orchSessionId: string | undefined
+  let directRouted = false
+
+  // 确定性前置直通：界面按钮或明确指令（确认需求 / 确认执行 / 继续执行）在满足状态机前提时
+  // 0 延迟直接路由，不再先绕道 getOrchestratorDecision 让 LLM 猜一遍。
   if (!experimentOff) {
-    // Hybrid 规范化纠正（3 条）：命中 -> redirect 到合法 action（不静默，附 reason）
-    const correction = canonicalCorrect(state, decision.action, history)
-    if (correction) {
-      corrections.push({ from: decision.action, to: correction.redirect, reason: `规范化纠正: ${decision.reason}` })
-      decision = { ...decision, action: correction.redirect, reason: `${decision.reason}（规范化纠正 -> ${correction.redirect}）` }
-    }
-
-    // P2 idle→execute 确定性闸门（决定 3）：idle 态跳步执行需过 idleExecuteGate（有任务且全非代码），
-    // 否则回对齐拆解——跳步不是"LLM 说简单就简单"。非 idle 态保留 0-task 守卫（补拆，T5）。
-    if (decision.action === 'execute') {
-      const tasks = await prisma.task.findMany({ where: { sessionId }, select: { description: true, declaredFiles: true } })
-      const hasCodeTask = tasks.some(t => isCodeTask({ description: t.description, declaredFiles: parseDeclaredFiles(t.declaredFiles) }))
-      if (state === 'idle' ? !idleExecuteGate(tasks.length, hasCodeTask) : tasks.length === 0) {
-        const reason = state === 'idle' ? '确定性闸门：需先对齐拆解' : '尚无任务，需架构师先拆解'
-        corrections.push({ from: 'execute', to: 'align_decompose', reason })
-        decision = { ...decision, action: 'align_decompose', reason }
-      }
-    }
-
-    // 显式执行意图入口（收敛后）：LLM 可能把「继续执行 / 确认执行」判成 self/delegate/align_*；
-    // 只要不在 idle/align_pm 且存在待执行或可增量续跑的瞬时失败任务，由确定性表直接纠正为 execute。
     const explicitIntent = classifyExplicitIntent(message)
-    if (
+    if (explicitIntent === 'confirm_requirements' && state === 'align_pm') {
+      const decomposeAllowed = applyTransition(state, 'align_decompose').ok
+      const direct = resolveExplicitIntentAction(explicitIntent, {
+        state,
+        pendingTasks: 0,
+        executeTransitionAllowed: false,
+        decomposeTransitionAllowed: decomposeAllowed,
+      })
+      if (direct) {
+        decision = { action: direct.action, target: null, targets: null, message, reason: direct.reason }
+        directRouted = true
+      }
+    } else if (
       (explicitIntent === 'resume_execution' || explicitIntent === 'confirm_execution')
-      && decision.action !== 'execute'
       && state !== 'idle'
+      && state !== 'align_pm'
     ) {
       const executeAllowed = applyTransition(state, 'execute').ok
       if (executeAllowed) {
@@ -167,40 +96,128 @@ export async function handleOrchestratorDecision(
               && !!classifyTransientRuntimeFailure(lastTraceErrorMessage(t.trace)),
           ).length
         }
-        const override = resolveExplicitIntentAction(explicitIntent, {
+        const direct = resolveExplicitIntentAction(explicitIntent, {
           state,
           pendingTasks: pendingTaskCount,
           recoverableFailedTasks,
           executeTransitionAllowed: executeAllowed,
         })
-        if (override) {
-          corrections.push({ from: decision.action, to: override.action, reason: override.reason })
-          decision = { ...decision, action: override.action, reason: override.reason }
+        if (direct) {
+          decision = { action: direct.action, target: null, targets: null, message, reason: direct.reason }
+          directRouted = true
         }
+      }
+    }
+  }
+
+  let history: Array<{ role: string; rawContent: string; agentId?: string | null }> = []
+  if (!directRouted) {
+    sendEvent({ agentId: 'orchestrator', type: 'status', content: '思考中...' })
+    history = await prisma.message.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' }, include: { attachments: true } })
+    const context = buildContextFromHistory(history)
+
+    try {
+      const result = await getOrchestratorDecision(
+        message,
+        agents.map(a => ({ name: a.name, expertise: a.expertise, platform: a.platform })),
+        context,
+        workDir,
+        permissionMode,
+        sessionId,
+      )
+      decision = result.decision
+      orchSessionId = result.sessionId
+    } catch (err) {
+      // 取消导致的进程被杀会以错误形式返回；停止语义优先于错误提示/回退。
+      if (isSessionCancelled(sessionId)) {
+        sendStopped(sendEvent)
+        return
+      }
+      if (err instanceof TimeoutError) {
+        console.error('[TIMEOUT] getOrchestratorDecision')
+        sendEvent({ agentId: 'orchestrator', type: 'error', content: 'Orchestrator 决策超时，请重试' })
+        return
+      }
+      // ISSUE-028: 决策失败不允许静默回退——console.error 透传原始错误（parseJSON 截断文本在内）、
+      // 告知用户、记一条回退 trace。回退 = 代码接管为 self 直连，与正常 self 决策同构记录
+      // （applied:true，'self' 属 NON_TRANSITIONING 旁路，to===from 表内合法，不污染 conformance 口径）。
+      // reasonToString（ISSUE-011 F1 先例）防 toString 抛异常击穿 fallback；JSON.stringify 转义换行
+      // 防 LLM 输出伪造日志行（同 escalate 分支先例）。
+      const errText = reasonToString(err)
+      console.error('[decision-fallback] getOrchestratorDecision 失败，回退直连:', JSON.stringify(errText))
+      sendEvent({ agentId: 'orchestrator', type: 'text', content: '[回退] 决策解析失败，本次由 Orchestrator 直连处理' })
+      const fallbackEntry: DecisionTraceEntry = {
+        decisionPoint: 'decision-fallback',
+        inputState: { phase: sessionPhase.phase, phaseStep: sessionPhase.phaseStep, state },
+        llmProposal: { action: 'self', target: null, targets: null, reason: `决策解析失败回退: ${errText.slice(0, 200)}` },
+        corrections: [],
+        validation: { passed: false, validator: 'decision-fallback', reason: errText.slice(0, 200) },
+        actualTransition: { from: state, to: state, action: 'self', applied: true, escalated: false },
+      }
+      // appendDecisionTrace 契约：写库异常/重试超限返回 null 不抛——失败即回退无 trace，不阻断直连
+      await appendDecisionTrace(sessionId, sessionPhase.decisionTrace, fallbackEntry)
+      await handleOrchestratorChat(message, sessionId, sendEvent, agents)
+      return
+    }
+  }
+
+  // 决策是长调用；返回后先检查取消，取消后绝不派发 handler。
+  if (isSessionCancelled(sessionId)) {
+    sendStopped(sendEvent)
+    return
+  }
+
+  // P3: 提议快照（供 trace 还原决策起点——纠正/守卫改动的是副本）
+  const llmProposal: DecisionTraceEntry['llmProposal'] = {
+    action: decision!.action,
+    target: decision!.target,
+    targets: decision!.targets,
+    reason: decision!.reason,
+  }
+  // P3: 被否决的备选（规范化纠正 + 业务守卫 redirect 都记；旁路 delegate 只补 reason 不改 action，不算纠正）
+  const corrections: Array<{ from: string; to: string; reason: string }> = []
+
+  if (!experimentOff && !directRouted) {
+    // Hybrid 规范化纠正（3 条）：命中 -> redirect 到合法 action（不静默，附 reason）
+    const correction = canonicalCorrect(state, decision!.action, history)
+    if (correction) {
+      corrections.push({ from: decision!.action, to: correction.redirect, reason: `规范化纠正: ${decision!.reason}` })
+      decision = { ...decision!, action: correction.redirect, reason: `${decision!.reason}（规范化纠正 -> ${correction.redirect}）` }
+    }
+
+    // P2 idle→execute 确定性闸门（决定 3）：idle 态跳步执行需过 idleExecuteGate（有任务且全非代码），
+    // 否则回对齐拆解——跳步不是"LLM 说简单就简单"。非 idle 态保留 0-task 守卫（补拆，T5）。
+    if (decision!.action === 'execute') {
+      const tasks = await prisma.task.findMany({ where: { sessionId }, select: { description: true, declaredFiles: true } })
+      const hasCodeTask = tasks.some(t => isCodeTask({ description: t.description, declaredFiles: parseDeclaredFiles(t.declaredFiles) }))
+      if (state === 'idle' ? !idleExecuteGate(tasks.length, hasCodeTask) : tasks.length === 0) {
+        const reason = state === 'idle' ? '确定性闸门：需先对齐拆解' : '尚无任务，需架构师先拆解'
+        corrections.push({ from: 'execute', to: 'align_decompose', reason })
+        decision = { ...decision!, action: 'align_decompose', reason }
       }
     }
 
     // P9-乙 序列闸门（spec v3.1）：idle 态过早 done 且零任务 → redirect 补走拆解。
     // 插入约束（F6）：canonicalCorrect 之后、与 idleExecuteGate 同层；OFF 大开关下整块跳过。
     // 【审查 A 必补】redirect 目标表内断言（F6 条款落地，防未来 TRANSITIONS 改动后静默落 escalate）：
-    if (isSeqgateOn() && decision.action === 'done' && state === 'idle') {
+    if (isSeqgateOn() && decision!.action === 'done' && state === 'idle') {
       const taskCount = await prisma.task.count({ where: { sessionId } })
-      if (idlePrematureDoneGate(state, decision.action, taskCount)) {
+      if (idlePrematureDoneGate(state, decision!.action, taskCount)) {
         // F6 断言：目标必须在当前态 TRANSITIONS 表内（表外落 escalate 属 fail-closed 但污染实验）
         console.assert(applyTransition('idle', 'align_decompose').ok, 'seqgate redirect 目标必须表内合法')
         const reason = `序列闸门：会话尚无任务，需先对齐拆解（当前 ${taskCount} 任务）`
         corrections.push({ from: 'done', to: 'align_decompose', reason })
-        decision = { ...decision, action: 'align_decompose', reason }
+        decision = { ...decision!, action: 'align_decompose', reason }
       }
     }
 
     // done 业务守卫（§5.1: exec→done 需 allDone，allDone = 全部 completed|blocked）：
     // exec 态还有未完成任务（含 failed）-> 不关闭会话，redirect execute 继续执行/提示收尾
-    if (decision.action === 'done' && state === 'exec') {
+    if (decision!.action === 'done' && state === 'exec') {
       const unfinished = await prisma.task.count({ where: { sessionId, status: { notIn: ['completed', 'blocked'] } } })
       if (unfinished > 0) {
         corrections.push({ from: 'done', to: 'execute', reason: `还有 ${unfinished} 个未完成任务，继续执行` })
-        decision = { ...decision, action: 'execute', reason: `还有 ${unfinished} 个未完成任务，继续执行` }
+        decision = { ...decision!, action: 'execute', reason: `还有 ${unfinished} 个未完成任务，继续执行` }
       } else {
         // §5.3 + 收尾批次：聊天入口也必须应用 VERIFY_RESULT 完成门禁。
         // 只看 status=completed 会让缺少合法标记的旧验证结果直接写 done。
@@ -214,20 +231,21 @@ export async function handleOrchestratorDecision(
             ? '系统验证任务尚未执行（等待上游任务）'
             : '系统验证未通过或缺少合法的 VERIFY_RESULT 标记'
           corrections.push({ from: 'done', to: 'execute', reason })
-          decision = { ...decision, action: 'execute', reason }
+          decision = { ...decision!, action: 'execute', reason }
         }
       }
     }
 
     // Delegate in execution with pending tasks: keep a visible reason; explicit
-    // 「继续执行/确认执行」 is already overridden deterministically above.
-    if (decision.action === 'delegate') {
+    // 「继续执行/确认执行」 is already direct-routed deterministically above.
+    if (decision!.action === 'delegate') {
       const pendingTasks = await prisma.task.count({ where: { sessionId, status: 'pending' } })
       if (pendingTasks > 0) {
-        decision = { ...decision, reason: `${decision.reason}（另有${pendingTasks}个待执行任务）` }
+        decision = { ...decision!, reason: `${decision!.reason}（另有${pendingTasks}个待执行任务）` }
       }
     }
   }
+  decision = decision!
 
   // 转移合法性校验（纠正 + 业务守卫之后）：P5 OFF 时用 override（bypass 恒 ok，表外保持当前态不 escalate，
   // 旁路 action 不转 phase 走原 handler）；ON 时走原 applyTransition 语义，真非法 -> escalate（不静默，学 CrewAI 反面）
@@ -246,7 +264,7 @@ export async function handleOrchestratorDecision(
   const offBypass = experimentOff && transition.ok && 'inTable' in transition
   const offInTable = offBypass ? transition.inTable : true
   const traceEntry: DecisionTraceEntry = {
-    decisionPoint: 'handleOrchestratorDecision',
+    decisionPoint: directRouted ? 'explicit-intent-direct' : 'handleOrchestratorDecision',
     inputState: { phase: sessionPhase.phase, phaseStep: sessionPhase.phaseStep, state },
     llmProposal,
     corrections,
@@ -449,7 +467,7 @@ export async function handleMentionAllDiscussion(
     sendStopped(sendEvent)
     return
   }
-  sendEvent({ agentId: 'orchestrator', type: 'status', content: '开始多轮讨论...' })
+  sendEvent({ agentId: 'orchestrator', type: 'status', content: '成员正在依次回复...' })
   await runMultiAgentDiscussion(
     agents.map(a => a.name),
     message,
@@ -508,6 +526,5 @@ export async function handleDirectAgentChat(
   }
 
   const savedMsg = await prisma.message.create({ data: { role: 'agent', rawContent: result, sessionId, agentId: agent.name } })
-  const { quality } = await reviewResult(result, message, sessionId, sendEvent)
-  sendEvent({ agentId: agent.name, type: 'done', content: result, messageId: savedMsg?.id, data: { quality } })
+  sendEvent({ agentId: agent.name, type: 'done', content: result, messageId: savedMsg?.id })
 }

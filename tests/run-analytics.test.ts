@@ -301,4 +301,13 @@ describe('UI de-AI-slop & icon hygiene guards', () => {
     expect(card).not.toContain("'🔄'")
     expect(card).not.toContain("'✅'")
   })
+
+  it('removes blocking LLM recommendation from CreateGroupDialog and deduplicates /projects in AppSidebar', () => {
+    const dialog = read('src/components/create-group-dialog.tsx')
+    expect(dialog).not.toContain('/api/sessions/recommend-agents')
+    expect(dialog).toContain('DEFAULT_CORE_ROLE_NAMES')
+
+    const sidebar = read('src/components-v2/app-sidebar.tsx')
+    expect(sidebar).not.toContain('href: "/projects"')
+  })
 })

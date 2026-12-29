@@ -1118,4 +1118,46 @@ describe('P3 #12 — phase transition returns checked in alignment handlers', ()
       expect.objectContaining({ type: 'awaiting_user_input', content: 'agent_qa' }),
     )
   })
+
+  it('handleAgentQA: 只询问领了任务的成员，且容错「无问题。」等客套回复不卡死问答态', async () => {
+    const { isAgentNoQuestionReply } = await import('@/lib/services/alignment/agent-qa')
+    expect(isAgentNoQuestionReply('无问题')).toBe(true)
+    expect(isAgentNoQuestionReply('无问题。')).toBe(true)
+    expect(isAgentNoQuestionReply('**方案很清晰，没有问题！**')).toBe(true)
+    expect(isAgentNoQuestionReply('No questions.')).toBe(true)
+    expect(isAgentNoQuestionReply('[问答超时]')).toBe(true)
+    expect(isAgentNoQuestionReply('接口字段名需要用 snake_case 吗？')).toBe(false)
+    expect(isAgentNoQuestionReply('请确认需要支持导出 CSV 还是 Excel')).toBe(false)
+
+    clearSessionCancel('sess-qa-filtered')
+    const mixedAgents = [
+      { id: 'ag-fe', name: '前端工程师', systemPrompt: 'fe', platform: 'claude-code', expertise: 'fe', model: '', baseUrl: '', apiKey: '', tools: '[]' },
+      { id: 'ag-ui', name: 'UI 设计师', systemPrompt: 'ui', platform: 'claude-code', expertise: 'ui', model: '', baseUrl: '', apiKey: '', tools: '[]' },
+    ]
+    mocks.mockSessionFindUnique.mockResolvedValue({
+      phase: 'alignment',
+      phaseStep: 'architect_plan',
+      decisionTrace: null,
+      projectDir: '',
+      permissionMode: 'default',
+    })
+    mocks.mockSessionUpdateMany.mockResolvedValue({ count: 1 })
+    mocks.mockMessageFindMany.mockResolvedValue([{ role: 'user', rawContent: '做个网站' }])
+    // Only ag-fe has an assigned task; ag-ui should NOT be invoked.
+    mocks.mockTaskFindMany.mockResolvedValueOnce([{ assignedAgentId: 'ag-fe' }])
+    mocks.mockExecuteSingleAgent.mockResolvedValueOnce({ result: '方案很清晰，无问题。' })
+    // Subsequent transitionToExecution reads tasks — return empty to stop cleanly
+    mocks.mockTaskFindMany.mockResolvedValue([])
+
+    await handleAgentQA('做个网站', 'sess-qa-filtered', mixedAgents, mocks.mockSendEvent)
+
+    expect(mocks.mockExecuteSingleAgent).toHaveBeenCalledTimes(1)
+    expect(mocks.mockExecuteSingleAgent.mock.calls[0][0].name).toBe('前端工程师')
+    expect(mocks.mockSendEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'awaiting_user_input', content: 'agent_qa' }),
+    )
+    expect(mocks.mockSendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'text', content: expect.stringContaining('无疑问') }),
+    )
+  })
 })

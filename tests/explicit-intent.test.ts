@@ -3,12 +3,16 @@ import {
   classifyExplicitIntent,
   isCreateAgentIntent,
   isExplicitConfirmExecutionIntent,
+  isExplicitConfirmRequirementsIntent,
   isExplicitResumeExecutionIntent,
   resolveExplicitIntentAction,
 } from '@/lib/services/explicit-intent'
 import { isExplicitPlanApproval } from '@/lib/services/alignment/plan-protocol'
 import { PLAN_APPROVE_BUTTON_LABEL } from '@/components/chat/plan-confirm-card'
-import { RESUME_EXECUTION_BUTTON_LABEL } from '@/components/chat/context-action-bar'
+import {
+  CONFIRM_REQUIREMENTS_PROMPT,
+  RESUME_EXECUTION_BUTTON_LABEL,
+} from '@/components/chat/context-action-bar'
 
 describe('Phase 2.10 P0: explicit intent classifier', () => {
   it('classifies create-agent intents while rejecting business app development prompts', () => {
@@ -43,10 +47,34 @@ describe('Phase 2.10 P0: explicit intent classifier', () => {
     expect(isExplicitPlanApproval(PLAN_APPROVE_BUTTON_LABEL)).toBe(true)
     expect(classifyExplicitIntent(PLAN_APPROVE_BUTTON_LABEL)).toBe('confirm_execution')
     expect(classifyExplicitIntent(RESUME_EXECUTION_BUTTON_LABEL)).toBe('resume_execution')
+    expect(classifyExplicitIntent(CONFIRM_REQUIREMENTS_PROMPT)).toBe('confirm_requirements')
+    expect(isExplicitConfirmRequirementsIntent('确认需求')).toBe(true)
+    expect(isExplicitConfirmRequirementsIntent('需求没问题，开始拆解')).toBe(true)
+    expect(isExplicitConfirmRequirementsIntent('确认需求吗？')).toBe(false)
+    expect(isExplicitConfirmRequirementsIntent('不确认需求，还要改一下')).toBe(false)
   })
 })
 
 describe('Phase 2.10 P0: deterministic explicit-intent action table', () => {
+  it('routes confirm_requirements in align_pm directly to align_decompose', () => {
+    expect(resolveExplicitIntentAction('confirm_requirements', {
+      state: 'align_pm',
+      pendingTasks: 0,
+      executeTransitionAllowed: false,
+      decomposeTransitionAllowed: true,
+    })).toEqual({
+      action: 'align_decompose',
+      reason: expect.stringContaining('显式确认需求意图'),
+    })
+
+    expect(resolveExplicitIntentAction('confirm_requirements', {
+      state: 'idle',
+      pendingTasks: 0,
+      executeTransitionAllowed: false,
+      decomposeTransitionAllowed: true,
+    })).toBeNull()
+  })
+
   it('redirects to execute only when pending tasks exist and the state machine allows execute', () => {
     expect(resolveExplicitIntentAction('resume_execution', {
       state: 'exec', pendingTasks: 2, executeTransitionAllowed: true,

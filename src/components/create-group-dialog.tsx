@@ -40,6 +40,14 @@ const PLATFORM_LABELS: Record<string, string> = {
   codex: 'Codex',
 }
 
+const DEFAULT_CORE_ROLE_NAMES = new Set(['架构师', '前端工程师', '后端工程师', '测试工程师'])
+
+function pickDefaultAgentIds(agents: Agent[]): Set<string> {
+  const coreIds = agents.filter(a => DEFAULT_CORE_ROLE_NAMES.has(a.name)).map(a => a.id)
+  if (coreIds.length > 0) return new Set(coreIds)
+  return new Set(agents.map(a => a.id))
+}
+
 export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }: Props) {
   const [step, setStep] = useState<'describe' | 'select' | 'creating'>('describe')
   const [taskDesc, setTaskDesc] = useState('')
@@ -50,10 +58,8 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
   const [recentDirs, setRecentDirs] = useState<RecentDir[]>([])
   const [allAgents, setAllAgents] = useState<Agent[]>([])
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [recommendedIds, setRecommendedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [llmUnavailable, setLlmUnavailable] = useState(false)
 
   const selectedAgents = allAgents.filter(agent => selectedIds.has(agent.id))
   const effectivePermissionMode = resolveSessionPermissionMode(
@@ -69,9 +75,25 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
     } catch { /* ignore */ }
   }, [])
 
+  const fetchAgents = useCallback(async (): Promise<Agent[]> => {
+    try {
+      const res = await fetch('/api/agents')
+      const data = await res.json()
+      if (!res.ok || !Array.isArray(data)) return []
+      const selectable = (data as Agent[]).filter(a => a.name !== 'Orchestrator')
+      setAllAgents(selectable)
+      return selectable
+    } catch {
+      return []
+    }
+  }, [])
+
   useEffect(() => {
-    if (open) void fetchRecentDirs()
-  }, [open, fetchRecentDirs])
+    if (open) {
+      void fetchRecentDirs()
+      void fetchAgents()
+    }
+  }, [open, fetchRecentDirs, fetchAgents])
 
   useEffect(() => {
     if (open) {
@@ -93,35 +115,28 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
       setPermissionMode('default')
       setAutoSendPrompt(true)
       setSelectedIds(new Set())
-      setRecommendedIds(new Set())
       setError('')
-      setLlmUnavailable(false)
     }
   }, [open])
 
   const handleNext = async () => {
     if (!taskDesc.trim()) return
-    setLoading(true)
     setError('')
-    try {
-      const res = await fetch('/api/sessions/recommend-agents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ taskDescription: taskDesc }),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || '推荐失败')
-      setAllAgents(data.allAgents || [])
-      setLlmUnavailable(data.llmUnavailable || false)
-      const recIds = new Set<string>(data.recommendedIds || [])
-      setRecommendedIds(recIds)
-      setSelectedIds(new Set(recIds))
-      setStep('select')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '推荐智能体失败')
-    } finally {
-      setLoading(false)
+    let agents = allAgents
+    if (agents.length === 0) {
+      setLoading(true)
+      try {
+        agents = await fetchAgents()
+      } finally {
+        setLoading(false)
+      }
     }
+    if (agents.length === 0) {
+      setError('未读取到可用智能体，请检查服务状态后重试')
+      return
+    }
+    setSelectedIds(prev => (prev.size > 0 ? prev : pickDefaultAgentIds(agents)))
+    setStep('select')
   }
 
   const toggleAgent = (id: string) => {
@@ -201,7 +216,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
 
         {step === 'describe' && (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">描述你的需求，系统会推荐合适的智能体组合。</p>
+            <p className="text-sm text-muted-foreground">描述你想完成的需求，下一步可调整参与角色。</p>
             {showFlowGuide && (
               <div className="rounded-xl border border-border bg-secondary/40 p-3">
                 <div className="flex items-start justify-between gap-2">
@@ -318,25 +333,18 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
                 type="button"
                 className="text-xs text-muted-foreground hover:text-foreground transition-colors"
                 onClick={async () => {
-                  setLoading(true)
-                  try {
-                    const res = await fetch('/api/agents')
-                    const agents = await res.json()
-                    setAllAgents(Array.isArray(agents) ? agents : [])
-                    setSelectedIds(new Set())
-                    setRecommendedIds(new Set())
-                    setStep('select')
-                  } finally {
-                    setLoading(false)
-                  }
+                  setError('')
+                  const agents = allAgents.length > 0 ? allAgents : await fetchAgents()
+                  setSelectedIds(pickDefaultAgentIds(agents))
+                  setStep('select')
                 }}
               >
-                手动选择智能体 →
+                跳过需求，直接选角色 →
               </button>
               <div className="flex gap-2">
                 <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
                 <Button onClick={handleNext} disabled={!taskDesc.trim() || loading}>
-                  {loading ? '分析中...' : '下一步'}
+                  {loading ? '加载中...' : '下一步'}
                 </Button>
               </div>
             </div>
@@ -345,14 +353,9 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
 
         {step === 'select' && (
           <div className="space-y-4">
-            {llmUnavailable && (
-              <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 p-2.5 rounded-xl">
-                暂未启用自动推荐模型，已默认选中全部智能体，你可以按需勾选。
-              </p>
-            )}
             <div className="flex items-center justify-between">
               <p className="text-sm text-muted-foreground">
-                已选 {selectedIds.size}/{allAgents.length} 个智能体
+                已选 {selectedIds.size}/{allAgents.length} 个角色（默认勾选核心研发角色）
               </p>
               <Button variant="ghost" size="sm" onClick={toggleAll}>
                 {selectedIds.size === allAgents.length ? '取消全选' : '全选'}
@@ -363,7 +366,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
               {allAgents.map(agent => {
                 const style = getAgentStyle(agent.name, agent.accentColor)
                 const isSelected = selectedIds.has(agent.id)
-                const isRecommended = recommendedIds.has(agent.id)
+                const isCore = DEFAULT_CORE_ROLE_NAMES.has(agent.name)
                 const platformLabel = PLATFORM_LABELS[agent.platform] || agent.platform
                 return (
                   <div
@@ -388,8 +391,8 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium text-sm">{agent.name}</span>
-                        {isRecommended && (
-                          <Badge variant="secondary" className="text-xs bg-primary/15 text-primary border-0">推荐</Badge>
+                        {isCore && (
+                          <Badge variant="secondary" className="text-xs bg-primary/12 text-primary border-0">核心</Badge>
                         )}
                         {platformLabel && (
                           <Badge variant="outline" className="text-xs text-muted-foreground border-border">

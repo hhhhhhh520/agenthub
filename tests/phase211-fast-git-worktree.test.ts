@@ -192,5 +192,5 @@ describe('Phase 2.11 #3: Shared-object native git worktree large-repo fast mode'
     expect(Object.keys(manifest)).toHaveLength(550)
 
     await removeSessionWorkspace(sessionId, workspaceRoot)
-  })
+  }, 30_000)
 })

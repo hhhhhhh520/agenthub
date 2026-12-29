@@ -161,8 +161,8 @@ export default function SessionTracePage({ params }: { params: Promise<{ id: str
                     <span className="font-mono text-xs text-muted-foreground">#{i + 1}</span>
                     {safeText(e.ts) && <span className="font-mono text-xs text-muted-foreground">{safeText(e.ts)}</span>}
                     {dp && (
-                      <Badge className={dp === "handleOrchestratorDecision" ? "bg-primary/12 text-primary" : dp === "decision-fallback" ? "bg-amber-500/15 text-amber-800 dark:text-amber-300" : "bg-muted text-muted-foreground"}>
-                        {dp === "handleOrchestratorDecision" ? "模型决策" : dp === "transitionPhase" ? "系统推进" : dp === "decision-fallback" ? "异常回退" : dp}
+                      <Badge className={dp === "handleOrchestratorDecision" || dp === "explicit-intent-direct" ? "bg-primary/12 text-primary" : dp === "decision-fallback" ? "bg-amber-500/15 text-amber-800 dark:text-amber-300" : "bg-muted text-muted-foreground"}>
+                        {dp === "handleOrchestratorDecision" ? "模型决策" : dp === "explicit-intent-direct" ? "快捷直通" : dp === "transitionPhase" ? "系统推进" : dp === "decision-fallback" ? "异常回退" : dp}
                       </Badge>
                     )}
                     {outcomeBadge(e, violation)}

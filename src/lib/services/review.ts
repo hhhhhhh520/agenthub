@@ -230,12 +230,12 @@ export async function runMultiAgentDiscussion(
     return
   }
 
-  sendEvent({ agentId: 'orchestrator', type: 'status', content: `${agentNames.join('、')} 讨论中...` })
+  sendEvent({ agentId: 'orchestrator', type: 'status', content: `${agentNames.join('、')} 回复中...` })
 
   const opinions = await runDiscussion(
     topic,
     discussionAgents,
-    3,
+    1,
     (agentName, chunk) => {
       // ISSUE-003:过滤 CLI 适配器的 status 噪音(completed/retrying...),
       // 防止泄漏进前端 streaming 文本(与 review.ts 其他路径的过滤一致)
@@ -264,6 +264,5 @@ export async function runMultiAgentDiscussion(
       sessionId,
     },
   })
-  const { quality: discQuality } = await reviewResult(summary, topic, sessionId, sendEvent, undefined, undefined)
-  sendEvent({ agentId: 'orchestrator', type: 'done', content: summary, messageId: savedSummary?.id, data: { quality: discQuality } })
+  sendEvent({ agentId: 'orchestrator', type: 'done', content: summary, messageId: savedSummary?.id })
 }

@@ -110,20 +110,21 @@ describe('runMultiAgentDiscussion', () => {
     expect(mockRunDiscussion).not.toHaveBeenCalled()
   })
 
-  it('calls runDiscussion with matching agents', async () => {
+  it('calls runDiscussion with matching agents (default 1 round) without redundant reviewResult', async () => {
     await runMultiAgentDiscussion(['PM', '架构师'], 'topic', 's1', agents, sendEvent)
-    // ISSUE-003 后:不传 workDir(讨论无 MCP),但传 sessionId 作进程隔离维度
+    // ISSUE-003 后:不传 workDir(讨论无 MCP),但传 sessionId 作进程隔离维度；默认单轮发言不跑冗余质检
     expect(mockRunDiscussion).toHaveBeenCalledWith(
       'topic',
       expect.arrayContaining([
         expect.objectContaining({ name: 'PM' }),
         expect.objectContaining({ name: '架构师' }),
       ]),
-      3,
+      1,
       expect.any(Function),
       's1',
       undefined
     )
+    expect(mockExecuteSingleAgent).not.toHaveBeenCalled()
   })
 
   it('passes workDir to runDiscussion when the chat route provides it', async () => {
@@ -131,7 +132,7 @@ describe('runMultiAgentDiscussion', () => {
     expect(mockRunDiscussion).toHaveBeenCalledWith(
       'topic',
       expect.any(Array),
-      3,
+      1,
       expect.any(Function),
       's1',
       '/project'

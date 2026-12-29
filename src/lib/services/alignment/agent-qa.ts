@@ -1,6 +1,6 @@
 /**
- * Alignment step 3 (`align_qa`): parallel clarifying Q&A across role agents,
- * auto-advancing into execution when no agent has questions.
+ * Alignment step 3 (`align_qa`): parallel clarifying Q&A across assigned task
+ * agents, auto-advancing into execution when no agent has questions.
  */
 import { prisma } from '@/lib/db'
 import { executeSingleAgent, callLLMForAnalysis } from '@/lib/orchestrator'
@@ -13,6 +13,36 @@ import type { SendEvent } from '../review'
 import { sendStopped } from './plan-protocol'
 import { resolveAlignmentWorkDir } from './work-dir'
 import { transitionToExecution } from './execution-entry'
+
+const NO_QUESTION_EXACT_RE = /^(?:无问题|没有问题|暂无问题|无疑问|没有疑问|暂无疑问|无需澄清|无补充|无异议|没问题|ok|lgtm|none|no\s+questions?(?:\s+at\s+this\s+time)?)$/i
+const NO_QUESTION_SHORT_TAIL_RE = /(?:方案(?:很)?(?:清晰|明确|合理|完善|完整)?[，,、\s]*)?(?:目前|暂时|我这边|本角色|当前)?(?:无问题|没有问题|暂无问题|无疑问|没有疑问|暂无疑问|无需澄清|无异议|no\s+questions?)$/i
+const QA_SYSTEM_SKIP_MARKERS = new Set(['[已停止]', '[问答超时]', '[问答失败]'])
+
+/**
+ * Tolerant check for "agent has no clarifying questions" replies so polite
+ * punctuation ("无问题。") or brief confirmations ("方案清晰，无问题。") do not
+ * deadlock alignment in `agent_qa`.
+ */
+export function isAgentNoQuestionReply(raw: string): boolean {
+  const trimmed = (raw || '').trim()
+  if (!trimmed) return true
+  if (QA_SYSTEM_SKIP_MARKERS.has(trimmed)) return true
+  // Real questions normally include a question mark — never swallow them.
+  if (/[？?]/.test(trimmed)) return false
+
+  // Strip surrounding markdown emphasis, quotes, and trailing Chinese/English punctuation.
+  const cleaned = trimmed
+    .replace(/^[*_`"'“”‘’「」【】\[\]()（）\s]+/, '')
+    .replace(/[*_`"'“”‘’「」【】\[\]()（）\s。！!.,;；]+$/, '')
+    .trim()
+  if (!cleaned) return true
+  if (NO_QUESTION_EXACT_RE.test(cleaned)) return true
+  // Allow short single-line confirmations ending in "无问题 / 没有疑问" (<= 40 chars).
+  if (cleaned.length <= 40 && !cleaned.includes('\n') && NO_QUESTION_SHORT_TAIL_RE.test(cleaned)) {
+    return true
+  }
+  return false
+}
 
 export async function handleAgentQA(
   message: string,
@@ -43,13 +73,38 @@ export async function handleAgentQA(
   const originalRequest = history.find(m => m.role === 'user')?.rawContent || ''
   const architectPlan = [...history].reverse().find(m => m.agentId === '架构师')?.rawContent || ''
 
-  sendEvent({ agentId: 'orchestrator', type: 'status', content: '多个 Agent 正在整理问题...' })
+  // Only ask agents that actually have tasks assigned in this session; avoids
+  // cold-starting idle members (e.g. UI 设计师 / 产品经理) for zero value.
+  let qaAgents = agents
+  if (typeof prisma.task?.findMany === 'function') {
+    try {
+      const assignedTasks = await prisma.task.findMany({
+        where: { sessionId },
+        select: { assignedAgentId: true },
+      })
+      const assignedIds = new Set(
+        assignedTasks
+          .map(t => t.assignedAgentId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+      )
+      if (assignedIds.size > 0) {
+        const matched = agents.filter(a => assignedIds.has(a.id))
+        if (matched.length > 0) {
+          qaAgents = matched
+        }
+      }
+    } catch {
+      // Fall back to full session agent list on query errors.
+    }
+  }
+
+  sendEvent({ agentId: 'orchestrator', type: 'status', content: '正在确认执行成员是否有疑问...' })
 
   const session = await prisma.session.findUnique({ where: { id: sessionId } })
   const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
 
   const results = await Promise.allSettled(
-    agents.map(async (agent) => {
+    qaAgents.map(async (agent) => {
       const prompt = buildAgentQuestionPrompt(agent.name, agent.expertise, originalRequest, architectPlan)
       try {
         const member = await prisma.sessionMember.findUnique({
@@ -86,7 +141,7 @@ export async function handleAgentQA(
   for (const r of results) {
     if (r.status === 'fulfilled') {
       const { agent, response } = r.value
-      if (response.trim() !== '无问题') {
+      if (!isAgentNoQuestionReply(response)) {
         questions.push({ agentName: agent.name, content: response })
       }
     }
@@ -104,7 +159,7 @@ export async function handleAgentQA(
     }
     sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'agent_qa' })
   } else {
-    sendEvent({ agentId: 'orchestrator', type: 'text', content: '所有 Agent 无疑问，开始执行...' })
+    sendEvent({ agentId: 'orchestrator', type: 'text', content: '所有执行成员无疑问，开始执行...' })
     await transitionToExecution(sessionId, agents, sendEvent, undefined, undefined, globalDeadline, { recordExecuteTrace: true })
   }
 }

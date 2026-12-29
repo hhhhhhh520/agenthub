@@ -450,7 +450,7 @@ describe('runDiscussion', () => {
     })
     const agents = [{ name: 'PM', systemPrompt: 'sp', platform: 'claude-code' }]
     const opinions = await runDiscussion('topic', agents, 1, vi.fn())
-    expect(opinions[0]).toContain('PM（第1轮）：Failed to authenticate') // 作为观点正常收集
+    expect(opinions[0]).toContain('PM：Failed to authenticate') // 作为观点正常收集
   })
 
   it('runs multiple rounds and collects opinions', async () => {

@@ -579,7 +579,7 @@ export async function executeSingleAgent(
 export async function runDiscussion(
   topic: string,
   agents: Array<{ name: string; systemPrompt: string; platform?: string; model?: string; baseUrl?: string; apiKey?: string }>,
-  maxRounds: number = 3,
+  maxRounds: number = 1,
   onChunk: (agentName: string, chunk: StreamChunk) => void,
   chatSessionId?: string,
   workDir?: string,
@@ -642,7 +642,8 @@ export async function runDiscussion(
         if (looksLikeCliSyntheticError(result)) {
           throw new Error(`[CLI 合成错误拦截] ${result.trim().slice(0, 200)}`)
         }
-        opinions.push(`${agent.name}（第${round}轮）：${result || EMPTY_RESPONSE}`)
+        const speakerPrefix = maxRounds <= 1 ? `${agent.name}：` : `${agent.name}（第${round}轮）：`
+        opinions.push(`${speakerPrefix}${result || EMPTY_RESPONSE}`)
       } catch (err) {
         if (err instanceof TimeoutError) {
           console.error('[TIMEOUT] runDiscussion', agent.name, 'round', round)
@@ -650,7 +651,8 @@ export async function runDiscussion(
         const skipMsg = err instanceof TimeoutError
           ? `[${agent.name} 讨论超时，已跳过]`
           : `[${agent.name} 讨论出错，已跳过：${reasonToString(err).slice(0, 160)}]`
-        opinions.push(`${agent.name}（第${round}轮）：${skipMsg}`)
+        const speakerPrefix = maxRounds <= 1 ? `${agent.name}：` : `${agent.name}（第${round}轮）：`
+        opinions.push(`${speakerPrefix}${skipMsg}`)
         onChunk(agent.name, { type: 'error', content: skipMsg })
       }
     }

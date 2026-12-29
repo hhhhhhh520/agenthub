@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation"
 import {
   Archive,
   ArchiveRestore,
-  ArrowRight,
   Bot,
   CheckSquare,
   FolderKanban,
@@ -325,7 +324,7 @@ export default function WorkspacePage() {
       {/* Stats cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Link
-          href="/projects"
+          href="/chat"
           className="rounded-2xl border border-border/80 bg-card p-5 hover:bg-accent/50 transition-colors shadow-[0_1px_2px_rgba(31,29,26,0.04)] dark:shadow-none"
         >
           <div className="flex items-center gap-3.5">
@@ -359,11 +358,6 @@ export default function WorkspacePage() {
       <div>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-medium">会话</h2>
-          <div className="flex items-center gap-2">
-            <Link href="/projects" className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1">
-              查看全部 <ArrowRight className="h-3 w-3" />
-            </Link>
-          </div>
         </div>
 
         <div className="mb-3 flex flex-wrap items-center gap-2">

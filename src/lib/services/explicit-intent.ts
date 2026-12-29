@@ -7,7 +7,12 @@
  */
 import type { Action, State } from '@/lib/contracts/state-machine-spec'
 
-export type ExplicitIntent = 'create_agent' | 'confirm_execution' | 'resume_execution' | null
+export type ExplicitIntent =
+  | 'create_agent'
+  | 'confirm_requirements'
+  | 'confirm_execution'
+  | 'resume_execution'
+  | null
 
 const SOFTWARE_CONTEXT_RE = /(?:前后端|前端|后端|数据库|接口|fastapi|flask|django|express|react|vue|vite|sqlite|pytest|vitest)/i
 const APP_ARTIFACT_SUFFIX_RE = /^\s*(?:["”'’）)]*\s*)?(?:web\s*)?(?:应用|网站|项目|系统|小程序|服务|页面|前端|后端|代码|仓库|app)\b/i
@@ -76,6 +81,13 @@ export function isCreateAgentIntent(message: string): boolean {
 
 const EXPLICIT_RESUME_EXECUTION_RE = /^(?:继续执行|继续|继续跑|断点继续(?:执行)?|恢复执行|开始执行|按计划执行|执行剩余任务|执行任务|resume|continue|execute)[\s，。！!]*$/i
 const EXPLICIT_CONFIRM_EXECUTION_RE = /^(?:确认(?:并)?(?:开始)?执行|确认开始|确认方案(?:并执行)?|确认无误|确认，?开始执行|同意(?:并)?(?:开始)?执行|批准(?:并)?(?:开始)?执行|approve|approved|confirm(?:\s+execution)?)[\s，。！!]*$/i
+const EXPLICIT_CONFIRM_REQUIREMENTS_RE = /^(?:确认需求(?:[，,\s]*(?:拆解方案|开始拆解|请由架构师拆解(?:架构)?方案(?:与可执行任务计划)?))?|需求(?:确认|没问题|无误)(?:[，,\s]*(?:拆解方案|请拆解|开始拆解))?|确认[，,\s]*拆解方案|直接拆解方案)[\s，。！!]*$/i
+
+export function isExplicitConfirmRequirementsIntent(message: string): boolean {
+  const text = (message || '').trim()
+  if (!text || /[？?]/.test(text)) return false
+  return EXPLICIT_CONFIRM_REQUIREMENTS_RE.test(text)
+}
 
 export function isExplicitResumeExecutionIntent(message: string): boolean {
   return EXPLICIT_RESUME_EXECUTION_RE.test((message || '').trim())
@@ -91,6 +103,7 @@ export function classifyExplicitIntent(message: string): ExplicitIntent {
   const text = message.trim()
   if (!text) return null
   if (isCreateAgentIntent(text)) return 'create_agent'
+  if (isExplicitConfirmRequirementsIntent(text)) return 'confirm_requirements'
   if (isExplicitConfirmExecutionIntent(text)) return 'confirm_execution'
   if (isExplicitResumeExecutionIntent(text)) return 'resume_execution'
   return null
@@ -103,18 +116,27 @@ export interface ExplicitIntentContext {
   recoverableFailedTasks?: number
   /** Whether the state machine permits `state + execute` (pure table check). */
   executeTransitionAllowed: boolean
+  /** Whether the state machine permits `state + align_decompose` (pure table check). */
+  decomposeTransitionAllowed?: boolean
 }
 
 /**
- * Deterministic action override table for explicit execution intents.
- * Only overrides when there is real pending/recoverable work, we are outside
- * `idle`/`align_pm` (never bypassing `idleExecuteGate`), and the state machine
- * allows entering execution; returns null otherwise so the normal decision stands.
+ * Deterministic action table for explicit user commands & UI action buttons.
+ * Runs BEFORE `getOrchestratorDecision` so button clicks bypass LLM routing
+ * with 0ms latency while remaining strictly bound by the state-machine table.
  */
 export function resolveExplicitIntentAction(
   intent: ExplicitIntent,
   ctx: ExplicitIntentContext,
 ): { action: Action; reason: string } | null {
+  if (intent === 'confirm_requirements') {
+    if (ctx.state !== 'align_pm') return null
+    if (!ctx.decomposeTransitionAllowed) return null
+    return {
+      action: 'align_decompose',
+      reason: '显式确认需求意图：进入架构师方案拆解',
+    }
+  }
   if (intent !== 'resume_execution' && intent !== 'confirm_execution') return null
   const runnableCount = ctx.pendingTasks + (ctx.recoverableFailedTasks ?? 0)
   if (runnableCount <= 0) return null
