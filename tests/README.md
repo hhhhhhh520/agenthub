@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-28）：**213 个测试文件（211 passed / 2 skipped）/ 1,888 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-28）：**216 个测试文件（214 passed / 2 skipped）/ 1,909 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -54,6 +54,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `run-ledger-and-queue.test.ts`、`project-memory.test.ts`、`api-session-memory.test.ts` — 阶段 B 运行时、记忆与接口：不可变 Run/Attempt 账本、ACP 用量提取（含非缓存/缓存读 Token 独立聚合）与预算熔断、90 分钟可配执行上限与持久队列租约回收、`GET /api/sessions/[id]/runs`、`GET/PUT/DELETE /api/sessions/[id]/memory`、项目级 `.agenthub/{MEMORY.md,skills/*.md}` 与外置跨会话排坑记忆
 - `accept-all.test.ts`、`mid-flight-steer.test.ts` — 一键拓扑 `Accept All`（脏工作区护栏、独立 Git 分支提交、首任务冲突删空分支、Proof 摘要 PR）与无锁运行中插话纠偏（持会话锁即时入队/撤回、`runId` 隔离、预算截断下 `<mid_flight_steer>` 保全）
 - `explicit-intent.test.ts`、`transient-failure.test.ts` — 显式创建 Agent / 继续执行 / 确认执行确定性 action 表（含 UI 审批/续跑按钮文案与 `isExplicitPlanApproval` 防漂移守卫）；运行期瞬时失败分类与非瞬时失败隔离
+- `phase211-external-mcp-and-monorepo.test.ts`、`phase211-lint-gate-and-reviewer.test.ts`、`phase211-fast-git-worktree.test.ts` — Phase 2.11 #1/#2/#3：外部 MCP 透传与安全护栏、`.agenthub/workspace.json` Worktree Setup 与 pnpm 离线硬链/2 级 `node_modules`、`turbo`/`nx`/`make` 放行、项目自带 Lint/Typecheck 硬门禁与合入前静态+独立只读 AI 审阅、共享对象原生 `git worktree` 大仓快速模式（含 550 文件自动切换）
 
 ### adapters（ACP / 进程生命周期 / 权限）
 
