@@ -131,6 +131,8 @@ done + ""                     → done
 
 `reviewResult` 调 Orchestrator LLM 检查单个 Agent 的输出质量；`needsCorrection` 时可自动重试（最多 `MAX_CORRECTION_RETRIES = 3`）。`delegateToAgent` 和 `runMultiAgentDiscussion` 也在这个文件里。
 
+> 注意：自 2026-12-29（`ebbf585` / `d6de952`）起，私聊、`@某人`、群聊讨论与 `delegateToAgent` 全部生产主链路均已停用 `reviewResult` 二次 500 字文本质检，仅保留函数导出供历史单测覆盖；代码任务质量由 `Proof of Done`、项目自带 Lint 硬门禁与独立只读审阅官保障。
+
 ### structured monitor（结构化监控）
 
 `structuredMonitorVerdict` 用代码信号与三态 diff（`audit_unavailable / no_change / changed`）判断任务是否“声称完成但没产出”：

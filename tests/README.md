@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-29）：**217 个测试文件（215 passed / 2 skipped）/ 1,919 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-29）：**217 个测试文件（215 passed / 2 skipped）/ 1,926 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -50,7 +50,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
 - `u14-blocked-upstream-rollback.test.ts`、`cross-stack-contract-and-skeleton.test.ts`、`runner-bus-semaphore.test.ts`
 - `plan-satisfiability.test.ts`、`shared-truth-and-prompt-budget.test.ts`、`architect-plan-persist.test.ts` — Phase 2.10 P0：验收命令可满足性（含存量已有文件 BFS 与 ≥600 行大文件模块化提示）/allowedScopes/`TASK_TOO_LARGE`/schema 默认 soft/32k 规格、全语言围栏架构落盘与多依赖水桶配额/`verify-*` 最低保底、预设角色去技术栈
-- `spec-requirements.test.ts`、`structured-result-channel.test.ts`、`browser-smoke.test.ts` — Phase 2.10 交付质量闭环：规格 `###`/编号 `##` 需求自动派生、MCP `submit_task_result` 独立通道与业务型 2B 确定性回退、真实无头浏览器布局/控制台验证（复现 B3-Go `.compare-tray` 出屏与 favicon 404）
+- `spec-requirements.test.ts`、`structured-result-channel.test.ts`、`browser-smoke.test.ts` — Phase 2.10 交付质量闭环：规格 `###`/编号 `##` 需求自动派生、MCP `submit_task_result` 独立通道（含 `verify-*` `verify_result: PASS|FAIL` 归一化与业务型 2B 确定性回退）、真实无头浏览器布局/控制台验证（复现 B3-Go `.compare-tray` 出屏与 favicon 404）
 - `run-ledger-and-queue.test.ts`、`project-memory.test.ts`、`api-session-memory.test.ts` — 阶段 B 运行时、记忆与接口：不可变 Run/Attempt 账本、ACP 用量提取（含非缓存/缓存读 Token 独立聚合）与预算熔断、90 分钟可配执行上限与持久队列租约回收、`GET /api/sessions/[id]/runs`、`GET/PUT/DELETE /api/sessions/[id]/memory`、项目级 `.agenthub/{MEMORY.md,skills/*.md}` 与外置跨会话排坑记忆
 - `accept-all.test.ts`、`mid-flight-steer.test.ts` — 一键拓扑 `Accept All`（脏工作区护栏、独立 Git 分支提交、首任务冲突删空分支、Proof 摘要 PR）与无锁运行中插话纠偏（持会话锁即时入队/撤回、`runId` 隔离、预算截断下 `<mid_flight_steer>` 保全）
 - `explicit-intent.test.ts`、`transient-failure.test.ts` — 显式创建 Agent / 确认需求拆解 / 继续执行 / 确认执行前置确定性直通表（含 UI 审批/确认需求/续跑按钮文案与 `isExplicitPlanApproval` 防漂移守卫）；运行期瞬时失败分类与非瞬时失败隔离
