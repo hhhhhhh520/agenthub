@@ -24,6 +24,7 @@
 | P5 报告旧政策文字 | `experiments/p5/report.ts` | `d29169b`（2026-09-21） | 保留实验当时历史口径 | 不改写历史实验结果 |
 | LLM 建群角色推荐端点 | `src/app/api/sessions/recommend-agents/route.ts` | 2026-12-29（`ebbf585`） | `CreateGroupDialog` 已改打开预拉 `/api/agents` 秒开并默认勾核心 4 角色，前端已无调用方 | 暂保留 API 路由防外部脚本 404；确认无需求后可移除 |
 | 重复「项目」卡片页 | `src/app/(dashboard)/projects/page.tsx` | 2026-12-29（`ebbf585`） | 已从主侧栏移除，统一收口到「工作区」(`/`)；页内按钮已统一复用 `CreateGroupDialog` | 保留直链防旧书签 404，不再新增独立创建逻辑 |
+| 聊天动态建角色与 500 字文本质检 | `src/lib/services/agent-factory.ts`、`review.ts` 的 `reviewResult`、`planner.ts` 的 `analyzeScene`/`generateRoles` | 2026-12-29（`d6de952`） | 已从 `chat/route.ts`、`pm-confirm.ts`、`delegateToAgent` 等全部生产主链路断开，仅保留函数导出供历史单测覆盖 | 确认无需兼容调用后可整块归档删除 |
 
 ## 已完成退役清理的项（勿再寻找或重建）
 
