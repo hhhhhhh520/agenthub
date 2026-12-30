@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { probeFastGitWorkspaceEligibility } from '@/lib/u14/fast-workspace'
-import { git } from '@/lib/u14/git'
+import { buffersEqualForConflictCheck } from '@/lib/u14/actions'
+import { git, gitBuffer } from '@/lib/u14/git'
 import {
   commitTaskChanges,
   createTaskWorktree,
@@ -190,6 +191,57 @@ describe('Phase 2.11 #3: Shared-object native git worktree large-repo fast mode'
 
     const manifest = JSON.parse(readFileSync(paths.manifestPath, 'utf8'))
     expect(Object.keys(manifest)).toHaveLength(550)
+
+    await removeSessionWorkspace(sessionId, workspaceRoot)
+  }, 30_000)
+
+  it('treats CRLF vs LF text files as unmodified in git-shared conflict preflight while still failing on real edits and binary diffs', async () => {
+    // Pure buffer semantics
+    const lfText = Buffer.from('export const a = 1\nexport const b = 2\n', 'utf8')
+    const crlfText = Buffer.from('export const a = 1\r\nexport const b = 2\r\n', 'utf8')
+    const editedCrlf = Buffer.from('export const a = 9\r\nexport const b = 2\r\n', 'utf8')
+    const binLf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0a, 0x01])
+    const binCrlf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0d, 0x0a, 0x01])
+
+    expect(buffersEqualForConflictCheck(lfText, crlfText, 'git-shared')).toBe(true)
+    expect(buffersEqualForConflictCheck(lfText, crlfText, 'copy')).toBe(false)
+    expect(buffersEqualForConflictCheck(lfText, editedCrlf, 'git-shared')).toBe(false)
+    expect(buffersEqualForConflictCheck(binLf, binCrlf, 'git-shared')).toBe(false)
+    expect(buffersEqualForConflictCheck(null, null, 'git-shared')).toBe(true)
+    expect(buffersEqualForConflictCheck(lfText, null, 'git-shared')).toBe(false)
+
+    // Real Git repo with LF object database and CRLF working tree checkout (Windows core.autocrlf=true)
+    git(['init', '-b', 'main'], projectDir)
+    git(['config', 'user.email', 'dev@local'], projectDir)
+    git(['config', 'user.name', 'Dev'], projectDir)
+    git(['config', 'core.autocrlf', 'true'], projectDir)
+    writeFileSync(join(projectDir, 'index.ts'), 'export const a = 1\r\nexport const b = 2\r\n', 'utf8')
+    git(['add', 'index.ts'], projectDir)
+    git(['commit', '-m', 'seed crlf checkout'], projectDir)
+    // Re-checkout to guarantee working tree holds CRLF while Git object holds LF
+    rmSync(join(projectDir, 'index.ts'))
+    git(['checkout', '--', 'index.ts'], projectDir)
+
+    const sessionId = 'fast-crlf-check'
+    const paths = await ensureSessionWorkspace({
+      sessionId,
+      projectDir,
+      workspaceRoot,
+      workspaceMode: 'fast',
+    })
+    const meta = readMeta(sessionId, workspaceRoot)
+    expect(meta.workspaceMode).toBe('git-shared')
+
+    const gitObjBytes = gitBuffer(['-C', paths.integration, 'show', `${meta.baselineSha}:index.ts`])
+    const diskBytes = readFileSync(join(projectDir, 'index.ts'))
+    expect(gitObjBytes.includes(0x0d)).toBe(false)
+    expect(diskBytes.includes(0x0d)).toBe(true)
+
+    // Clean Windows CRLF working tree must pass conflict check without false ACCEPT_CONFLICT
+    expect(buffersEqualForConflictCheck(gitObjBytes, diskBytes, meta.workspaceMode)).toBe(true)
+    // Any genuine content modification on disk must still trigger conflict
+    writeFileSync(join(projectDir, 'index.ts'), 'export const a = 999\r\nexport const b = 2\r\n', 'utf8')
+    expect(buffersEqualForConflictCheck(gitObjBytes, readFileSync(join(projectDir, 'index.ts')), meta.workspaceMode)).toBe(false)
 
     await removeSessionWorkspace(sessionId, workspaceRoot)
   }, 30_000)

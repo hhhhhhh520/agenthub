@@ -64,7 +64,7 @@ const SOURCE_CODE_EXT_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|rb|ph
 const TS_EXT_RE = /\.(?:ts|tsx|mts|cts)$/i
 const PY_EXT_RE = /\.py$/i
 const TEST_OR_FIXTURE_RE = /(?:^|\/)(?:tests?|__tests__|fixtures?|mocks?|stories|examples?)\/|\.(?:test|spec|stories)\.[a-z0-9]+$/i
-const SCRIPT_PATH_RE = /(?:^|\/)scripts?\//i
+const CLI_OR_SCRIPT_PATH_RE = /(?:^|\/)(?:scripts?|cli|commands?|bin)\/|(?:^|\/)cli\.[cm]?[jt]sx?$/i
 
 const SECRET_PATTERNS: ReadonlyArray<{ label: string; re: RegExp }> = [
   { label: 'Private Key', re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/ },
@@ -158,7 +158,7 @@ export function auditTaskDiffHygiene(input: {
     const rel = file.path
     const lower = rel.toLowerCase()
     const isTest = TEST_OR_FIXTURE_RE.test(lower)
-    const isScript = SCRIPT_PATH_RE.test(lower)
+    const isCliOrScript = CLI_OR_SCRIPT_PATH_RE.test(lower)
     const isSource = SOURCE_CODE_EXT_RE.test(lower)
     const isTs = TS_EXT_RE.test(lower)
     const isPy = PY_EXT_RE.test(lower)
@@ -211,8 +211,8 @@ export function auditTaskDiffHygiene(input: {
 
       if (!isSource || isTest) continue
 
-      // 3. Debug leftovers
-      if (DEBUG_BREAKPOINT_RE.test(text) || (!isScript && CONSOLE_LOG_RE.test(text))) {
+      // 3. Debug leftovers (allow legitimate stdout console.log in CLI commands & scripts, still catch breakpoints)
+      if (DEBUG_BREAKPOINT_RE.test(text) || (!isCliOrScript && CONSOLE_LOG_RE.test(text))) {
         debugCount++
         if (debugCount === 1) {
           findings.push({

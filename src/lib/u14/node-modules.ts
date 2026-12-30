@@ -22,9 +22,11 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
+  symlinkSync,
   type Dirent,
 } from 'node:fs'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 
 const SKIP_NESTED_DIRS = new Set([
@@ -63,13 +65,44 @@ function isWithinRoot(candidate: string, root: string): boolean {
   return c === r || c.startsWith(prefix)
 }
 
-function copyTreeSafely(src: string, dest: string): void {
-  let realSrcRoot: string
+function sameNormalizedPath(a: string, b: string): boolean {
+  const na = process.platform === 'win32' ? resolve(a).toLowerCase() : resolve(a)
+  const nb = process.platform === 'win32' ? resolve(b).toLowerCase() : resolve(b)
+  return na === nb
+}
+
+function safeRealpath(target: string): string {
   try {
-    realSrcRoot = realpathSync(src)
+    return realpathSync(target)
   } catch {
-    realSrcRoot = resolve(src)
+    return resolve(target)
   }
+}
+
+interface WorkspaceLinkRemapContext {
+  /** Final path of the destination `node_modules` directory (after atomic rename). */
+  finalDest: string
+  /** Source repository/worktree root used to recognize sibling `file:../pkg` links. */
+  srcWorkspaceRoot: string
+  /** Destination task worktree root where remapped sibling links must land. */
+  destWorkspaceRoot: string
+}
+
+interface RemappedWorkspaceLink {
+  relInNodeModules: string
+  mappedTarget: string
+  isDirectory: boolean
+}
+
+function copyTreeSafely(
+  src: string,
+  dest: string,
+  remap?: WorkspaceLinkRemapContext,
+): void {
+  const realSrcRoot = safeRealpath(src)
+  const realSrcWs = remap ? safeRealpath(remap.srcWorkspaceRoot) : null
+  const remappedLinks: RemappedWorkspaceLink[] = []
+
   cpSync(src, dest, {
     recursive: true,
     verbatimSymlinks: true,
@@ -77,15 +110,55 @@ function copyTreeSafely(src: string, dest: string): void {
       try {
         const st = lstatSync(sourcePath)
         if (!st.isSymbolicLink()) return true
-        // Preserve internal relative symlinks (e.g. pnpm / POSIX .bin) whose
-        // resolved target stays strictly inside node_modules; skip escaping links.
+        // 1. Preserve internal relative symlinks (e.g. pnpm / POSIX .bin) whose
+        // resolved target stays strictly inside node_modules.
         const targetReal = realpathSync(sourcePath)
-        return isWithinRoot(targetReal, realSrcRoot)
+        if (isWithinRoot(targetReal, realSrcRoot)) return true
+
+        // 2. Remap Monorepo local sibling links (e.g. `file:../homerail_protocol`
+        // Windows junctions or POSIX symlinks) that point inside the source workspace
+        // into the equivalent path inside the isolated destination task worktree.
+        if (realSrcWs && remap && isWithinRoot(targetReal, realSrcWs) && !sameNormalizedPath(targetReal, realSrcWs)) {
+          const relFromWs = relative(realSrcWs, targetReal)
+          const mappedTarget = resolve(remap.destWorkspaceRoot, relFromWs)
+          if (isWithinRoot(mappedTarget, remap.destWorkspaceRoot) && existsSync(mappedTarget)) {
+            const targetStat = statSync(targetReal)
+            remappedLinks.push({
+              relInNodeModules: relative(src, sourcePath),
+              mappedTarget,
+              isDirectory: targetStat.isDirectory(),
+            })
+          }
+        }
+        // Skip links pointing outside node_modules during cpSync (either remapped
+        // below or blocked as escaping links).
+        return false
       } catch {
         return false
       }
     },
   })
+
+  for (const link of remappedLinks) {
+    if (!link.relInNodeModules || link.relInNodeModules.startsWith('..')) continue
+    const tmpLinkPath = join(dest, link.relInNodeModules)
+    if (existsSync(tmpLinkPath)) continue
+    try {
+      mkdirSync(dirname(tmpLinkPath), { recursive: true })
+      if (process.platform === 'win32') {
+        symlinkSync(link.mappedTarget, tmpLinkPath, link.isDirectory ? 'junction' : 'file')
+      } else {
+        const finalLinkPath = join(remap!.finalDest, link.relInNodeModules)
+        const relTarget = relative(dirname(finalLinkPath), link.mappedTarget)
+        symlinkSync(relTarget, tmpLinkPath, link.isDirectory ? 'dir' : 'file')
+      }
+    } catch (err) {
+      console.warn(
+        `[u14] 重映射 Monorepo 本地包链接失败 (${link.relInNodeModules} -> ${link.mappedTarget}):`,
+        err instanceof Error ? err.message : String(err),
+      )
+    }
+  }
 }
 
 function manifestFingerprint(pkgDir: string, workspaceRootDir?: string): string | null {
@@ -252,7 +325,11 @@ export function copyRootNodeModules(projectDir: string, worktree: string, maxByt
   const dest = join(worktree, 'node_modules')
   const tmpDest = `${dest}.tmp-${process.pid}-${Date.now()}`
   try {
-    copyTreeSafely(src, tmpDest)
+    copyTreeSafely(src, tmpDest, {
+      finalDest: dest,
+      srcWorkspaceRoot: projectDir,
+      destWorkspaceRoot: worktree,
+    })
     renameSync(tmpDest, dest)
   } catch (err) {
     try { rmSync(tmpDest, { recursive: true, force: true }) } catch { /* ignore */ }
@@ -285,7 +362,11 @@ export function copyProjectNestedNodeModules(
         continue
       }
       mkdirSync(dirname(candidate.dest), { recursive: true })
-      copyTreeSafely(candidate.src, tmpDest)
+      copyTreeSafely(candidate.src, tmpDest, {
+        finalDest: candidate.dest,
+        srcWorkspaceRoot: projectDir,
+        destWorkspaceRoot: worktree,
+      })
       renameSync(tmpDest, candidate.dest)
       copiedBytes += size
     } catch (err) {
@@ -326,7 +407,11 @@ export function reuseNestedNodeModulesFromDependencies(opts: NestedNodeModulesRe
           continue
         }
         mkdirSync(dirname(candidate.dest), { recursive: true })
-        copyTreeSafely(candidate.src, tmpDest)
+        copyTreeSafely(candidate.src, tmpDest, {
+          finalDest: candidate.dest,
+          srcWorkspaceRoot: depRoot,
+          destWorkspaceRoot: worktree,
+        })
         renameSync(tmpDest, candidate.dest)
       } catch (err) {
         try { rmSync(tmpDest, { recursive: true, force: true }) } catch { /* ignore */ }

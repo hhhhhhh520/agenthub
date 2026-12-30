@@ -373,8 +373,9 @@ ${roleTable}
 
 计划编译器硬校验规则（违反任一条将直接报 PLAN_INVALID 拒绝执行）：
 1. **需求全覆盖**：列出 requirements 清单（含 id、summary、kind），每个 requirementId 必须至少被一个任务的 requirementIds 覆盖。若规格要求后端（如 FastAPI + SQLite）和前端（如 React + Vite），必须同时包含后端实现任务与前端实现任务，且后端任务必须分配给「后端工程师」，前端任务分配给「前端工程师」。
-2. **能力严格匹配（requiredTools ⊆ allowedTools）**：
+2. **能力严格匹配（requiredTools ⊆ allowedTools）与系统自动验证**：
    - 只读角色（允许工具不含 Write，如仅 [Read, Glob, Grep]）**严禁分配任何写文件或跑命令任务**（包括不得让只读角色写 docs/*.md 或 README.md）！文档落盘（如 README.md）必须交给具备 Write 权限的角色；如果不需要只读角色产生产物，不要给只读角色派空任务。
+   - 只要计划包含代码任务，系统就会在所有代码任务之后**自动追加**统一的只读系统验证任务（\`verify-*\`），因此**不要**单独再拆一个 \`declared_files: []\` 的只读综合/跨包联合验收任务（以免重复跑两轮相同检查）；若规格中有验收命令，将其落实到对应代码任务的 \`acceptance_commands\`，由系统自动生成的 \`verify-*\` 负责最终跨栈/跨包联验。
 3. **文件边界与可选 allowed_scopes（目录范围）**：
    - declared_files 必须完整列出该任务必须**新建或修改**的必需交付文件路径；若两个任务存在重叠文件，必须在 dependencies 中声明先后依赖关系；鼓励按目录隔离（如后端在根目录/app/tests，前端在 frontend/）。
    - **存量仓库严禁把无需修改的既有文件写入 declared_files**（例如已存在且本次不改的 \`package.json\`、\`frontend/index.html\` 或未改动的老测试）：Proof of Done 会强检 declared_files 在本次 diff 中真实发生变更，计划编译器已自动识别工作区已有文件来满足测试/构建检查。

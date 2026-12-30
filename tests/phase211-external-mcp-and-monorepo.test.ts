@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadExternalMcpServers } from '@/lib/contracts/external-mcp'
@@ -307,6 +307,90 @@ describe('Phase 2.11 #1: Monorepo Worktree Setup & 2-level node_modules / pnpm o
       maxBytes: 10 * 1024 * 1024,
     })
     expect(readFileSync(join(wt2, 'packages', 'newpkg', 'node_modules', 'fresh-dep', 'index.js'), 'utf8')).toContain('fresh')
+  })
+
+  it('remaps Monorepo file:../sibling node_modules junctions/symlinks into destination worktree while blocking external escapes', () => {
+    const srcProj = join(base, 'mono-link-src')
+    const destWt = join(base, 'mono-link-dest')
+    const outsideDir = join(base, 'outside-secret')
+    mkdirSync(join(srcProj, 'homerail_protocol'), { recursive: true })
+    mkdirSync(join(srcProj, 'homerail_manager', 'node_modules', '@mono'), { recursive: true })
+    mkdirSync(join(destWt, 'homerail_protocol'), { recursive: true })
+    mkdirSync(join(destWt, 'homerail_manager'), { recursive: true })
+    mkdirSync(outsideDir, { recursive: true })
+
+    writeFileSync(join(srcProj, 'homerail_protocol', 'package.json'), '{"name":"homerail-protocol","version":"1.0.0"}')
+    writeFileSync(join(srcProj, 'homerail_protocol', 'index.js'), 'module.exports = "v1-from-projectDir"\n')
+    writeFileSync(join(srcProj, 'homerail_manager', 'package.json'), '{"name":"homerail-manager","dependencies":{"homerail-protocol":"file:../homerail_protocol"}}')
+    writeFileSync(join(outsideDir, 'secret.txt'), 'TOP_SECRET\n')
+
+    // Destination worktree has updated upstream sibling package code
+    writeFileSync(join(destWt, 'homerail_protocol', 'package.json'), '{"name":"homerail-protocol","version":"1.0.0"}')
+    writeFileSync(join(destWt, 'homerail_protocol', 'index.js'), 'module.exports = "v2-from-worktree"\n')
+    writeFileSync(join(destWt, 'homerail_manager', 'package.json'), '{"name":"homerail-manager","dependencies":{"homerail-protocol":"file:../homerail_protocol"}}')
+
+    // Create real OS directory junction (Windows) or symlink (POSIX) mimicking `npm ci` for `file:../homerail_protocol`
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+    symlinkSync(
+      join(srcProj, 'homerail_protocol'),
+      join(srcProj, 'homerail_manager', 'node_modules', 'homerail-protocol'),
+      linkType,
+    )
+    symlinkSync(
+      join(srcProj, 'homerail_protocol'),
+      join(srcProj, 'homerail_manager', 'node_modules', '@mono', 'protocol'),
+      linkType,
+    )
+    // Also create a malicious link escaping outside srcProj -> must be blocked
+    symlinkSync(
+      outsideDir,
+      join(srcProj, 'homerail_manager', 'node_modules', 'evil-escape'),
+      linkType,
+    )
+
+    copyProjectNestedNodeModules(srcProj, destWt, 10 * 1024 * 1024)
+
+    const remapped = join(destWt, 'homerail_manager', 'node_modules', 'homerail-protocol')
+    const remappedScoped = join(destWt, 'homerail_manager', 'node_modules', '@mono', 'protocol')
+    expect(existsSync(remapped)).toBe(true)
+    expect(lstatSync(remapped).isSymbolicLink()).toBe(true)
+    expect(realpathSync(remapped).toLowerCase()).toBe(realpathSync(join(destWt, 'homerail_protocol')).toLowerCase())
+    expect(readFileSync(join(remapped, 'index.js'), 'utf8')).toContain('v2-from-worktree')
+    expect(readFileSync(join(remappedScoped, 'index.js'), 'utf8')).toContain('v2-from-worktree')
+
+    // Escaping symlink outside projectDir must still be dropped
+    expect(existsSync(join(destWt, 'homerail_manager', 'node_modules', 'evil-escape'))).toBe(false)
+
+    // Downstream dependency reuse also remaps sibling links into the new downstream worktree
+    const tasksDir = join(base, 'tasks-dir')
+    const depWt = join(tasksDir, 'dep-1')
+    const downstreamWt = join(base, 'downstream-2')
+    mkdirSync(join(depWt, 'homerail_protocol'), { recursive: true })
+    mkdirSync(join(depWt, 'homerail_cli', 'node_modules'), { recursive: true })
+    mkdirSync(join(downstreamWt, 'homerail_protocol'), { recursive: true })
+    mkdirSync(join(downstreamWt, 'homerail_cli'), { recursive: true })
+    writeFileSync(join(depWt, 'homerail_protocol', 'index.js'), 'module.exports = "dep-v2"\n')
+    writeFileSync(join(depWt, 'homerail_cli', 'package.json'), '{"name":"homerail-cli"}')
+    writeFileSync(join(downstreamWt, 'homerail_protocol', 'index.js'), 'module.exports = "downstream-v3"\n')
+    writeFileSync(join(downstreamWt, 'homerail_cli', 'package.json'), '{"name":"homerail-cli"}')
+    symlinkSync(
+      join(depWt, 'homerail_protocol'),
+      join(depWt, 'homerail_cli', 'node_modules', 'homerail-protocol'),
+      linkType,
+    )
+
+    reuseNestedNodeModulesFromDependencies({
+      worktree: downstreamWt,
+      dependencyTaskIds: ['dep-1'],
+      tasksDir,
+      maxBytes: 10 * 1024 * 1024,
+    })
+    const cliRemapped = join(downstreamWt, 'homerail_cli', 'node_modules', 'homerail-protocol')
+    expect(readFileSync(join(cliRemapped, 'index.js'), 'utf8')).toContain('downstream-v3')
+
+    // Removing destWt must NEVER affect srcProj/homerail_protocol
+    rmSync(destWt, { recursive: true, force: true })
+    expect(readFileSync(join(srcProj, 'homerail_protocol', 'index.js'), 'utf8')).toContain('v1-from-projectDir')
   })
 
   it('trySeedPnpmOffline succeeds with pnpm runner and cleans partial dir on failure for seamless fallback', () => {

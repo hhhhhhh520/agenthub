@@ -197,4 +197,39 @@ Node + React
     })
     expect(repairPrompt).toContain('spec-3：手机查询与对比')
   })
+
+  it('skips pure read-only acceptance/verification sections (e.g. 跨包联合验收) while keeping real test sections and warning architect not to duplicate verify-*', () => {
+    const monorepoRfc = `# HomeRail Run Compare
+## 目标
+实现跨包运行对比。
+## 功能范围
+### 1. 共享协议契约（homerail_protocol）
+定义 schema。
+### 2. Manager 服务端（homerail_manager）
+新增对比接口。
+### 3. CLI 对比子命令（homerail_cli）
+新增 hr compare。
+### 4. 单元测试
+为新增功能编写单测。
+### 5. 跨包联合验收（只读验证）
+依次运行 4 个子包的 build/test。
+### 6. 验收标准
+无密钥泄露。
+`
+    const derived = deriveSpecRequirements(monorepoRfc)
+    expect(derived.map(r => r.summary)).toEqual([
+      '共享协议契约（homerail_protocol）',
+      'Manager 服务端（homerail_manager）',
+      'CLI 对比子命令（homerail_cli）',
+      '单元测试',
+    ])
+
+    const planPrompt = buildArchitectPlanPrompt({
+      requestText: '实现跨包运行对比',
+      specText: monorepoRfc,
+      agents: AGENTS,
+    })
+    expect(planPrompt).toContain('verify-*')
+    expect(planPrompt).toContain('不要**单独再拆一个')
+  })
 })

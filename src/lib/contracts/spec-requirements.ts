@@ -24,7 +24,7 @@ const MAX_DERIVED_SPEC_REQUIREMENTS = 25
  * Meta headings that describe context, tech stack, sample queries, or delivery
  * constraints rather than discrete feature requirements.
  */
-const META_SECTION_RE = /^(?:目标|项目目标|背景|项目背景|概述|简介|说明|非目标|不做|技术栈|技术选型|环境要求|验收命令|示例验收问句|验收问句|验收示例|交付要求|交付标准|约束|限制|注意事项|参考|参考资料|附录|overview|introduction|goal|goals|objective|objectives|background|context|non-?goals?|out\s+of\s+scope|tech\s*stack|stack|environment|constraints?|acceptance\s*commands?|sample\s+queries|example\s+queries|delivery(?:\s+requirements?)?|deliverables?|notes?|references?|appendix)$/i
+const META_SECTION_RE = /^(?:目标|项目目标|背景|项目背景|概述|简介|说明|非目标|不做|技术栈|技术选型|环境要求|验收命令|验收标准|验收清单|联合验收|跨包联合验收|全栈联合验收|系统验收|系统验证|整体验收|只读验收|只读验证|示例验收问句|验收问句|验收示例|交付要求|交付标准|约束|限制|注意事项|参考|参考资料|附录|overview|introduction|goal|goals|objective|objectives|background|context|non-?goals?|out\s+of\s+scope|tech\s*stack|stack|environment|constraints?|acceptance\s*commands?|acceptance\s*criteria|system\s+verification|integration\s+verification|cross-package\s+verification|sample\s+queries|example\s+queries|delivery(?:\s+requirements?)?|deliverables?|notes?|references?|appendix)$/i
 
 const NUMBERED_PREFIX_RE = /^(?:(?:第\s*)?\d+(?:\.\d+)*\s*[.、)）:：-]\s*|[一二三四五六七八九十]+\s*[、.）)]\s*)/
 const FENCE_OPEN_RE = /^\s*(`{3,}|~{3,})/

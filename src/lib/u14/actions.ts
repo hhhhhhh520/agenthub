@@ -84,7 +84,44 @@ function hash(content: string | Buffer | null): string | null {
   return createHash('sha256').update(content).digest('hex')
 }
 
-function readProjectFile(projectDir: string, rel: string): string | Buffer | null {
+function isLikelyBinary(buf: Buffer): boolean {
+  const limit = Math.min(buf.length, 8192)
+  for (let i = 0; i < limit; i++) {
+    if (buf[i] === 0) return true
+  }
+  return false
+}
+
+function stripCrlfBytes(buf: Buffer): Buffer {
+  if (!buf.includes(0x0d)) return buf
+  const out = Buffer.allocUnsafe(buf.length)
+  let j = 0
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] === 0x0d && i + 1 < buf.length && buf[i + 1] === 0x0a) continue
+    out[j++] = buf[i]
+  }
+  return out.subarray(0, j)
+}
+
+/**
+ * Compare baseline/expected Git blob bytes against live `projectDir` bytes.
+ * In `git-shared` fast mode, Git objects store LF while Windows `core.autocrlf=true`
+ * checkouts hold CRLF on disk; treat pure CRLF↔LF differences on non-binary text
+ * files as unmodified, while still failing closed on real edits or binary diffs.
+ */
+export function buffersEqualForConflictCheck(
+  expected: Buffer | null,
+  actual: Buffer | null,
+  workspaceMode?: 'copy' | 'git-shared',
+): boolean {
+  if (expected === null || actual === null) return expected === actual
+  if (hash(expected) === hash(actual)) return true
+  if (workspaceMode !== 'git-shared') return false
+  if (isLikelyBinary(expected) || isLikelyBinary(actual)) return false
+  return hash(stripCrlfBytes(expected)) === hash(stripCrlfBytes(actual))
+}
+
+function readProjectFile(projectDir: string, rel: string): Buffer | null {
   const full = join(projectDir, rel)
   if (!existsSync(full)) return null
   return readFileSync(full)
@@ -251,12 +288,14 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   const diff = await getTaskDiff({ sessionId, taskId, baseSha: review.baseSha!, commitSha: review.commitSha!, workspaceRoot })
   assertAllAcceptPathsSafe(diff.files, projectDir)
 
+  const metaBefore = readMeta(sessionId, workspaceRoot)
+
   // Conflict preflight before any write or operation journal.
   if (!opts.force) {
     for (const rel of diff.files) {
-      const base = hash(gitShow(paths.integration, review.baseSha!, rel))
-      const current = hash(readProjectFile(projectDir, rel))
-      if (base !== current) {
+      const base = gitShow(paths.integration, review.baseSha!, rel)
+      const current = readProjectFile(projectDir, rel)
+      if (!buffersEqualForConflictCheck(base, current, metaBefore.workspaceMode)) {
         throw new ReviewActionError('ACCEPT_CONFLICT', `file_modified: ${rel}`)
       }
     }
@@ -266,7 +305,6 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   const backupDir = join(paths.backupsDir, `accept-${opId}`)
   const newFiles = diff.files.filter(rel => !existsSync(join(projectDir, rel)))
   backupFiles(projectDir, backupDir, diff.files)
-  const metaBefore = readMeta(sessionId, workspaceRoot)
   const operation = {
     type: 'accept', stage: 'prepared', taskId, opId, projectDir, files: diff.files, newFiles, backupDir,
     prevAcceptedSha: metaBefore.acceptedSha, prevAcceptedOrder: [...metaBefore.acceptedOrder],
@@ -433,8 +471,8 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   // Preflight against the FINAL accepted state, not the root task's post-state:
   // a downstream task may have legitimately touched the same file afterwards.
   for (const rel of new Set(plans.flatMap(p => p.files))) {
-    const expected = hash(gitShow(paths.integration, meta.acceptedSha, rel))
-    if (hash(readProjectFile(projectDir, rel)) !== expected) {
+    const expected = gitShow(paths.integration, meta.acceptedSha, rel)
+    if (!buffersEqualForConflictCheck(expected, readProjectFile(projectDir, rel), meta.workspaceMode)) {
       throw new ReviewActionError('ROLLBACK_CONFLICT', `file_modified: ${rel}`)
     }
   }

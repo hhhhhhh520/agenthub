@@ -319,4 +319,41 @@ describe('Phase 2.11 #2: Pre-Accept deterministic diff audit & Independent Read-
     const trace = JSON.stringify([{ ts: review.reviewedAt, event: 'code_review', codeReview: review }])
     expect(parseLatestCodeReview(trace)?.verdict).toBe('request_changes')
   })
+
+  it('allows legitimate stdout console.log in CLI command files while still catching breakpoints and server console.log', () => {
+    const cliDiff = [
+      'diff --git a/homerail_cli/src/commands/compare.ts b/homerail_cli/src/commands/compare.ts',
+      '--- a/homerail_cli/src/commands/compare.ts',
+      '+++ b/homerail_cli/src/commands/compare.ts',
+      '@@ -1,0 +1,2 @@',
+      '+export function printReport(text: string) {',
+      '+  console.log(text)',
+      '+}',
+      'diff --git a/packages/tool/src/cli.ts b/packages/tool/src/cli.ts',
+      '--- a/packages/tool/src/cli.ts',
+      '+++ b/packages/tool/src/cli.ts',
+      '@@ -1,0 +1,1 @@',
+      '+console.log("usage")',
+    ].join('\n')
+    const cliReport = auditTaskDiffHygiene({
+      diff: cliDiff,
+      files: ['homerail_cli/src/commands/compare.ts', 'packages/tool/src/cli.ts'],
+    })
+    expect(cliReport.verdict).toBe('pass')
+    expect(cliReport.findings).toEqual([])
+
+    const cliBreakpointDiff = [
+      'diff --git a/homerail_cli/src/commands/compare.ts b/homerail_cli/src/commands/compare.ts',
+      '--- a/homerail_cli/src/commands/compare.ts',
+      '+++ b/homerail_cli/src/commands/compare.ts',
+      '@@ -1,0 +1,1 @@',
+      '+debugger;',
+    ].join('\n')
+    const bpReport = auditTaskDiffHygiene({
+      diff: cliBreakpointDiff,
+      files: ['homerail_cli/src/commands/compare.ts'],
+    })
+    expect(bpReport.verdict).toBe('warn')
+    expect(bpReport.findings[0]?.code).toBe('DEBUG_LEFTOVER')
+  })
 })
