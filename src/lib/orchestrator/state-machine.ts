@@ -172,15 +172,20 @@ export function canonicalCorrect(
   return null
 }
 
-/** 规则3 判定：是否有 Agent 提问且用户在最后一条提问后回答过 */
+/** 规则3 判定：在最新架构师方案之后，是否有 Agent 提问且用户在最后一条提问后回答过 */
 function qaAlreadyAnswered(history: HistoryEntry[]): boolean {
-  const agentQuestions = history.filter(
+  const lastArchitectIdx = history.reduce(
+    (last, m, i) => (m.role === 'agent' && m.agentId === '架构师') ? i : last,
+    -1,
+  )
+  const scope = lastArchitectIdx >= 0 ? history.slice(lastArchitectIdx + 1) : history
+  const agentQuestions = scope.filter(
     m => m.role === 'agent' && m.agentId && m.agentId !== '产品经理' && m.agentId !== '架构师'
   )
   if (agentQuestions.length === 0) return false
-  const lastAgentQuestionIdx = history.reduce((last, m, i) =>
+  const lastAgentQuestionIdx = scope.reduce((last, m, i) =>
     (m.role === 'agent' && m.agentId && m.agentId !== '产品经理' && m.agentId !== '架构师') ? i : last, -1)
-  const userAnswersAfter = history.slice(lastAgentQuestionIdx + 1).filter(m => m.role === 'user')
+  const userAnswersAfter = scope.slice(lastAgentQuestionIdx + 1).filter(m => m.role === 'user')
   return userAnswersAfter.length > 0
 }
 

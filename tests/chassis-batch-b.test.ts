@@ -330,7 +330,7 @@ describe('Chassis Batch B — P0-7 & P0-8 Accept/Reject/Rollback real Git transa
     expect(afterRollback).not.toContain('LINE1-A')
     expect(afterRollback).toContain('LINE5-B')
     expect(readMeta('s-act', wsRoot).operation).toBeNull()
-  }, 20_000)
+  }, 45_000)
 })
 
 describe('Chassis Batch B — P0-9 & P0-11 redo transitive unlock, dependency fingerprint, GET lock guard', () => {

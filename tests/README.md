@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-29）：**217 个测试文件（215 passed / 2 skipped）/ 1,930 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2026-12-31）：**214 个测试文件（212 passed / 2 skipped）/ 1,927 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -80,7 +80,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 
 - `shadow-git.test.ts`、`shadow-git.integration.test.ts`、`shadow-git-evidence.test.ts`
 - `shadow-git-injection.test.ts`、`shadow-git-orphan.test.ts`、`startup-shadow-git-cleanup.test.ts`
-- `sensitive-paths.test.ts`、`execution-boundary-cleanup.test.ts`
+- `sensitive-paths.test.ts`、`wave0-archaeology-fixes.test.ts`
 - `structured-monitor.test.ts`、`structured-monitor-wiring.test.ts`、`monitoring-prompt-audit.test.ts`
 - `schema-validator.test.ts`
 - `preflight-verify.test.ts`、`preflight-wiring.test.ts`
@@ -138,7 +138,6 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `u14-quarantine-tracked.test.ts` — tracked/staged/deleted 文件隔离
 - `u14-binary.test.ts` — 二进制字节保真
 - `u14-dependency-order.test.ts` — 依赖边拓扑顺序
-- `u14-rollback-targets.test.ts` — 同文件级联回滚目标版本
 - `u14-reconcile.test.ts` — 启动清理保留不可读目录、隔离单条 lstat 失败、关闭开关后仍恢复已有日志
 - `u14-review-delete-guard.test.ts` — 删除期间及排队拿锁后 accept/reject/rollback 都拒绝；ACCEPT_FILE_LOCKED 映射 409
 - `u14-accept-file-lock.test.ts` — Accept 写回遇 EBUSY 重试成功；重试耗尽返回 ACCEPT_FILE_LOCKED 且项目文件不变

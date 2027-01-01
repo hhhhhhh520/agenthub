@@ -23,7 +23,7 @@ const WORK_DIR = resolve(process.env.AGENTHUB_WORK_DIR || '.')
 
 import { isPathSafe as _isPathSafe } from '../lib/path-safety'
 import { listProjectFiles } from '../lib/list-dir'
-import { isSensitivePath } from '../lib/services/sensitive-paths'
+import { isSecretReadPath } from '../lib/services/sensitive-paths'
 import { buildChannelQuery } from './message-channel'
 import { handleSubmitTaskResultTool } from './task-result-tool'
 
@@ -49,7 +49,7 @@ server.tool(
       return { content: [{ type: 'text', text: '错误：路径超出项目目录' }] }
     }
     const relPath = relative(WORK_DIR, fullPath).replace(/\\/g, '/')
-    if (isSensitivePath(filePath) || isSensitivePath(relPath)) {
+    if (isSecretReadPath(filePath) || isSecretReadPath(relPath)) {
       return { content: [{ type: 'text', text: '错误：禁止读取敏感文件（如 .env、密钥或数据库文件）' }] }
     }
     try {
@@ -91,10 +91,12 @@ server.tool(
       const tasks = await prisma.task.findMany({
         where: { sessionId: SESSION_ID },
         orderBy: { createdAt: 'asc' },
+        include: { assignedAgent: { select: { name: true } } },
       })
       const lines = tasks.map(t => {
         const dep = t.dependencies !== '[]' ? ` (依赖: ${t.dependencies})` : ''
-        return `[${t.status}] ${t.description} → ${t.assignedAgentId || '未分配'}${dep}`
+        const owner = t.assignedAgent?.name || t.assignedAgentId || '未分配'
+        return `[${t.status}] ${t.description} → ${owner}${dep}`
       })
       return { content: [{ type: 'text', text: lines.join('\n') || '暂无任务' }] }
     } catch (err) {

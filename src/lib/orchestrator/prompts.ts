@@ -29,6 +29,8 @@ export function escapeContractTags(input: string | null | undefined): string {
   return input
     .replace(/<\s*\/\s*(authoritative_input)\s*>/gi, '< / $1 >')
     .replace(/<\s*\/\s*(dependency)\s*>/gi, '< / $1 >')
+    .replace(/<\s*\/\s*(project_memory)\s*>/gi, '< / $1 >')
+    .replace(/<\s*\/\s*(mid_flight_steer)\s*>/gi, '< / $1 >')
 }
 
 export const SCENE_ANALYSIS_PROMPT = `你是一个任务分析器。分析用户需求，判断任务类型。

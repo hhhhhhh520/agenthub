@@ -73,15 +73,6 @@ export function topologicalSort(tasks: ScheduledTask[]): ScheduledTask[] {
   return tasks.sort((a, b) => a.batch - b.batch)
 }
 
-export function groupByBatch(tasks: ScheduledTask[]): ScheduledTask[][] {
-  const batches: ScheduledTask[][] = []
-  for (const task of tasks) {
-    while (batches.length <= task.batch) batches.push([])
-    batches[task.batch].push(task)
-  }
-  return batches
-}
-
 function normalizeOverlapPath(file: string): string {
   return file.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase()
 }

@@ -84,7 +84,6 @@ async function applyTeamAgentsToDb(
           capabilities: JSON.stringify(tpl.capabilities),
           tools: JSON.stringify(tpl.tools),
           isPreset: PRESET_ROLE_NAMES.has(tpl.name),
-          status: 'idle',
         },
       })
       created.push(tpl.name)

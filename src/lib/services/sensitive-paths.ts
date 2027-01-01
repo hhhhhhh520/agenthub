@@ -71,3 +71,24 @@ export function isSensitivePath(filePath: string): boolean {
 export function pickSensitive(undeclared: string[]): string[] {
   return undeclared.filter(isSensitivePath)
 }
+
+const SECRET_READ_ENV_TEMPLATE_RE = /(^|\/)\.env\.(?:example|sample|template)$/
+const SECRET_READ_PATTERNS = [
+  /(^|\/)\.env(\..*)?$/,
+  /(^|\/)(?:\.git|\.agenthub)(\/|$)/,
+  /\.(?:db|db-wal|db-shm|sqlite|sqlite3|pem|key|p12|pfx)$/,
+  /(^|\/)id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$/,
+  /(^|\/)(?:credentials|secrets?)(?:\.[^/]+)?\.json$/,
+]
+
+/**
+ * 判断一个路径是否属于禁止通过 MCP `read_artifact` 读取的机密/内部文件
+ * （如 `.env`、数据库、私钥、`.git`/`.agenthub`），而允许读取合法的工程配置文件
+ * （如 `package.json`、`tsconfig.json`、`prisma/schema.prisma`、`.gitignore`）。
+ */
+export function isSecretReadPath(filePath: string): boolean {
+  const p = normalize(filePath)
+  if (!p) return false
+  if (SECRET_READ_ENV_TEMPLATE_RE.test(p)) return false
+  return SECRET_READ_PATTERNS.some(pattern => pattern.test(p))
+}

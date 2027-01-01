@@ -26,5 +26,5 @@ export async function handleExecution(
     ? handleExecutionU14(...args)
     : handleExecutionLegacy(...args)
 }
-export { auditBatchChanges, cleanupUndeclared, normalizePath } from '../execution/audit'
+export { auditBatchChanges, normalizePath } from '../execution/audit'
 export type { BatchAuditResult } from '../execution/audit'

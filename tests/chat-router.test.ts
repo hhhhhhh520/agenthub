@@ -280,12 +280,11 @@ describe('handleOrchestratorDecision', () => {
     expect(mockHandleAgentQA).not.toHaveBeenCalled()
   })
 
-  it('done 守卫(§5.1 exec→done 需 allDone): exec 态有未完成任务(含 failed) -> redirect execute 继续执行', async () => {
+  it('done 守卫(exec→done 需全员 completed): exec 态有未完成任务(含 failed/blocked) -> redirect execute 继续执行', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '', reason: 'r' }, sessionId: 'orch-ses' })
-    mockTaskCount.mockResolvedValueOnce(1) // done 守卫: 有非 completed/blocked 任务
+    mockTaskCount.mockResolvedValueOnce(1) // done 守卫: U14 默认要求全部 completed（不含 blocked）
     await handleOrchestratorDecision('hello', 's1', agents, sendEvent, exec)
-    // 守卫必须拦 completed/blocked 之外的全部状态(含 failed),与 execution.ts allDone 语义一致
-    expect(mockTaskCount).toHaveBeenCalledWith({ where: { sessionId: 's1', status: { notIn: ['completed', 'blocked'] } } })
+    expect(mockTaskCount).toHaveBeenCalledWith({ where: { sessionId: 's1', status: { not: 'completed' } } })
     expect(mockTransitionToExecution).toHaveBeenCalled()
     expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('未完成') }))
     // P3 声明vs实现审查 F5: done 守卫的 corrections 内容要有断言（reason 字符串改动会被拦）

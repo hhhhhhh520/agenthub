@@ -16,7 +16,6 @@ interface OperationLog {
   backupDir?: string
   files?: string[]
   newFiles?: string[]
-  targetRevs?: Record<string, string>
   absentBefore?: string[]
   affectedIds?: string[]
   descendantIds?: string[]

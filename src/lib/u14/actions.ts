@@ -238,21 +238,6 @@ async function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePath
   return Boolean(res.ok || res.slotFreed)
 }
 
-/** Earliest affected task's baseline wins when several tasks touched the same file. */
-export function buildRollbackTargetRevs(
-  plans: Array<{ id: string; baseSha: string; files: string[] }>,
-  acceptedOrder: string[],
-): Record<string, string> {
-  const targetRevs: Record<string, string> = {}
-  const sorted = [...plans].sort((a, b) => acceptedOrder.indexOf(a.id) - acceptedOrder.indexOf(b.id))
-  for (const plan of sorted) {
-    for (const rel of plan.files) {
-      if (!(rel in targetRevs)) targetRevs[rel] = plan.baseSha
-    }
-  }
-  return targetRevs
-}
-
 function assertNoPendingOperation(sessionId: string, workspaceRoot: string): void {
   const meta = readMeta(sessionId, workspaceRoot)
   if (meta.operation && meta.operation.stage !== 'done') {
@@ -482,13 +467,10 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
   const opId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const backupDir = join(paths.backupsDir, `rollback-${opId}`)
   backupFiles(projectDir, backupDir, allFiles)
-  // Map each file to the baseline revision that defines its post-rollback state.
-  // Earliest affected task wins for files touched by multiple tasks.
-  const targetRevs = buildRollbackTargetRevs(plans, meta.acceptedOrder)
   const absentBefore = allFiles.filter(rel => !existsSync(join(projectDir, rel)))
   writeOperation(sessionId, {
     type: 'rollback', stage: 'prepared', taskId, projectDir, files: allFiles, backupDir,
-    targetRevs, affectedIds, descendantIds: downstream.map(t => t.id), absentBefore,
+    affectedIds, descendantIds: downstream.map(t => t.id), absentBefore,
     prevAcceptedSha: meta.acceptedSha, prevAcceptedOrder: [...meta.acceptedOrder],
   }, workspaceRoot)
 

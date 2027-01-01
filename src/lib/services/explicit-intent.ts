@@ -6,6 +6,7 @@
  * share one entry instead of scattering regex patches and post-hoc guards.
  */
 import type { Action, State } from '@/lib/contracts/state-machine-spec'
+import { isExplicitPlanApproval } from './alignment/plan-protocol'
 
 export type ExplicitIntent =
   | 'create_agent'
@@ -118,6 +119,8 @@ export interface ExplicitIntentContext {
   executeTransitionAllowed: boolean
   /** Whether the state machine permits `state + align_decompose` (pure table check). */
   decomposeTransitionAllowed?: boolean
+  /** Optional raw user message used to keep `align_arch`/`align_qa` aligned with `isExplicitPlanApproval`. */
+  message?: string
 }
 
 /**
@@ -137,12 +140,19 @@ export function resolveExplicitIntentAction(
       reason: '显式确认需求意图：进入架构师方案拆解',
     }
   }
-  if (intent !== 'resume_execution' && intent !== 'confirm_execution') return null
+  const isAlignmentApprovalState = ctx.state === 'align_arch' || ctx.state === 'align_qa'
+  const matchesPlanApproval = Boolean(ctx.message && isExplicitPlanApproval(ctx.message))
+  const eligible = intent === 'confirm_execution'
+    || (intent === 'resume_execution' && (!isAlignmentApprovalState || matchesPlanApproval))
+    || (intent === null && isAlignmentApprovalState && matchesPlanApproval)
+  if (!eligible) return null
   const runnableCount = ctx.pendingTasks + (ctx.recoverableFailedTasks ?? 0)
   if (runnableCount <= 0) return null
   if (ctx.state === 'idle' || ctx.state === 'align_pm') return null
   if (!ctx.executeTransitionAllowed) return null
-  const label = intent === 'confirm_execution' ? '显式确认执行意图' : '显式继续执行意图'
+  const label = intent === 'confirm_execution' || (isAlignmentApprovalState && matchesPlanApproval)
+    ? '显式确认执行意图'
+    : '显式继续执行意图'
   return {
     action: 'execute',
     reason: `${label}：进入执行阶段推进 ${runnableCount} 个待执行任务`,

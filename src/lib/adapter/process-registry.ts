@@ -495,8 +495,8 @@ class ProcessRegistry {
     await this.invokeCancelHandler(entry)
     entry.cancelled = true
 
-    if (!entry.alive || entry.process.exitCode !== null) {
-      if (entry.terminationUnconfirmed) {
+    if (!entry.alive || entry.process.exitCode !== null || !entry.process.pid) {
+      if (entry.terminationUnconfirmed && entry.process.pid) {
         // Root already exited: never re-run `taskkill /pid <deadPid>` (returns 128
         // forever and risks killing an unrelated process after PID reuse).
         const treeConfirmed = await this.confirmOrphanDescendantsExited(entry)
@@ -651,30 +651,13 @@ class ProcessRegistry {
 
   async gracefulKillEntry(key: string, graceMs = 5_000): Promise<void> {
     const entry = this.registry.get(key)
-    if (!entry || !entry.alive) {
-      if (!entry) {
-        console.warn(`[ProcessRegistry] gracefulKillEntry: key miss for key="${key}"`)
-      }
+    if (!entry) {
+      console.warn(`[ProcessRegistry] gracefulKillEntry: key miss for key="${key}"`)
       return
     }
-    await this.invokeCancelHandler(entry)
-    const pid = entry.process.pid
-    if (!pid) {
-      this.killEntryIfCurrent(key, entry)
-      return
-    }
-
-    // Phase 1: 优雅关闭（Windows 隐藏控制台进程无 /F 的 taskkill 必败，改用 stdin EOF 等待退出）
-    try { entry.process.stdin?.end() } catch {}
-    if (process.platform !== 'win32') {
-      try { process.kill(-pid, 'SIGTERM') } catch {}
-    }
-    await this.waitForProcessExit(entry, graceMs)
-
-    // Phase 2: 强制杀
-    if (entry.alive) {
-      this.killEntryIfCurrent(key, entry)
-    }
+    // Delegate to P2-08 `terminateByKey` so timeout kills share process-tree exit
+    // confirmation and `terminationUnconfirmed` retention instead of fire-and-forget taskkill.
+    await this.terminateByKey(key, { graceMs, forceMs: graceMs })
   }
 
   cleanupIdle(): void {

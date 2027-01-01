@@ -15,7 +15,7 @@
 | Contract v1：`<authoritative_input>` / `declaredFiles` / `outputSchema` | `orchestrator/index.ts`、`execution.ts`；`e2e-contract.test.ts`、`escape-contract-tags.test.ts`、`task-result-persistence.test.ts` | ✅ 可用 |
 | 文件边界审计：每批影子 git diff；敏感路径整批失败；普通越界只告警；共享目录不自动删 | `execution.ts`、`shadow-git.ts`；`execution-audit.test.ts`、`shadow-git*.test.ts`；run3 golden path | ✅ 可用 |
 | ACP 三助手（OpenCode / Claude Code / Codex；唯一接法） | `src/lib/adapter/acp-*`、`resume-id.ts`、`process-registry.ts` 外部进程生命周期；Run9 普通混合 + Run11/24/25 U14 混合均 `VERIFY_RESULT: PASS`；Run12 Claude 确认/拒绝/停止；Run15 三家真实失败+redo/刷新恢复；Run16 供应商路由探针；Run17/20 中文路径；Run19 角色改名；Run26 三助手讨论；2026-12-07 P0 解除 OpenCode `default` 交互权限误锁 | ✅ 验收项通过；Codex 任意工具白名单按方案 C 接受差异（仅策略提示，不宣称等价）；详见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md) |
-| 角色身份与权限护栏 | `agent-identity.ts`、`project-permissions.ts`、`opencode-permissions.ts`；相关测试 | ✅ 可用 |
+| 角色身份与权限护栏 | `agent-identity.ts`、`permission-router.ts`、`opencode-permissions.ts`；相关测试 | ✅ 可用 |
 | 会话管理：搜索、分组、重命名、自动标题、批量归档/删除 | `session-list.ts`、`session-sidebar.tsx`；`session-list.test.ts`、`api-sessions-*.test.ts` | ✅ 可用（UI 细节未在本轮重走） |
 | 任务与系统事件：批次/进度/系统校验分层、任务 DAG 流程图、告警进抽屉、trace 可下载 | `task-card.tsx`、`task-dag-graph.tsx`、`task-dag-layout.ts`、`system-event-drawer.tsx`、`task-trace-dialog.tsx`（含 `handleDownload`）；`task-dag-layout.test.ts`、`system-events.test.ts`、`task-card.test.ts` + 3100 实点验收 | ✅ 可用 |
 | 新手引导：Setup Wizard 后 3 步 checklist、示例需求、对齐三拍 | `onboarding.ts`、`setup-wizard.tsx`、`empty-state.tsx`；`onboarding.test.ts` | ✅ 可用（UI 未在本轮重走） |

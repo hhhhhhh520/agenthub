@@ -90,7 +90,7 @@ Session.projectDir
 
 ### 2.3 `cleanupUndeclared` 的 8 个不变量
 
-现有测试 [execution-boundary-cleanup.test.ts](../../tests/execution-boundary-cleanup.test.ts) 编码了：
+现有测试 `tests/execution-boundary-cleanup.test.ts`（已随 `cleanupUndeclared` 退役并由 U14 隔离测试承接）编码了：
 
 1. 清理不属于任何批次的普通越界文件。
 2. 不清理属于其他批次的文件。

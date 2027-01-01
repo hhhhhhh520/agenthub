@@ -18,4 +18,6 @@ function createPrismaClient() {
 
 export const prisma = globalForPrisma.prisma || createPrismaClient()
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma
+// Unconditionally anchor PrismaClient on globalThis (matching all other cross-chunk
+// singletons) so Next.js production route chunks share one SQLite connection pool.
+globalForPrisma.prisma = prisma

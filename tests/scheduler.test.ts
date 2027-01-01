@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { topologicalSort, groupByBatch, enforceFileOverlap } from '../src/lib/orchestrator/scheduler'
+import { topologicalSort, enforceFileOverlap } from '../src/lib/orchestrator/scheduler'
 import type { ScheduledTask } from '../src/lib/orchestrator/scheduler'
 
 describe('topologicalSort', () => {
@@ -95,41 +95,6 @@ describe('topologicalSort', () => {
 
     expect(result).toHaveLength(1)
     expect(result[0].batch).toBe(0)
-  })
-})
-
-describe('groupByBatch', () => {
-  it('should group tasks by batch number', () => {
-    const tasks: ScheduledTask[] = [
-      { id: '1', description: 'T1', assignedAgent: 'a1', dependencies: [], declaredFiles: [], batch: 0 },
-      { id: '2', description: 'T2', assignedAgent: 'a2', dependencies: ['1'], declaredFiles: [], batch: 1 },
-      { id: '3', description: 'T3', assignedAgent: 'a3', dependencies: ['1'], declaredFiles: [], batch: 1 },
-      { id: '4', description: 'T4', assignedAgent: 'a4', dependencies: ['2', '3'], declaredFiles: [], batch: 2 },
-    ]
-
-    const batches = groupByBatch(tasks)
-
-    expect(batches).toHaveLength(3)
-    expect(batches[0]).toHaveLength(1)
-    expect(batches[1]).toHaveLength(2)
-    expect(batches[2]).toHaveLength(1)
-  })
-
-  it('should return empty array for no tasks', () => {
-    const batches = groupByBatch([])
-    expect(batches).toHaveLength(0)
-  })
-
-  it('should handle single batch', () => {
-    const tasks: ScheduledTask[] = [
-      { id: '1', description: 'T1', assignedAgent: 'a1', dependencies: [], declaredFiles: [], batch: 0 },
-      { id: '2', description: 'T2', assignedAgent: 'a2', dependencies: [], declaredFiles: [], batch: 0 },
-    ]
-
-    const batches = groupByBatch(tasks)
-
-    expect(batches).toHaveLength(1)
-    expect(batches[0]).toHaveLength(2)
   })
 })
 

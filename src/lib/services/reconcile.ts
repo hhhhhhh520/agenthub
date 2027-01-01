@@ -8,13 +8,12 @@
  * 必无活跃执行流，in_progress 即"未完成"的可信证据）。
  *
  * 语义：
- *   1. 只收敛"中断残留"：in_progress → pending（条件写 where 带 status 前置——§3.2 纪律，
+ *   1. 只收敛"中断残留"：in_progress / reviewing → pending（条件写 where 带 status 前置——§3.2 纪律，
  *      findMany 与 updateMany 之间的转移不会被打回）；working 成员 → idle（状态圆点残留）。
- *   2. phase 留 execution 不动（ISSUE-011 F2 拍板：便于下次消息继续执行遗留任务）。
- *   3. 半成品文件不做清理（拍板）：AgentHub 无每任务 git 边界（codeg 依赖其 landed commit
- *      结构），无法可靠区分半成品与有效产出；恢复语义 = 置 pending 重跑、由 agent 覆盖产出。
- *   4. 恢复后用户续跑走 handleExecution → createEventLogger 落库 → 前端 EventSource 补发
- *      （§3.1 衔接，恢复动作本身发生在启动期、无 SSE 连接，留日志即可）。
+ *   2. 同步调用 `reconcileStaleQueueRuns` 回收已过期的 90m 执行队列租约（标记 `interrupted` 供断点续跑）。
+ *   3. phase 留 execution 不动（ISSUE-011 F2 拍板：便于下次消息继续执行遗留任务）；U14 隔离工作区恢复与清理
+ *      由 `src/lib/u14/reconcile.ts` 独立负责，本模块专注于 DB 成员/任务态与执行队列租约收敛。
+ *   4. 恢复后用户续跑走 handleExecution → createEventLogger 落库 → 前端 EventSource 补发。
  *
  * DB 异常向上抛：instrumentation 的 best-effort 容错负责吞掉，本函数保持单一职责。
  */

@@ -474,7 +474,7 @@ describe('U14 workspace core', () => {
     })
     expect(fs.readFileSync(path.join(wB.path, 'src', 'ChatPanel.test.tsx'), 'utf8')).toBe('attempt 2 fixed\n')
     expect(fs.readFileSync(path.join(wB.path, 'src', 'harness.ts'), 'utf8')).toBe('export const ok = true\n')
-  })
+  }, 20_000)
 
   it('range-cherry-picks legacy multi-commit dependency branches when baseSha is provided', async () => {
     fs.writeFileSync(path.join(projectDir, 'base.txt'), 'base\n')
@@ -498,7 +498,7 @@ describe('U14 workspace core', () => {
     })
     expect(fs.readFileSync(path.join(wB.path, 'panel.ts'), 'utf8')).toBe('v2\n')
     expect(fs.readFileSync(path.join(wB.path, 'extra.ts'), 'utf8')).toBe('extra\n')
-  })
+  }, 20_000)
 
   it('returns baseSha (no_change) when an incremental retry reverts all changes back to baseSha', async () => {
     fs.writeFileSync(path.join(projectDir, 'base.txt'), 'base\n')

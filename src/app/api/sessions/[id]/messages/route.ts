@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { parseMessage } from '@/lib/message-parser'
 
 export async function GET(
   request: Request,
@@ -17,17 +16,7 @@ export async function GET(
     },
   })
 
-  // 解析每条消息的 rawContent
-  const parsed = messages.map(msg => ({
-    ...msg,
-    parsed: parseMessage(msg.rawContent),
-    replyTo: msg.replyTo ? {
-      ...msg.replyTo,
-      parsed: parseMessage(msg.replyTo.rawContent),
-    } : null,
-  }))
-
-  return NextResponse.json(parsed)
+  return NextResponse.json(messages)
 }
 
 export async function POST(

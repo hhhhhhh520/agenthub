@@ -49,7 +49,10 @@ export function buildAcpPromptBlocks(
   const systemPrefix = systemPromptDelivery === 'user' && task.systemPrompt
     ? `[角色设定]\n${task.systemPrompt}\n\n---\n\n`
     : ''
-  blocks.push({ type: 'text', text: `${systemPrefix}${task.prompt}` })
+  const contextPrefix = task.context?.trim()
+    ? `[历史上下文]\n${task.context.trim()}\n\n---\n\n`
+    : ''
+  blocks.push({ type: 'text', text: `${systemPrefix}${contextPrefix}${task.prompt}` })
 
   const nonImage = (task.attachments || []).filter(a => !a.mimeType.startsWith('image/'))
   if (nonImage.length > 0) {

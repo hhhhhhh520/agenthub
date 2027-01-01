@@ -1,7 +1,6 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
-import { Archive, ArchiveRestore, ExternalLink, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,7 +18,6 @@ interface Props {
 }
 
 export function SessionActionsMenu({ session, onRename, onArchive, onDelete, alwaysVisible = false }: Props) {
-  const router = useRouter()
   const visibility = alwaysVisible
     ? 'opacity-100'
     : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
@@ -37,10 +35,6 @@ export function SessionActionsMenu({ session, onRename, onArchive, onDelete, alw
         <DropdownMenuItem onClick={() => onRename(session.id, session.title)}>
           <Pencil />
           重命名
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => router.push(`/projects/${session.id}`)}>
-          <ExternalLink />
-          详情
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onArchive(session.id, !session.isArchived)}>
           {session.isArchived ? <ArchiveRestore /> : <Archive />}
