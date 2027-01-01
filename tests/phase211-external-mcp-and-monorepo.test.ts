@@ -553,4 +553,105 @@ describe('Phase 2.11 #1: Plan Compiler Monorepo commands (turbo / nx / make)', (
       expect(res.errors.some(e => e.code === 'UNSAFE_ACCEPTANCE_COMMAND')).toBe(true)
     }
   })
+
+  it('safely tokenizes command string when args is empty [], rejects shell chaining, lists allowlist, and allows doc-only empty commands (P0-3)', () => {
+    const tokenized = compilePlan({
+      requestText: '实现契约文档与共享包',
+      agents: AGENTS,
+      existingFiles: ['package.json', 'packages/shared/tests/sla.test.ts'],
+      rawPlan: {
+        techStack: 'TypeScript',
+        requirements: [
+          { id: 'req-doc', summary: '接口契约文档', kind: 'docs' },
+          { id: 'req-code', summary: '共享包实现', kind: 'backend' },
+        ],
+        tasks: [
+          {
+            id: 1,
+            requirementIds: ['req-doc'],
+            description: '编写跨栈接口契约文档',
+            assignedAgent: '后端工程师',
+            dependencies: [],
+            declared_files: ['docs/api-contract.md'],
+            acceptance_commands: [],
+          },
+          {
+            id: 2,
+            requirementIds: ['req-code'],
+            description: '实现共享包 SLA 计算',
+            assignedAgent: '后端工程师',
+            dependencies: [1],
+            declared_files: ['packages/shared/src/sla.ts'],
+            acceptance_commands: [
+              { cwd: '.', command: 'vitest run packages/shared/tests/sla.test.ts', args: [], timeoutMs: 60_000, required: true },
+            ],
+          },
+        ],
+      },
+    })
+    expect(tokenized.ok).toBe(true)
+    if (tokenized.ok) {
+      expect(tokenized.plan.tasks[0].contract.acceptance.commands).toEqual([])
+      expect(tokenized.plan.tasks[1].contract.acceptance.commands[0]).toMatchObject({
+        command: 'vitest',
+        args: ['run', 'packages/shared/tests/sla.test.ts'],
+      })
+    }
+
+    // Shell chaining inside command with args: [] must STILL be rejected hard.
+    const chained = compilePlan({
+      requestText: '实现共享包',
+      agents: AGENTS,
+      existingFiles: ['package.json', 'packages/shared/tests/sla.test.ts'],
+      rawPlan: {
+        techStack: 'TypeScript',
+        requirements: [{ id: 'req-code', summary: '共享包', kind: 'backend' }],
+        tasks: [
+          {
+            id: 1,
+            requirementIds: ['req-code'],
+            description: '实现共享包',
+            assignedAgent: '后端工程师',
+            dependencies: [],
+            declared_files: ['packages/shared/src/sla.ts'],
+            acceptance_commands: [
+              { cwd: '.', command: 'vitest run; rm -rf /', args: [], timeoutMs: 60_000, required: true },
+            ],
+          },
+        ],
+      },
+    })
+    expect(chained.ok).toBe(false)
+    if (!chained.ok) {
+      expect(chained.errors.some(e => e.code === 'UNSAFE_ACCEPTANCE_COMMAND')).toBe(true)
+    }
+
+    // Non-allowlisted binary error must surface the allowed binary list and pure-doc empty array guidance.
+    const badBin = compilePlan({
+      requestText: '编写文档',
+      agents: AGENTS,
+      existingFiles: ['package.json'],
+      rawPlan: {
+        techStack: 'TypeScript',
+        requirements: [{ id: 'req-doc', summary: '文档', kind: 'docs' }],
+        tasks: [
+          {
+            id: 1,
+            requirementIds: ['req-doc'],
+            description: '编写文档',
+            assignedAgent: '后端工程师',
+            dependencies: [],
+            declared_files: ['docs/api-contract.md'],
+            acceptance_commands: ['cat docs/api-contract.md'],
+          },
+        ],
+      },
+    })
+    expect(badBin.ok).toBe(false)
+    if (!badBin.ok) {
+      const msg = badBin.errors.find(e => e.code === 'UNSAFE_ACCEPTANCE_COMMAND')?.message || ''
+      expect(msg).toContain('vitest')
+      expect(msg).toContain('acceptance_commands 设为 []')
+    }
+  })
 })

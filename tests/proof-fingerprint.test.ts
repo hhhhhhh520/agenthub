@@ -86,6 +86,40 @@ describe('Phase 2.10 P0: proof failure fingerprints', () => {
     expect(fallback).toMatch(/^proof:[0-9a-f]{12}$/)
     expect(computeProofFailureFingerprint(proof({ failureReasons: ['unknown failure'] })).classification).toBe('contract_gap')
   })
+
+  it('normalizes rephrased blockedReasons pointing to the same blocked target file or failed command (P0-1)', () => {
+    const attempt1 = computeProofFailureFingerprint(proof({
+      commands: [
+        { command: 'npm run typecheck', cwd: 'packages/web', exitCode: 2, durationMs: 120, required: true, outputSummary: 'packages/web/tests/board.test.ts(14,5): error TS2739: missing priority' },
+      ],
+      blockedReasons: ['全仓 typecheck 在 packages/web/tests/board.test.ts 报 TS2739，无法修改老测试'],
+      blockedTargets: [{ files: ['packages/web/tests/board.test.ts'], reason: 'TS2739 missing fields' }],
+    }))
+    const attempt2 = computeProofFailureFingerprint(proof({
+      commands: [
+        { command: 'npm run typecheck', cwd: 'packages/web', exitCode: 2, durationMs: 118, required: true, outputSummary: 'packages/web/tests/board.test.ts(14,5): error TS2739' },
+      ],
+      blockedReasons: ['依然因为既有红线文件 packages/web/tests/board.test.ts 编译报错 TS2739 阻塞，换个说法描述'],
+      blockedTargets: [{ files: ['packages\\web\\tests\\board.test.ts'], reason: 'Still failing TS2739' }],
+    }))
+
+    expect(attempt1.fingerprint).toBe(attempt2.fingerprint)
+    expect(attempt1.fingerprint).toContain('blocked_targets:packages/web/tests/board.test.ts')
+    expect(attempt1.fingerprint).toContain('cmd:npm:exit=2')
+    expect(attempt1.fingerprint).toContain('diag:TS2739')
+    expect(attempt1.classification).toBe('blocked')
+
+    // Rephrased prose with same failed command (no file paths extracted) must still match identically.
+    const cmdOnly1 = buildProofFailureFingerprintString(proof({
+      commands: [{ command: 'vitest run', cwd: '.', exitCode: 1, durationMs: 50, required: true, outputSummary: 'failed' }],
+      blockedReasons: ['第一次尝试发现接口未就绪'],
+    }))
+    const cmdOnly2 = buildProofFailureFingerprintString(proof({
+      commands: [{ command: 'vitest run', cwd: '.', exitCode: 1, durationMs: 52, required: true, outputSummary: 'failed' }],
+      blockedReasons: ['第二次重试换了一种措辞描述同一个阻塞'],
+    }))
+    expect(cmdOnly1).toBe(cmdOnly2)
+  })
 })
 
 describe('Phase 2.10 P0: consecutive same-proof-failure detection', () => {

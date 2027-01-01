@@ -9,13 +9,15 @@
  *
  * Escape hatch: `AGENTHUB_PROJECT_LINT_GATE=off` disables auto-injection.
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import type { TaskContractCommand } from './task-contract'
 
 const JS_TS_EXT_RE = /\.[cm]?[jt]sx?$/i
 const TS_EXT_RE = /\.[cm]?tsx?$/i
+const TS_TEST_FILE_RE = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[cm]?tsx?$/i
 const PY_EXT_RE = /\.py$/i
+const WORKSPACE_SCAN_SKIP = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'coverage', '.turbo', '.agenthub'])
 const ESLINT_CONFIG_NAMES = [
   'eslint.config.js',
   'eslint.config.mjs',
@@ -118,18 +120,153 @@ function existingCoversLint(commands: readonly TaskContractCommand[], cwd: strin
   })
 }
 
+function isTypecheckCommand(cmd: TaskContractCommand): boolean {
+  const base = cmdBase(cmd.command)
+  const args = cmd.args.map(a => a.toLowerCase())
+  if (base === 'tsc') return true
+  if ((base === 'npm' || base === 'pnpm' || base === 'yarn' || base === 'npx') && args.some(a => a === 'typecheck' || a === 'type-check' || a === 'tsc')) {
+    return true
+  }
+  return false
+}
+
+function isNarrowedRootFilterCommand(cmd: TaskContractCommand): boolean {
+  return cmd.args.some(a => /^(--filter|-f|--workspace|-w|--prefix)$/i.test(a) || a.startsWith('--filter=') || a.startsWith('--workspace=') || a.startsWith('--prefix='))
+}
+
 function existingCoversTypecheck(commands: readonly TaskContractCommand[], cwd: string): boolean {
   const targetCwd = normalizeCwd(cwd).toLowerCase()
   return commands.some(cmd => {
-    if (normalizeCwd(cmd.cwd).toLowerCase() !== targetCwd) return false
-    const base = cmdBase(cmd.command)
-    const args = cmd.args.map(a => a.toLowerCase())
-    if (base === 'tsc') return true
-    if ((base === 'npm' || base === 'pnpm' || base === 'yarn' || base === 'npx') && args.some(a => a === 'typecheck' || a === 'type-check' || a === 'tsc')) {
+    if (!isTypecheckCommand(cmd)) return false
+    const cmdCwd = normalizeCwd(cmd.cwd).toLowerCase()
+    if (cmdCwd === targetCwd) return true
+    // A workspace-wide root `typecheck` (e.g. `cwd: "."` without single-package filter) already covers subpackages.
+    if (targetCwd !== '.' && cmdCwd === '.' && !isNarrowedRootFilterCommand(cmd)) {
       return true
     }
     return false
   })
+}
+
+interface WorkspacePackageInfo {
+  cwd: string
+  absDir: string
+  pkg: Record<string, unknown>
+}
+
+function discoverWorkspaceSubpackages(absWorktree: string): WorkspacePackageInfo[] {
+  const out: WorkspacePackageInfo[] = []
+  const seen = new Set<string>()
+  const addIfPkg = (relDir: string) => {
+    const norm = normalizeCwd(relDir)
+    if (norm === '.' || seen.has(norm.toLowerCase())) return
+    const absDir = join(absWorktree, norm)
+    const pkg = readPackageJson(absDir)
+    if (!pkg) return
+    seen.add(norm.toLowerCase())
+    out.push({ cwd: norm, absDir, pkg })
+  }
+
+  const scanContainer = (relContainer: string) => {
+    const containerAbs = relContainer === '.' ? absWorktree : join(absWorktree, relContainer)
+    if (!existsSync(containerAbs)) return
+    let entries
+    try {
+      entries = readdirSync(/*turbopackIgnore: true*/ containerAbs, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const ent of entries) {
+      if (!ent.isDirectory() || ent.isSymbolicLink()) continue
+      if (ent.name.startsWith('.') || WORKSPACE_SCAN_SKIP.has(ent.name)) continue
+      const childRel = relContainer === '.' ? ent.name : `${relContainer}/${ent.name}`
+      addIfPkg(childRel)
+    }
+  }
+
+  const rootPkg = readPackageJson(absWorktree)
+  const rawWorkspaces = Array.isArray(rootPkg?.workspaces)
+    ? rootPkg.workspaces
+    : rootPkg?.workspaces && typeof rootPkg.workspaces === 'object' && Array.isArray((rootPkg.workspaces as { packages?: unknown }).packages)
+      ? (rootPkg.workspaces as { packages: unknown[] }).packages
+      : []
+
+  for (const raw of rawWorkspaces) {
+    if (typeof raw !== 'string') continue
+    const pattern = normalizeRel(raw)
+    if (!pattern || pattern.startsWith('!')) continue
+    if (pattern.endsWith('/*')) {
+      scanContainer(pattern.slice(0, -2))
+    } else if (!pattern.includes('*')) {
+      addIfPkg(pattern)
+    }
+  }
+
+  // Fallback scan for non-npm-workspaces Monorepos (e.g. sibling `file:../` packages)
+  scanContainer('.')
+  for (const commonParent of ['packages', 'apps', 'services', 'libs']) {
+    scanContainer(commonParent)
+  }
+  return out
+}
+
+function packageDependsOn(
+  consumer: WorkspacePackageInfo,
+  targetCwd: string,
+  targetPkgName: string | undefined,
+  absWorktree: string,
+): boolean {
+  const targetAbsLower = resolve(absWorktree, targetCwd).toLowerCase()
+  const depBlocks = [consumer.pkg.dependencies, consumer.pkg.devDependencies, consumer.pkg.peerDependencies]
+  for (const block of depBlocks) {
+    if (!block || typeof block !== 'object' || Array.isArray(block)) continue
+    for (const [depName, rawSpec] of Object.entries(block as Record<string, unknown>)) {
+      if (typeof rawSpec !== 'string') continue
+      const spec = rawSpec.trim()
+      if (spec.startsWith('file:')) {
+        const relTarget = spec.slice('file:'.length).trim()
+        if (relTarget && resolve(consumer.absDir, relTarget).toLowerCase() === targetAbsLower) {
+          return true
+        }
+      }
+      if (targetPkgName && depName === targetPkgName) {
+        if (spec.startsWith('workspace:') || spec.startsWith('link:') || spec === '*' || spec === '') {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function buildTypecheckCommandForDir(
+  dirCwd: string,
+  dirAbs: string,
+  absWorktree: string,
+  pkg: Record<string, unknown> | null,
+): TaskContractCommand | null {
+  const hasTscBin = hasNodeBin(dirAbs, 'tsc') || hasNodeBin(absWorktree, 'tsc')
+  const hasTsConfig = existsSync(join(dirAbs, 'tsconfig.json'))
+  if (!hasTscBin || !hasTsConfig) return null
+  const scripts = (pkg?.scripts && typeof pkg.scripts === 'object' && !Array.isArray(pkg.scripts))
+    ? (pkg.scripts as Record<string, unknown>)
+    : {}
+  if (isSafeNonWatchScript(scripts.typecheck)) {
+    return {
+      cwd: dirCwd,
+      command: 'npm',
+      args: ['run', 'typecheck'],
+      timeoutMs: 120_000,
+      required: true,
+    }
+  }
+  return {
+    cwd: dirCwd,
+    command: 'tsc',
+    args: ['--noEmit'],
+    timeoutMs: 120_000,
+    required: true,
+  }
 }
 
 function existingCoversRuff(commands: readonly TaskContractCommand[], cwd: string): boolean {
@@ -187,6 +324,10 @@ export function detectProjectLintCommands(
     jsFilesByPkg.set(pkgCwd, list)
   }
 
+  const touchedPkgCwds = new Set([...jsFilesByPkg.keys()].map(c => normalizeCwd(c).toLowerCase()))
+  const addedTypecheckCwds = new Set<string>()
+  let workspaceSubpackages: WorkspacePackageInfo[] | null = null
+
   for (const [pkgCwd, files] of jsFilesByPkg.entries()) {
     const pkgAbs = pkgCwd === '.' ? absWorktree : join(absWorktree, pkgCwd)
     const pkg = readPackageJson(pkgAbs)
@@ -224,25 +365,64 @@ export function detectProjectLintCommands(
     // 1b. TypeScript typecheck when `.ts/.tsx` files changed and tsconfig + tsc exist
     const hasTsChanged = files.some(f => TS_EXT_RE.test(f))
     if (hasTsChanged && !existingCoversTypecheck(existing, pkgCwd)) {
-      const hasTscBin = hasNodeBin(pkgAbs, 'tsc') || hasNodeBin(absWorktree, 'tsc')
-      const hasTsConfig = existsSync(join(pkgAbs, 'tsconfig.json'))
-      if (hasTscBin && hasTsConfig) {
-        if (isSafeNonWatchScript(scripts.typecheck)) {
-          commands.push({
-            cwd: pkgCwd,
-            command: 'npm',
-            args: ['run', 'typecheck'],
-            timeoutMs: 120_000,
-            required: true,
-          })
-        } else {
-          commands.push({
-            cwd: pkgCwd,
-            command: 'tsc',
-            args: ['--noEmit'],
-            timeoutMs: 120_000,
-            required: true,
-          })
+      const tcCmd = buildTypecheckCommandForDir(pkgCwd, pkgAbs, absWorktree, pkg)
+      if (tcCmd) {
+        commands.push(tcCmd)
+        addedTypecheckCwds.add(normalizeCwd(pkgCwd).toLowerCase())
+      }
+    }
+
+    // 1c. Monorepo shared-package contract impact check: when non-test TS source
+    // inside a subpackage changes and sibling packages depend on it, typecheck
+    // dependent consumers (or fallback to root typecheck) immediately inside this task.
+    const hasNonTestTsChanged = files.some(f => TS_EXT_RE.test(f) && !TS_TEST_FILE_RE.test(f))
+    if (pkgCwd !== '.' && hasNonTestTsChanged) {
+      if (workspaceSubpackages === null) {
+        workspaceSubpackages = discoverWorkspaceSubpackages(absWorktree)
+      }
+      const pkgName = typeof pkg.name === 'string' && pkg.name.trim() ? pkg.name.trim() : undefined
+      const consumers = workspaceSubpackages.filter(sub =>
+        sub.cwd.toLowerCase() !== pkgCwd.toLowerCase()
+        && packageDependsOn(sub, pkgCwd, pkgName, absWorktree),
+      )
+      if (consumers.length > 0) {
+        let addedAnyConsumerCheck = false
+        for (const consumer of consumers) {
+          const consumerKey = consumer.cwd.toLowerCase()
+          if (touchedPkgCwds.has(consumerKey) || addedTypecheckCwds.has(consumerKey)) {
+            addedAnyConsumerCheck = true
+            continue
+          }
+          if (existingCoversTypecheck(existing, consumer.cwd)) {
+            addedAnyConsumerCheck = true
+            continue
+          }
+          const consumerHasDeps = existsSync(join(consumer.absDir, 'node_modules')) || existsSync(join(absWorktree, 'node_modules'))
+          if (!consumerHasDeps) continue
+          const consumerCmd = buildTypecheckCommandForDir(consumer.cwd, consumer.absDir, absWorktree, consumer.pkg)
+          if (consumerCmd) {
+            commands.push(consumerCmd)
+            addedTypecheckCwds.add(consumerKey)
+            addedAnyConsumerCheck = true
+          }
+        }
+        // Fallback: if dependent consumers lack standalone tsconfig/typecheck scripts,
+        // run root `npm run typecheck` when available and not already covered.
+        if (!addedAnyConsumerCheck && !addedTypecheckCwds.has('.') && !existingCoversTypecheck(existing, '.')) {
+          const rootPkg = readPackageJson(absWorktree)
+          const rootScripts = (rootPkg?.scripts && typeof rootPkg.scripts === 'object' && !Array.isArray(rootPkg.scripts))
+            ? (rootPkg.scripts as Record<string, unknown>)
+            : {}
+          if (isSafeNonWatchScript(rootScripts.typecheck)) {
+            commands.push({
+              cwd: '.',
+              command: 'npm',
+              args: ['run', 'typecheck'],
+              timeoutMs: 120_000,
+              required: true,
+            })
+            addedTypecheckCwds.add('.')
+          }
         }
       }
     }

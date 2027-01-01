@@ -700,4 +700,51 @@ describe('Phase 2.10 P0: U14 incremental correction / stop-loss / gate exhaustio
     expect(state.executeCalls).toHaveLength(0)
     expect(state.meta.activeBatch).toBeNull()
   })
+
+  it('stops on 2nd retry when rephrased blockedReasons hit the same target file and fails fast on explicit out-of-scope blockers (P0-1)', async () => {
+    seedTask(makeContract())
+    state.proofs = [
+      makeProof({
+        ok: false,
+        commands: [{ command: 'npm run typecheck', cwd: '.', exitCode: 2, durationMs: 10, required: true, outputSummary: 'TS2739' }],
+        blockedReasons: ['packages/web/tests/board.test.ts 报 TS2739，暂时无法通过'],
+        failureReasons: ['任务报告阻塞原因：packages/web/tests/board.test.ts 报 TS2739'],
+      }),
+      makeProof({
+        ok: false,
+        commands: [{ command: 'npm run typecheck', cwd: '.', exitCode: 2, durationMs: 10, required: true, outputSummary: 'TS2739' }],
+        blockedReasons: ['第二次重试换了措辞：仍然阻塞在 packages/web/tests/board.test.ts 的 TS2739'],
+        failureReasons: ['任务报告阻塞原因：仍然阻塞在 packages/web/tests/board.test.ts'],
+      }),
+    ]
+
+    await runPipeline()
+
+    // Same normalized fingerprint triggers stop-loss on attempt #2 instead of burning all 3 retries.
+    expect(state.executeCalls).toHaveLength(2)
+    expect(state.rows.get('code')?.status).toBe('failed')
+    const stopEvent = state.events.find(e => e.type === 'task_status' && String(e.content).includes('stop_loss_same_fingerprint'))
+    expect(stopEvent).toBeDefined()
+
+    // Reset and test explicit out-of-scope blocker -> immediate fail-fast on attempt #1.
+    state.rows.clear()
+    state.executeCalls = []
+    state.events = []
+    state.proofIndex = 0
+    seedTask(makeContract())
+    state.proofs = [
+      makeProof({
+        ok: false,
+        blockedReasons: ['既有测试 packages/web/tests/board.test.ts 不在 declared_files 允许范围内，无权修改'],
+        failureReasons: ['任务报告阻塞原因：无权修改越界文件'],
+      }),
+    ]
+
+    await runPipeline()
+
+    expect(state.executeCalls).toHaveLength(1)
+    expect(state.rows.get('code')?.status).toBe('failed')
+    const externalStopEvent = state.events.find(e => e.type === 'task_status' && String(e.content).includes('unrouted_external_blocker'))
+    expect(externalStopEvent).toBeDefined()
+  })
 })

@@ -382,12 +382,14 @@ ${roleTable}
    - 如任务会在某个目录内额外创建未逐一预知的普通文件（例如补充测试或辅助组件），可另填可选的 allowed_scopes 数组（如 ["tests/**", "frontend/src/**"]），目录内新增的普通文件会被允许并纳入本次 Diff/Accept；敏感路径（package.json、.env、锁文件、配置文件等）即使落在范围内仍会被硬拦截，除非显式写入 declared_files。
    - **并行任务（无依赖顺序）之间的 allowed_scopes 严禁重叠**，否则报 OVERLAPPING_ALLOWED_SCOPES；范围内可写但不能把整个仓库（如 "**" 或 "."）当范围。
 4. **验收命令必须可满足（UNSATISFIABLE_ACCEPTANCE_COMMAND）**：
-   - 代码任务必带可运行验收命令 acceptance_commands（例如后端 \`{"cwd": ".", "command": "pytest", "args": ["-q"], "timeoutMs": 120000, "required": true}\`，前端 \`{"cwd": "frontend", "command": "npm", "args": ["test"], "timeoutMs": 120000, "required": true}\` 和 \`{"cwd": "frontend", "command": "npm", "args": ["run", "build"], "timeoutMs": 120000, "required": true}\`）。命令只跑单次退出型测试/构建，禁止填 \`uvicorn\` / \`npm run dev\` 等常驻服务命令！
+   - 代码任务必带可运行验收命令 acceptance_commands（例如后端 \`{"cwd": ".", "command": "pytest", "args": ["-q"], "timeoutMs": 120000, "required": true}\`，前端 \`{"cwd": "frontend", "command": "npm", "args": ["test"], "timeoutMs": 120000, "required": true}\` 和 \`{"cwd": "frontend", "command": "npm", "args": ["run", "build"], "timeoutMs": 120000, "required": true}\`）。\`command\` 只写单个允许的可执行程序名（白名单：\`pytest, python, python3, py, npm, npx, pnpm, yarn, node, vitest, jest, tsc, eslint, biome, ruff, turbo, nx, make, uv, cargo, go, dotnet\`），参数写入 \`args\` 数组；禁止填 \`uvicorn\` / \`npm run dev\` 等常驻服务命令或 \`cat\`/\`test\`/\`ls\`/\`echo\` 等通用 shell 命令！
+   - **纯文档/纯契约文档任务**（仅产出 \`*.md\` 等非代码文件，如 \`docs/api-contract.md\`）：请将 \`acceptance_commands\` 设为 \`[]\`（空数组），不要填 \`cat\` / \`test -f\` 等 shell 命令。
+   - **Monorepo 并行子包与前置共享包**：并行子任务（如并行 \`packages/server\` 与 \`packages/web\`）的 \`acceptance_commands\` 应只跑**本包测试与本包 typecheck**，不要把跨包全仓 \`typecheck\` 写进单个并行子任务（全仓跨包联验由 \`verify-*\` 统一负责）；但被下游共同依赖的前置共享包任务（如 \`packages/shared\`）应跑消费包或全仓 \`typecheck\`，避免破坏既有存量调用方。
    - **测试命令**（pytest / vitest / jest / npm test 等）要求工作区已有对应测试文件，或该任务及其依赖闭包声明至少一个真实测试文件（如 tests/test_api.py、src/App.test.tsx、*.spec.ts）；全新项目只写验收命令不声明测试文件会被直接拒绝。
    - **构建命令**（npm run build / vite build 等）要求对应 cwd 目录已有或已声明 package.json；Vite 项目还需已有或已声明入口文件（如 frontend/index.html）。存量仓库中上述文件若已存在且本次无需修改，无需写入 declared_files。
    - 验收命令的 **cwd 若不为 "."**，该目录须已在工作区存在或在该任务及其依赖闭包的声明文件中出现（如 cwd="frontend"）。
 5. **技术栈一致性约束**：技术方案（techStack）必须与各任务 declared_files 的文件后缀一致及验收命令匹配（例如单栈声明 Node.js+TypeScript 则用 .ts/.tsx，不得写成其他技术栈（如 Python）；全栈项目则如实写清后端与前端各自技术栈，各任务的 declared_files 后缀分别与对应子栈一致）。
-6. **Schema-First 跨栈契约前置**：全栈项目若让前端任务与后端任务并行执行，必须先设立一个前置共享接口契约任务（落盘 \`docs/api-contract.md\`、\`openapi.json\` 或共享类型文件，明确所有接口路径、请求/响应字段名、SSE 事件格式，可设 \`tests: "not-required"\` + \`testsReason\`）并让前后端共同依赖它；或者让前端直接依赖后端接口任务（系统会自动把后端真实代码签名骨架注入前端上下文）。无共享前置契约的裸并行前后端将被直接报 \`MISSING_CROSS_STACK_CONTRACT\` 拦截。
+6. **Schema-First 跨栈契约前置**：全栈项目若让前端任务与后端任务并行执行，必须先设立一个前置共享接口契约任务（落盘 \`docs/api-contract.md\`、\`openapi.json\` 或共享类型文件，明确所有接口路径、请求/响应字段名、SSE 事件格式；纯文档契约任务设 \`acceptance_commands: []\`，可设 \`tests: "not-required"\` + \`testsReason\`）并让前后端共同依赖它；或者让前端直接依赖后端接口任务（系统会自动把后端真实代码签名骨架注入前端上下文）。无共享前置契约的裸并行前后端将被直接报 \`MISSING_CROSS_STACK_CONTRACT\` 拦截。
 7. **任务粒度（业务垂直切片与存量防膨胀）**：按可独立验证的业务功能垂直切片拆解，业务功能任务建议 ≤6 个源文件（另加对应测试文件），不要把「聊天流 + 多组件 + 完整样式 + 多份测试」全塞进同一个任务；工程骨架/配置绑定任务可包含较多小配置文件，但任何非 verify 任务的 declared_files 都不得报超过 16 个文件（硬上限 >16 报 \`TASK_TOO_LARGE\`）。在存量仓库中扩展已有较大文件（如超过 600 行）时，应优先拆出独立的高内聚辅助模块或子组件文件，原大文件仅保留薄入口/胶水接线，避免单体文件持续膨胀。同时避免拆得过碎无法独立跑通验收；前端/后端各自一对互斥 allowed_scopes 时优先按目录边界并行。
 8. **结构化产出与 blocked_reason**：output_schema 用于结构化汇报（默认 soft，不再把末尾 JSON 块当作硬校验门槛）；blocked_reason 仅在「阻断当前任务自身验收的真实缺陷/外部阻塞」时填写，属于后续下游任务的未实现功能一律留空字符串 ""，不要因下游功能尚未实现而填 blocked_reason。
 
@@ -456,9 +458,10 @@ ${architectureText}${architectureNote}
 ${roleTable}
 
 修复要求（硬校验）：
-- 每个代码任务必须有可运行验收命令（单次退出型测试/构建，禁止常驻服务）。
+- 每个代码任务必须有可运行验收命令（单次退出型测试/构建，禁止常驻服务）；\`command\` 只能写白名单内的单个程序名（\`pytest/python/npm/npx/pnpm/yarn/node/vitest/jest/tsc/eslint/biome/ruff/turbo/nx/make/uv/cargo/go/dotnet\`），参数放进 \`args\` 数组。
+- 纯文档任务（仅修改 \`*.md\` 等非代码文件，如 \`docs/api-contract.md\`）请将 \`acceptance_commands\` 设为 \`[]\`，严禁填 \`cat\`/\`test\`/\`ls\`/\`echo\` 等 shell 命令。
 - 测试命令（pytest/vitest/jest/npm test）对应的工作区或任务依赖闭包必须存在对应测试文件；npm run build/vite build 必须存在或声明 package.json，Vite 项目还必须存在或声明 index.html；非 "." 的 cwd 目录必须在工作区或声明文件中存在。存量仓库已存在且无需修改的文件勿列入 declared_files。
-- 并行任务之间 declared_files 不得重叠、allowed_scopes 不得有交集（除非声明串行依赖）。
+- 并行任务之间 declared_files 不得重叠、allowed_scopes 不得有交集（除非声明串行依赖）；Monorepo 并行子任务只跑本包测试与本包 typecheck，前置共享包任务跑消费包或全仓 typecheck。
 
 只输出修复后的 \`\`\`json 代码块，确保包含合法的 techStack、requirements 和 tasks（含 requirementIds、assignedAgent、dependencies、declared_files、allowed_scopes、acceptance_commands）。`
 }

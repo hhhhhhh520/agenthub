@@ -357,4 +357,40 @@ describe('Phase 2.10 (2.2) — MCP submit_task_result structured side-channel', 
     expect(targets.strategy).toBe('structured_targets')
     expect(targets.targetIds).toEqual(['t-fe'])
   })
+
+  it('attributes unowned legacy-test TS2739 blocker to the sole shared-contract upstream task while failing closed when ambiguous (P0-2)', () => {
+    const selected = selectCrossTaskBlockedResetTargets({
+      blockedTaskId: 'task-web',
+      blockedTaskDeclaredFiles: ['packages/web/src/Board.tsx'],
+      result: 'blocked',
+      blockedReasons: ['packages/web/tests/board.test.ts 报 error TS2739: missing priority/dueAt/slaStatus on TaskRecord'],
+      structuredTargets: [
+        { taskId: '', files: ['packages/web/tests/board.test.ts'], reason: 'TS2739 on existing red-line test' },
+      ],
+      upstreamTasks: [
+        { id: 'task-shared', description: '扩展 packages/shared 共享类型', declaredFiles: ['packages/shared/src/index.ts'], dependencies: [] },
+      ],
+    })
+
+    expect(selected).not.toBeNull()
+    expect(selected?.strategy).toBe('shared_upstream_fallback')
+    expect(selected?.rootTargetIds).toEqual(['task-shared'])
+    expect(selected?.reasonByTaskId['task-shared']).toContain('packages/web/tests/board.test.ts')
+
+    // Ambiguous: two non-shared upstreams and no explicit file/id match -> must stay fail-closed (null).
+    const ambiguous = selectCrossTaskBlockedResetTargets({
+      blockedTaskId: 'task-web',
+      blockedTaskDeclaredFiles: ['packages/web/src/Board.tsx'],
+      result: 'blocked',
+      blockedReasons: ['packages/web/tests/board.test.ts 报错'],
+      structuredTargets: [
+        { taskId: '', files: ['packages/web/tests/board.test.ts'], reason: 'broken test' },
+      ],
+      upstreamTasks: [
+        { id: 'task-a', description: '实现后端模块 A', declaredFiles: ['packages/server/src/a.ts'], dependencies: [] },
+        { id: 'task-b', description: '实现后端模块 B', declaredFiles: ['packages/server/src/b.ts'], dependencies: [] },
+      ],
+    })
+    expect(ambiguous).toBeNull()
+  })
 })

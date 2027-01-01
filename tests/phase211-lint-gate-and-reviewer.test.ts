@@ -356,4 +356,73 @@ describe('Phase 2.11 #2: Pre-Accept deterministic diff audit & Independent Read-
     expect(bpReport.verdict).toBe('warn')
     expect(bpReport.findings[0]?.code).toBe('DEBUG_LEFTOVER')
   })
+
+  it('auto-adds consumer package typecheck when a shared Monorepo package changes and deduplicates root typecheck (P0-2)', () => {
+    const mono = mkdtempSync(join(tmpdir(), 'agenthub-p211-mono-'))
+    try {
+      mkdirSync(join(mono, 'node_modules', '.bin'), { recursive: true })
+      writeFileSync(join(mono, 'node_modules', '.bin', 'tsc'), '')
+      writeFileSync(join(mono, 'package.json'), JSON.stringify({
+        name: 'mono-root',
+        workspaces: ['packages/*'],
+        scripts: { typecheck: 'npm run --workspaces typecheck' },
+      }))
+
+      // packages/shared (changed)
+      mkdirSync(join(mono, 'packages', 'shared', 'src'), { recursive: true })
+      writeFileSync(join(mono, 'packages', 'shared', 'package.json'), JSON.stringify({
+        name: '@mono/shared',
+        scripts: { typecheck: 'tsc --noEmit' },
+      }))
+      writeFileSync(join(mono, 'packages', 'shared', 'tsconfig.json'), '{}\n')
+      writeFileSync(join(mono, 'packages', 'shared', 'src', 'index.ts'), 'export interface TaskRecord { id: string }\n')
+
+      // packages/web (depends on @mono/shared via workspace:*)
+      mkdirSync(join(mono, 'packages', 'web', 'src'), { recursive: true })
+      writeFileSync(join(mono, 'packages', 'web', 'package.json'), JSON.stringify({
+        name: '@mono/web',
+        dependencies: { '@mono/shared': 'workspace:*' },
+        scripts: { typecheck: 'tsc --noEmit' },
+      }))
+      writeFileSync(join(mono, 'packages', 'web', 'tsconfig.json'), '{}\n')
+
+      // packages/server (depends on packages/shared via file:../shared)
+      mkdirSync(join(mono, 'packages', 'server', 'src'), { recursive: true })
+      writeFileSync(join(mono, 'packages', 'server', 'package.json'), JSON.stringify({
+        name: '@mono/server',
+        dependencies: { '@mono/shared': 'file:../shared' },
+      }))
+      writeFileSync(join(mono, 'packages', 'server', 'tsconfig.json'), '{}\n')
+
+      // packages/unrelated (does NOT depend on shared -> must NOT be injected)
+      mkdirSync(join(mono, 'packages', 'unrelated', 'src'), { recursive: true })
+      writeFileSync(join(mono, 'packages', 'unrelated', 'package.json'), JSON.stringify({
+        name: '@mono/unrelated',
+        scripts: { typecheck: 'tsc --noEmit' },
+      }))
+      writeFileSync(join(mono, 'packages', 'unrelated', 'tsconfig.json'), '{}\n')
+
+      const detected = detectProjectLintCommands({
+        worktree: mono,
+        changedFiles: ['packages/shared/src/index.ts'],
+      })
+      const cwds = detected.map(c => `${c.cwd}:${c.command} ${c.args.join(' ')}`)
+      expect(cwds).toContain('packages/shared:npm run typecheck')
+      expect(cwds).toContain('packages/web:npm run typecheck')
+      expect(cwds).toContain('packages/server:tsc --noEmit')
+      expect(cwds.some(c => c.startsWith('packages/unrelated:'))).toBe(false)
+
+      // When root `cwd: "."` already runs workspace-wide typecheck, subpackage typecheck must NOT be duplicated.
+      const deduped = detectProjectLintCommands({
+        worktree: mono,
+        changedFiles: ['packages/server/src/app.ts'],
+        existingCommands: [
+          { cwd: '.', command: 'npm', args: ['run', 'typecheck'], timeoutMs: 120_000, required: true },
+        ],
+      })
+      expect(deduped.some(c => c.cwd === 'packages/server' && (c.command === 'tsc' || c.args.includes('typecheck')))).toBe(false)
+    } finally {
+      try { rmSync(mono, { recursive: true, force: true, maxRetries: 4 }) } catch { /* ignore */ }
+    }
+  })
 })

@@ -53,8 +53,8 @@ export function isSafeRelativeCwd(cwd: string): boolean {
 export function tokenizeCommandString(raw: string): { command: string; args: string[] } | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
-  // Reject shell chaining / redirection operators inside string shorthand.
-  if (/[;&|`$<>\r\n]/.test(trimmed)) return null
+  // Reject shell chaining / redirection operators or NUL bytes inside string shorthand.
+  if (/[;&|`$<>\r\n\0]/.test(trimmed)) return null
   const tokens = trimmed.match(/(?:"[^"]*"|'[^']*'|\S+)/g)
   if (!tokens || tokens.length === 0) return null
   const clean = tokens.map(t => t.replace(/^["']|["']$/g, ''))
@@ -89,19 +89,37 @@ export function normalizePlanCommands(
       args = parsed.args
     } else if (item && typeof item === 'object' && typeof item.command === 'string') {
       cwd = item.cwd?.trim() || '.'
-      if (Array.isArray(item.args)) {
+      if (Array.isArray(item.args) && item.args.length === 0 && item.command.trim() !== process.execPath && /\s/.test(item.command.trim())) {
+        const parsed = tokenizeCommandString(item.command)
+        if (!parsed) {
+          errors.push({
+            code: 'UNSAFE_ACCEPTANCE_COMMAND',
+            taskId: taskLabel,
+            message: `任务 ${taskLabel} 的验收命令不合法或包含禁止的 shell 操作符或控制字符：${item.command}`,
+          })
+          continue
+        }
+        command = parsed.command
+        args = parsed.args
+      } else if (Array.isArray(item.args)) {
         command = item.command.trim()
         args = item.args.map(a => String(a))
         const isProcessExec = command === process.execPath
-        const badCmd = !command
-          || /[;&|`$<>\r\n\0]/.test(command)
-          || (!isProcessExec && /\s/.test(command))
+        const badShellCmd = !command || /[;&|`$<>\r\n\0]/.test(command)
         const badArgs = args.some(a => /[;&|`$<>\r\n\0]/.test(a))
-        if (badCmd || badArgs) {
+        if (badShellCmd || badArgs) {
           errors.push({
             code: 'UNSAFE_ACCEPTANCE_COMMAND',
             taskId: taskLabel,
             message: `任务 ${taskLabel} 的验收命令或参数包含禁止的 shell 操作符或控制字符：${command}`,
+          })
+          continue
+        }
+        if (!isProcessExec && /\s/.test(command)) {
+          errors.push({
+            code: 'UNSAFE_ACCEPTANCE_COMMAND',
+            taskId: taskLabel,
+            message: `任务 ${taskLabel} 的验收命令 command 字段只能填单个程序名，不能含空格（请将参数放入 args 数组）：${command}`,
           })
           continue
         }
@@ -143,10 +161,11 @@ export function normalizePlanCommands(
     const baseBin = command.replace(/\\/g, '/').split('/').pop()?.replace(/\.(?:exe|cmd|bat)$/i, '').toLowerCase() || ''
     const isProcessExec = command === process.execPath
     if (!isProcessExec && !ALLOWED_COMMAND_BINARIES.has(baseBin)) {
+      const allowedList = [...ALLOWED_COMMAND_BINARIES].join(', ')
       errors.push({
         code: 'UNSAFE_ACCEPTANCE_COMMAND',
         taskId: taskLabel,
-        message: `任务 ${taskLabel} 的验收命令程序不在允许白名单内：${command}`,
+        message: `任务 ${taskLabel} 的验收命令程序不在允许白名单内：${command}（允许程序：${allowedList}；纯文档任务如仅 *.md 请将 acceptance_commands 设为 []，勿填 cat/test/ls 等命令）`,
       })
       continue
     }

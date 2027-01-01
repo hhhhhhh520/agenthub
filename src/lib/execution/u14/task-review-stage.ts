@@ -45,6 +45,8 @@ import { isPathInAllowedScopes } from '@/lib/contracts/file-scopes'
 import {
   computeProofFailureFingerprint,
   countConsecutiveSameProofFailures,
+  countConsecutiveUnroutedBlocked,
+  isExplicitOutOfScopeBlocker,
 } from '@/lib/execution/proof-fingerprint'
 import {
   buildTransientInterruptionNote,
@@ -509,7 +511,9 @@ export async function processBatchReviewAndCompletion(
     })
     if (isSessionCancelled(sessionId)) break
     const savedProof = saveTaskProof(sessionId, taskId, proof, workspaceRoot)
-    const failureFingerprint = proof.ok ? null : computeProofFailureFingerprint(proof)
+    const failureFingerprint = proof.ok
+      ? null
+      : computeProofFailureFingerprint({ ...proof, blockedTargets: structuredResult?.blockedTargets })
     const proofSummary = proof.ok
       ? `PASS (${proof.diffState}, deliverables=${proof.deliverables.length}, commands=${proof.commands.length})`
       : `FAIL: ${proof.failureReasons.join('；').slice(0, 300)}`
@@ -584,8 +588,16 @@ export async function processBatchReviewAndCompletion(
       })
       const previousSameFingerprint = countConsecutiveSameProofFailures(traceBeforeProof, fpInfo.fingerprint)
       const repeatedSameCause = previousSameFingerprint >= 1
+      const unroutedBlocked = proof.blockedReasons.length > 0 && !isVerificationTaskId(taskId)
+      const unroutedExternalBlocker = unroutedBlocked
+        && proof.audit === 'pass'
+        && (
+          isExplicitOutOfScopeBlocker({ blockedReasons: proof.blockedReasons, blockedTargets: structuredResult?.blockedTargets }, ownDeclared)
+          || countConsecutiveUnroutedBlocked(traceBeforeProof) >= 1
+        )
+      const shouldStopLoss = repeatedSameCause || unroutedExternalBlocker
 
-      if (!repeatedSameCause && (task.correctionCount ?? 0) < maxCorrections) {
+      if (!shouldStopLoss && (task.correctionCount ?? 0) < maxCorrections) {
         // Regular content/test/deliverable failures keep the worktree + CLI session
         // (incremental repair); audit violations/unknown diff reset the workspace.
         const correctionMode = proof.audit === 'pass' ? 'incremental' : 'reset'
@@ -598,15 +610,17 @@ export async function processBatchReviewAndCompletion(
         if (task.status !== 'reviewing') continue
       }
 
-      const classificationNote = repeatedSameCause
-        ? `；同因止损：连续命中相同失败指纹 [${fpInfo.fingerprint}]，分类=${fpInfo.label}（${fpInfo.classification}）——${fpInfo.hint}`
-        : `；失败指纹 [${fpInfo.fingerprint}]，分类=${fpInfo.label}（${fpInfo.classification}）`
+      const classificationNote = unroutedExternalBlocker && !repeatedSameCause
+        ? `；越界/外部阻塞快速止损（无法自动回滚上游），指纹 [${fpInfo.fingerprint}]，分类=越界/外部阻塞（${fpInfo.classification}）——请人工检查阻塞文件或调整任务边界后 redo`
+        : repeatedSameCause
+          ? `；同因止损：连续命中相同失败指纹 [${fpInfo.fingerprint}]，分类=${fpInfo.label}（${fpInfo.classification}）——${fpInfo.hint}`
+          : `；失败指纹 [${fpInfo.fingerprint}]，分类=${fpInfo.label}（${fpInfo.classification}）`
       const failNote = `Proof of Done 未通过：${proof.failureReasons.join('；')}${classificationNote}`
       const failedTrace = appendTrace(task.trace || '[]', {
         ts: new Date().toISOString(),
         event: 'error',
         message: failNote,
-        ...(repeatedSameCause ? { stopLoss: { fingerprint: fpInfo.fingerprint, classification: fpInfo.classification } } : {}),
+        ...(shouldStopLoss ? { stopLoss: { fingerprint: fpInfo.fingerprint, classification: fpInfo.classification } } : {}),
       })
       const failedWrite = await prisma.task.updateMany({
         where: { id: taskId, status: 'reviewing' },
@@ -617,7 +631,10 @@ export async function processBatchReviewAndCompletion(
       task.status = 'failed'
       task.trace = failedTrace
       sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${taskId} ${failNote}` })
-      sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed', ...(repeatedSameCause ? { reason: 'stop_loss_same_fingerprint', classification: fpInfo.classification } : {}) }) })
+      const stopReason = unroutedExternalBlocker && !repeatedSameCause
+        ? 'unrouted_external_blocker'
+        : 'stop_loss_same_fingerprint'
+      sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed', ...(shouldStopLoss ? { reason: stopReason, classification: fpInfo.classification } : {}) }) })
       continue
     }
 

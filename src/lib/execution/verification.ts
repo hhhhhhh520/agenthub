@@ -414,6 +414,7 @@ export type CrossTaskBlockedStrategy =
   | 'structured_targets'
   | 'task_id_mention'
   | 'file_mention'
+  | 'shared_upstream_fallback'
 
 export interface CrossTaskBlockedTargetSelection {
   targetIds: string[]
@@ -552,6 +553,66 @@ export function selectCrossTaskBlockedResetTargets(input: {
     return { ...expanded, strategy: 'task_id_mention', reasonByTaskId }
   }
 
+const SHARED_CONTRACT_PATH_RE = /(?:^|\/)(?:shared|common|core|protocol|types|contracts?|schemas?)(?:\/|\.|$)|(?:api[-_]?contract|openapi|swagger)/i
+const EXTERNAL_FILE_IN_TEXT_RE = /(?:^|[\s(`'"[,:=])((?:[A-Za-z0-9_@.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8})(?=$|[\s)`'"\],:;!?])/g
+const COMPILER_OR_TYPE_ERROR_RE = /\bTS\d{3,5}\b|missing.*propert|type\s+['"`]?[A-Za-z0-9_]+['"`]?\s+is\s+not\s+assignable|not\s+assignable\s+to\s+(?:type|parameter)|incompatible\s+types|类型不匹配|缺少必填字段|破坏.*(?:既有|老测试|类型)/i
+
+function isSharedContractUpstreamTask(task: VerificationResetCandidate): boolean {
+  if (task.declaredFiles.some(f => SHARED_CONTRACT_PATH_RE.test(normalizeVerifyPath(f)))) {
+    return true
+  }
+  return /(?:共享|shared|common|protocol|contract|契约|基础包|类型定义)/i.test(task.description)
+}
+
+function collectExternalUnownedFiles(
+  structured: VerifyFailureTarget[],
+  blockedText: string,
+  ownDeclaredSet: Set<string>,
+  upstreamTasks: VerificationResetCandidate[],
+): string[] {
+  const upstreamDeclaredSet = new Set(
+    upstreamTasks.flatMap(t => t.declaredFiles.map(normalizeVerifyPath)).filter(Boolean),
+  )
+  const candidates = new Set<string>()
+  for (const item of structured) {
+    for (const file of item.files ?? []) {
+      const norm = normalizeVerifyPath(file)
+      if (norm) candidates.add(norm)
+    }
+  }
+  for (const match of blockedText.replace(/\\/g, '/').matchAll(EXTERNAL_FILE_IN_TEXT_RE)) {
+    const raw = match[1]?.trim()
+    if (!raw || /^(?:https?:|file:|data:)/i.test(raw)) continue
+    const norm = normalizeVerifyPath(raw)
+    if (norm) candidates.add(norm)
+  }
+  const external: string[] = []
+  for (const file of candidates) {
+    if (isOwnedByBlockedTask(file, ownDeclaredSet)) continue
+    if (isOwnedByBlockedTask(file, upstreamDeclaredSet)) continue
+    external.push(file)
+  }
+  return external
+}
+
+function blockedTextReferencesUpstream(blockedText: string, task: VerificationResetCandidate): boolean {
+  const lower = blockedText.toLowerCase()
+  for (const file of task.declaredFiles) {
+    const norm = normalizeVerifyPath(file)
+    if (!norm) continue
+    const parts = norm.split('/').filter(Boolean)
+    // Match subpackage name (e.g. `packages/shared/...` -> `packages/shared` or `shared`)
+    if (parts.length >= 2) {
+      const pkgPrefix = `${parts[0]}/${parts[1]}`
+      if (lower.includes(pkgPrefix)) return true
+      if (parts[1].length >= 4 && new RegExp(`(?:^|[^a-z0-9_])${parts[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9_])`).test(lower)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
   // Tier 3: Upstream-only file mention in blocked_reason text (never matching own declared files)
   const upstreamWithExternalFiles = upstreamTasks.map(t => ({
     ...t,
@@ -561,6 +622,30 @@ export function selectCrossTaskBlockedResetTargets(input: {
   if (fileHits.length > 0) {
     const expanded = expandWithDownstreamDependents(fileHits, expandPool)
     return { ...expanded, strategy: 'file_mention', reasonByTaskId }
+  }
+
+  // Tier 4: Controlled sole-shared-upstream attribution when a downstream task is
+  // blocked on an existing unowned repo file (e.g. a red-line test in another package)
+  // broken by an upstream shared contract/package change. Still fail-closed when ambiguous.
+  const externalUnownedFiles = collectExternalUnownedFiles(structured, blockedText, ownDeclaredSet, upstreamTasks)
+  if (externalUnownedFiles.length > 0) {
+    const sharedCandidates = upstreamTasks.filter(t => t.id !== blockedTaskId && isSharedContractUpstreamTask(t))
+    let soleTarget: VerificationResetCandidate | null = null
+    if (sharedCandidates.length === 1) {
+      soleTarget = sharedCandidates[0]
+    } else if (
+      upstreamTasks.length === 1
+      && upstreamTasks[0].id !== blockedTaskId
+      && (blockedTextReferencesUpstream(blockedText, upstreamTasks[0]) || COMPILER_OR_TYPE_ERROR_RE.test(blockedText))
+    ) {
+      soleTarget = upstreamTasks[0]
+    }
+    if (soleTarget) {
+      const detail = blockedText.trim().slice(0, 600)
+      reasonByTaskId[soleTarget.id] = `下游在既有未声明文件（${externalUnownedFiles.slice(0, 4).join(', ')}）命中兼容性阻塞，归因至唯一上游共享契约任务：${detail}`
+      const expanded = expandWithDownstreamDependents([soleTarget.id], expandPool)
+      return { ...expanded, strategy: 'shared_upstream_fallback', reasonByTaskId }
+    }
   }
 
   return null
