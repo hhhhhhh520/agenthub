@@ -365,4 +365,80 @@ describe('Stage B2 — Configurable 90m deadline, durable queue lease/heartbeat 
     expect(body.summary.totalTokens).toBe(800)
     expect(body.attempts).toHaveLength(1)
   })
+
+  it('deduplicates platform/platform model prefixes and accounts for alignment stage without skewing execution pass rate (P1-2 & P2-1)', () => {
+    const summary = summarizeSessionLedger([
+      {
+        version: 1,
+        attemptId: 'att-align-1',
+        runId: 'align-1',
+        sessionId: 'sess-align',
+        taskId: 'align-architect',
+        stage: 'alignment',
+        taskDescription: '架构师规划与计划编译',
+        agentName: '架构师',
+        platform: 'opencode',
+        model: 'opencode/iceman-free',
+        attemptNumber: 1,
+        startedAt: '2026-12-31T10:00:00.000Z',
+        finishedAt: '2026-12-31T10:01:00.000Z',
+        durationMs: 60_000,
+        outcome: 'proof_failed',
+        proofOk: false,
+        usage: { inputTokens: 2000, outputTokens: 500, costUsd: 0.01 },
+      },
+      {
+        version: 1,
+        attemptId: 'att-align-2',
+        runId: 'align-1',
+        sessionId: 'sess-align',
+        taskId: 'align-architect',
+        stage: 'alignment',
+        taskDescription: '架构师修复 plan.json（第 1 次）',
+        agentName: '架构师',
+        platform: 'opencode',
+        model: 'opencode/iceman-free',
+        attemptNumber: 2,
+        startedAt: '2026-12-31T10:01:00.000Z',
+        finishedAt: '2026-12-31T10:01:30.000Z',
+        durationMs: 30_000,
+        outcome: 'completed',
+        proofOk: true,
+        usage: { inputTokens: 1000, outputTokens: 300, costUsd: 0.005 },
+      },
+      {
+        version: 1,
+        attemptId: 'att-exec-1',
+        runId: 'run-1',
+        sessionId: 'sess-align',
+        taskId: 't-code',
+        stage: 'execution',
+        taskDescription: '实现核心模块',
+        agentName: '后端工程师',
+        platform: 'opencode',
+        model: 'opencode/iceman-free',
+        attemptNumber: 1,
+        startedAt: '2026-12-31T10:02:00.000Z',
+        finishedAt: '2026-12-31T10:03:00.000Z',
+        durationMs: 60_000,
+        outcome: 'completed',
+        proofOk: true,
+        usage: { inputTokens: 3000, outputTokens: 700, costUsd: 0.02 },
+      },
+    ])
+
+    // Model key must NOT double-prefix as `opencode/opencode/iceman-free`.
+    expect(Object.keys(summary.byModel)).toEqual(['opencode/iceman-free'])
+    expect(summary.byModel['opencode/iceman-free'].totalTokens).toBe(7500)
+    // Alignment duration/tokens/cost are counted in session totals & budget, while task stats stay pure.
+    expect(summary.alignmentAttempts).toBe(2)
+    expect(summary.alignmentDurationMs).toBe(90_000)
+    expect(summary.alignmentTokens).toBe(3800)
+    expect(summary.totalDurationMs).toBe(150_000)
+    expect(summary.totalTokens).toBe(7500)
+    expect(summary.totalCostUsd).toBe(0.035)
+    expect(summary.uniqueTasks).toBe(1)
+    expect(summary.firstTryPassTasks).toBe(1)
+    expect(summary.failedAttempts).toBe(0)
+  })
 })

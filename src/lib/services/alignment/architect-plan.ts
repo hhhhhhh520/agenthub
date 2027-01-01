@@ -2,6 +2,7 @@
  * Alignment step 2 (`align_decompose`): architect plan generation, JSON repair loop,
  * Plan Compiler validation, atomic Task + verify + TaskContract persistence, and plan presentation.
  */
+import { randomUUID } from 'node:crypto'
 import { prisma } from '@/lib/db'
 import { executeSingleAgent, decomposeTasks, parseJSON, formatArchitectPlan } from '@/lib/orchestrator'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
@@ -18,6 +19,12 @@ import { saveSessionArchitecture } from '@/lib/contracts/session-artifacts'
 import { buildProjectMemoryPromptBlock } from '@/lib/contracts/project-memory'
 import { expirePendingSteerNotes } from '@/lib/contracts/session-steer'
 import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
+import {
+  appendTaskAttempt,
+  mergeUsage,
+  type TaskAttemptOutcome,
+  type TaskAttemptUsage,
+} from '@/lib/contracts/run-ledger'
 import {
   detectLargeSourceFiles,
   listExistingProjectFiles,
@@ -85,7 +92,7 @@ export async function handleArchitectPlan(
   if (archAgent) {
     const session = await prisma.session.findUnique({ where: { id: sessionId } })
     const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
-    const specInfo = readProjectSpecIfPresent(session?.projectDir)
+    const specInfo = readProjectSpecIfPresent(session?.projectDir, originalRequest)
     const existingFiles = listExistingProjectFiles(session?.projectDir)
     const largeExistingFiles = detectLargeSourceFiles(session?.projectDir, existingFiles)
     const specText = specInfo?.text
@@ -107,16 +114,66 @@ export async function handleArchitectPlan(
       where: { sessionId_agentId: { sessionId, agentId: archAgent.id } },
     })
 
+    const alignRunId = `align-${randomUUID().slice(0, 8)}`
+    const recordAlignmentAttempt = (params: {
+      attemptNumber: number
+      startedAtMs: number
+      finishedAtMs: number
+      outcome: TaskAttemptOutcome
+      usage?: TaskAttemptUsage
+      error?: string
+    }) => {
+      try {
+        appendTaskAttempt({
+          version: 1,
+          attemptId: randomUUID(),
+          runId: alignRunId,
+          sessionId,
+          taskId: 'align-architect',
+          stage: 'alignment',
+          taskDescription: params.attemptNumber === 1
+            ? '架构师规划与计划编译'
+            : `架构师修复 plan.json（第 ${params.attemptNumber - 1} 次）`,
+          agentName: archAgent.name,
+          platform: archAgent.platform || 'claude-code',
+          ...(archAgent.model ? { model: archAgent.model } : {}),
+          attemptNumber: params.attemptNumber,
+          startedAt: new Date(params.startedAtMs).toISOString(),
+          finishedAt: new Date(params.finishedAtMs).toISOString(),
+          durationMs: Math.max(0, params.finishedAtMs - params.startedAtMs),
+          outcome: params.outcome,
+          proofOk: params.outcome === 'completed',
+          ...(params.usage ? { usage: params.usage } : {}),
+          ...(params.error ? { error: params.error } : {}),
+        })
+      } catch {
+        // Best-effort telemetry ledger; never block plan compilation.
+      }
+    }
+
     sendEvent({ agentId: archAgent.name, type: 'status', content: '正在拆解任务与编译契约...' })
+    let activeAttemptNumber = 1
+    let activeAttemptStartMs = Date.now()
+    let activeAttemptUsage: TaskAttemptUsage | undefined
     try {
-      const { result: firstResult, sessionId: archCliSessionId } = await executeSingleAgent(
+      const firstResponse = await executeSingleAgent(
         { name: archAgent.name, systemPrompt: archAgent.systemPrompt, platform: archAgent.platform, model: archAgent.model, baseUrl: archAgent.baseUrl, apiKey: archAgent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: archAgent.id, tools: archAgent.tools, sessionId: member?.cliSessionId || undefined },
         archPrompt,
         '',
-        (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),
+        (agentId, chunk) => {
+          if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
+            activeAttemptUsage = undefined
+          } else if (chunk.type === 'status' && chunk.data?.usage) {
+            activeAttemptUsage = mergeUsage(activeAttemptUsage, chunk.data.usage)
+          }
+          sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data })
+        },
         sessionId,
         workDir,
       )
+      const { result: firstResult, sessionId: archCliSessionId } = firstResponse
+      activeAttemptUsage = activeAttemptUsage ?? firstResponse.usage
+      let activeAttemptEndMs = Date.now()
 
       let currentSessionId = archCliSessionId || member?.cliSessionId || undefined
       let candidateOutput = firstResult
@@ -144,6 +201,13 @@ export async function handleArchitectPlan(
               contractsByTaskId.set(item.scheduled.id, item.contract)
             }
             compiledOk = true
+            recordAlignmentAttempt({
+              attemptNumber: activeAttemptNumber,
+              startedAtMs: activeAttemptStartMs,
+              finishedAtMs: activeAttemptEndMs,
+              outcome: 'completed',
+              usage: activeAttemptUsage,
+            })
             break
           }
           lastDiagnostics = compiled.errors.map(e => `[${e.code}] ${e.message}`)
@@ -154,6 +218,15 @@ export async function handleArchitectPlan(
           }
           lastDiagnostics = [`[JSON_PARSE_ERROR] ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`]
         }
+
+        recordAlignmentAttempt({
+          attemptNumber: activeAttemptNumber,
+          startedAtMs: activeAttemptStartMs,
+          finishedAtMs: activeAttemptEndMs,
+          outcome: 'proof_failed',
+          usage: activeAttemptUsage,
+          error: lastDiagnostics.join('；'),
+        })
 
         if (attempt >= MAX_PLAN_REPAIR_ATTEMPTS) break
         if (isSessionCancelled(sessionId)) {
@@ -174,14 +247,26 @@ export async function handleArchitectPlan(
           agents,
           diagnosticErrors: lastDiagnostics,
         })
+        activeAttemptNumber = attempt + 2
+        activeAttemptStartMs = Date.now()
+        activeAttemptUsage = undefined
         const repaired = await executeSingleAgent(
           { name: archAgent.name, systemPrompt: archAgent.systemPrompt, platform: archAgent.platform, model: archAgent.model, baseUrl: archAgent.baseUrl, apiKey: archAgent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: archAgent.id, tools: archAgent.tools, sessionId: currentSessionId },
           repairPrompt,
           '',
-          (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),
+          (agentId, chunk) => {
+            if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
+              activeAttemptUsage = undefined
+            } else if (chunk.type === 'status' && chunk.data?.usage) {
+              activeAttemptUsage = mergeUsage(activeAttemptUsage, chunk.data.usage)
+            }
+            sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data })
+          },
           sessionId,
           workDir,
         )
+        activeAttemptUsage = activeAttemptUsage ?? repaired.usage
+        activeAttemptEndMs = Date.now()
         if (repaired.sessionId) currentSessionId = repaired.sessionId
         candidateOutput = repaired.result
       }
@@ -217,6 +302,14 @@ export async function handleArchitectPlan(
         return false
       }
     } catch (err) {
+      recordAlignmentAttempt({
+        attemptNumber: activeAttemptNumber,
+        startedAtMs: activeAttemptStartMs,
+        finishedAtMs: Date.now(),
+        outcome: isSessionCancelled(sessionId) ? 'cancelled' : 'runtime_failed',
+        usage: activeAttemptUsage,
+        error: err instanceof Error ? err.message : String(err),
+      })
       if (isSessionCancelled(sessionId)) {
         sendStopped(sendEvent)
         return false

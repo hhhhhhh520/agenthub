@@ -91,4 +91,23 @@ describe('event-log + SSE — 跨 logger 写链顺序（P2-12）', () => {
     expect(body).toContain('id: 2\n')
     expect(body).toContain('id: 3\n')
   })
+
+  it('P2-3: 空事件历史建连后立即 flush `: connected` 注释帧，避免代理或客户端挂起', async () => {
+    h.findMany.mockResolvedValueOnce([])
+    const ctrl = new AbortController()
+    const res = await GET(
+      new Request('http://localhost/api/sessions/s-replay-order/events?pollMs=5000', { signal: ctrl.signal }),
+      { params: Promise.resolve({ id: 's-replay-order' }) },
+    )
+    const reader = res.body!.getReader()
+    const first = await Promise.race([
+      reader.read(),
+      new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), 300)),
+    ])
+    ctrl.abort()
+    expect(first).not.toBe('timeout')
+    if (first !== 'timeout' && first.value) {
+      expect(new TextDecoder().decode(first.value)).toContain(': connected\n\n')
+    }
+  })
 })

@@ -115,7 +115,7 @@ describe('createEventLogger — 四类过程事件持久化（§3.1）', () => {
     mockCreate.mockRejectedValueOnce(new Error('db locked'))
     const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     logger.sendEvent({ agentId: 'a1', type: 'thinking', content: 'fail' })
-    logger.sendEvent({ agentId: 'a1', type: 'thinking', content: 'ok' })
+    logger.sendEvent({ agentId: 'a1', type: 'tool_use', content: 'ok' })
     await expect(logger.flush()).resolves.toBeUndefined()
     expect(mockCreate).toHaveBeenCalledTimes(2)
     expect(consoleSpy).toHaveBeenCalled()
@@ -126,7 +126,7 @@ describe('createEventLogger — 四类过程事件持久化（§3.1）', () => {
     const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const logger = await createEventLogger('s-cap')
     for (let i = 0; i < MAX_EVENTS_PER_SESSION + 2; i++) {
-      logger.sendEvent({ agentId: 'a1', type: 'thinking', content: `e${i}` })
+      logger.sendEvent({ agentId: 'a1', type: 'tool_use', content: `e${i}` })
     }
     await logger.flush()
 
@@ -137,6 +137,34 @@ describe('createEventLogger — 四类过程事件持久化（§3.1）', () => {
     // 首次触顶 warn 恰好一次
     const capWarns = consoleSpy.mock.calls.filter(c => String(c[0]).includes('触顶'))
     expect(capWarns).toHaveLength(1)
+    consoleSpy.mockRestore()
+  })
+
+  it('P1-1: 连续 thinking 碎片按 (logger, agentId) 聚合落库，不打爆 500 条事件库且完整保留 tool_use', async () => {
+    const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const streamed: Array<{ type: string; seq?: number; content: string }> = []
+    const logger = await createEventLogger('s-coalesce-thinking', {
+      stream: e => streamed.push({ type: e.type, seq: e.seq, content: e.content }),
+    })
+
+    for (let i = 0; i < 600; i++) {
+      logger.sendEvent({ agentId: 'a1', type: 'thinking', content: '0123456789' })
+    }
+    for (let i = 0; i < 5; i++) {
+      logger.sendEvent({ agentId: 'a1', type: 'tool_use', content: `tool-${i}` })
+    }
+    await logger.flush()
+
+    // 实时流式推送完整保留全部 605 帧（前端打字机不受影响）
+    expect(streamed).toHaveLength(605)
+    // 600 * 10 = 6000 字符 -> 按 4KB 封顶合并为 2 条 thinking + 5 条 tool_use = 7 条 DB 写入
+    expect(mockCreate).toHaveBeenCalledTimes(7)
+    expect(mockDeleteMany).not.toHaveBeenCalled()
+    expect(consoleSpy.mock.calls.some(c => String(c[0]).includes('触顶'))).toBe(false)
+    const rows = (mockCreate.mock.calls as Array<[{ data: { seq: number; type: string; content: string } }]>).map(c => c[0].data)
+    expect(rows.map(r => r.seq)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(rows.filter(r => r.type === 'thinking')).toHaveLength(2)
+    expect(rows.filter(r => r.type === 'tool_use').map(r => r.content)).toEqual(['tool-0', 'tool-1', 'tool-2', 'tool-3', 'tool-4'])
     consoleSpy.mockRestore()
   })
 

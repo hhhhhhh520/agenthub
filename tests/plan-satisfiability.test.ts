@@ -404,6 +404,21 @@ describe('Phase 2.10 P0: spec prompt limit lifted to 32k with explicit file poin
     expect(readProjectSpecIfPresent(join(tempDir, 'missing'))).toBeUndefined()
   })
 
+  it('readProjectSpecIfPresent loads user-named .md spec files with priority and blocks path traversal (P2-2)', () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'agenthub-spec-named-'))
+    writeFileSync(join(tempDir, 'SPEC.md'), '# Generic spec\n', 'utf8')
+    writeFileSync(join(tempDir, 'FEATURE_RFC.md'), '# Feature RFC\n### 1. SLA 指标\n', 'utf8')
+
+    // Explicitly named FEATURE_RFC.md takes priority over generic SPEC.md
+    const named = readProjectSpecIfPresent(tempDir, '请严格按 FEATURE_RFC.md 的要求完成改造')
+    expect(named?.relativePath).toBe('FEATURE_RFC.md')
+    expect(named?.text).toContain('SLA 指标')
+
+    // Path traversal attempts are rejected and fall back safely to SPEC.md
+    const traversal = readProjectSpecIfPresent(tempDir, '请读取 ../secret.md')
+    expect(traversal?.relativePath).toBe('SPEC.md')
+  })
+
   it('allows up to 16 declared files per task and rejects >16 with TASK_TOO_LARGE', () => {
     const files16 = [...Array.from({ length: 15 }, (_, i) => `app/mod_${i}.py`), 'tests/test_api.py']
     const ok = compilePlan({

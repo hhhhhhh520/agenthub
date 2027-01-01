@@ -91,6 +91,13 @@ export interface RunAnalyticsReport {
   recentSessions: RecentRunSessionItem[]
 }
 
+function formatAnalyticsModelKey(platform: string, model: string): string {
+  if (model.toLowerCase().startsWith(`${platform.toLowerCase()}/`)) {
+    return model
+  }
+  return `${platform}/${model}`
+}
+
 function resolveTokens(r: TaskAttemptRecord) {
   const inputTokens = r.usage?.inputTokens ?? 0
   const outputTokens = r.usage?.outputTokens ?? 0
@@ -227,23 +234,26 @@ export function aggregateRunAnalytics(
     let lastFinishedAt = ''
 
     for (const r of s.attempts) {
-      totalAttempts++
+      const isAlignment = r.stage === 'alignment'
       const scopedTaskKey = `${s.sessionId}::${r.taskId}`
-      if (!globalFirstOutcome.has(scopedTaskKey)) {
-        globalFirstOutcome.set(scopedTaskKey, r.outcome)
-      }
-      if (!sessionFirstOutcome.has(r.taskId)) {
-        sessionFirstOutcome.set(r.taskId, r.outcome)
-      }
+      if (!isAlignment) {
+        totalAttempts++
+        if (!globalFirstOutcome.has(scopedTaskKey)) {
+          globalFirstOutcome.set(scopedTaskKey, r.outcome)
+        }
+        if (!sessionFirstOutcome.has(r.taskId)) {
+          sessionFirstOutcome.set(r.taskId, r.outcome)
+        }
 
-      if (r.outcome === 'completed') {
-        completedAttempts++
-      } else if (r.outcome === 'blocked_upstream') {
-        blockedUpstreamAttempts++
-        sFailed++
-      } else if (r.outcome !== 'cancelled') {
-        failedAttempts++
-        sFailed++
+        if (r.outcome === 'completed') {
+          completedAttempts++
+        } else if (r.outcome === 'blocked_upstream') {
+          blockedUpstreamAttempts++
+          sFailed++
+        } else if (r.outcome !== 'cancelled') {
+          failedAttempts++
+          sFailed++
+        }
       }
 
       const dur = Math.max(0, r.durationMs || 0)
@@ -270,7 +280,7 @@ export function aggregateRunAnalytics(
       // Per-model breakdown
       const platform = (r.platform || '').trim() || 'unknown'
       const model = (r.model || '').trim() || 'default'
-      const modelKey = `${platform}/${model}`
+      const modelKey = formatAnalyticsModelKey(platform, model)
       let m = modelMap.get(modelKey)
       if (!m) {
         m = {
@@ -290,9 +300,6 @@ export function aggregateRunAnalytics(
         }
         modelMap.set(modelKey, m)
       }
-      m.attempts++
-      if (r.outcome === 'completed') m.completedAttempts++
-      else if (r.outcome !== 'cancelled') m.failedAttempts++
       m.totalDurationMs += dur
       m.inputTokens += tok.inputTokens
       m.outputTokens += tok.outputTokens
@@ -300,12 +307,17 @@ export function aggregateRunAnalytics(
       m.uncachedTokens += tok.uncachedTokens
       m.totalTokens += tok.totalTokens
       m.costUsd += tok.costUsd
-      if (!m.firstOutcomeByTask.has(scopedTaskKey)) {
-        m.firstOutcomeByTask.set(scopedTaskKey, r.outcome)
+      if (!isAlignment) {
+        m.attempts++
+        if (r.outcome === 'completed') m.completedAttempts++
+        else if (r.outcome !== 'cancelled') m.failedAttempts++
+        if (!m.firstOutcomeByTask.has(scopedTaskKey)) {
+          m.firstOutcomeByTask.set(scopedTaskKey, r.outcome)
+        }
       }
 
-      // Failure reason aggregation (skip completed and user-cancelled)
-      if (r.outcome !== 'completed' && r.outcome !== 'cancelled') {
+      // Failure reason aggregation (skip alignment, completed, and user-cancelled)
+      if (!isAlignment && r.outcome !== 'completed' && r.outcome !== 'cancelled') {
         const classified = classifyFailureReason(r.outcome, r.failureFingerprint)
         const existing = reasonMap.get(classified.key)
         if (!existing) {

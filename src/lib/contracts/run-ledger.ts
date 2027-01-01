@@ -28,12 +28,16 @@ export type TaskAttemptOutcome =
   | 'sensitive_violation'
   | 'cancelled'
 
+export type TaskAttemptStage = 'alignment' | 'execution'
+
 export interface TaskAttemptRecord {
   version: 1
   attemptId: string
   runId: string
   sessionId: string
   taskId: string
+  /** Optional lifecycle stage (`execution` when omitted for backward compatibility). */
+  stage?: TaskAttemptStage
   taskDescription: string
   agentName: string
   platform?: string
@@ -53,6 +57,9 @@ export interface TaskAttemptRecord {
 export interface SessionLedgerSummary {
   totalRuns: number
   totalAttempts: number
+  alignmentAttempts: number
+  alignmentDurationMs: number
+  alignmentTokens: number
   completedAttempts: number
   failedAttempts: number
   blockedUpstreamAttempts: number
@@ -218,12 +225,25 @@ export function readSessionLedger(sessionId: string, workspaceRoot?: string): Ta
   }
 }
 
+export function formatLedgerModelKey(platform?: string | null, model?: string | null): string {
+  const plat = (platform || '').trim() || 'unknown'
+  const mod = (model || '').trim() || 'default'
+  if (mod.toLowerCase().startsWith(`${plat.toLowerCase()}/`)) {
+    return mod
+  }
+  return `${plat}/${mod}`
+}
+
 export function summarizeSessionLedger(records: TaskAttemptRecord[]): SessionLedgerSummary {
   const runIds = new Set<string>()
   const byModel: SessionLedgerSummary['byModel'] = {}
   const byTask: SessionLedgerSummary['byTask'] = {}
   const firstOutcomeByTask = new Map<string, TaskAttemptOutcome>()
 
+  let executionAttempts = 0
+  let alignmentAttempts = 0
+  let alignmentDurationMs = 0
+  let alignmentTokens = 0
   let completedAttempts = 0
   let failedAttempts = 0
   let blockedUpstreamAttempts = 0
@@ -236,12 +256,8 @@ export function summarizeSessionLedger(records: TaskAttemptRecord[]): SessionLed
   let totalCostUsd = 0
 
   for (const r of records) {
-    if (r.runId) runIds.add(r.runId)
-    if (!firstOutcomeByTask.has(r.taskId)) firstOutcomeByTask.set(r.taskId, r.outcome)
-
-    if (r.outcome === 'completed') completedAttempts++
-    else if (r.outcome === 'blocked_upstream') blockedUpstreamAttempts++
-    else if (r.outcome !== 'cancelled') failedAttempts++
+    const isAlignment = r.stage === 'alignment'
+    if (r.runId && !isAlignment) runIds.add(r.runId)
 
     const dur = Math.max(0, r.durationMs || 0)
     const inTok = r.usage?.inputTokens ?? 0
@@ -261,7 +277,7 @@ export function summarizeSessionLedger(records: TaskAttemptRecord[]): SessionLed
     totalTokens += totTok
     totalCostUsd += cost
 
-    const modelKey = [r.platform || 'unknown', r.model || 'default'].join('/')
+    const modelKey = formatLedgerModelKey(r.platform, r.model)
     const mEntry = byModel[modelKey] ?? {
       attempts: 0,
       durationMs: 0,
@@ -282,6 +298,20 @@ export function summarizeSessionLedger(records: TaskAttemptRecord[]): SessionLed
     mEntry.costUsd = Number((mEntry.costUsd + cost).toFixed(6))
     byModel[modelKey] = mEntry
 
+    if (isAlignment) {
+      alignmentAttempts += 1
+      alignmentDurationMs += dur
+      alignmentTokens += totTok
+      continue
+    }
+
+    executionAttempts += 1
+    if (!firstOutcomeByTask.has(r.taskId)) firstOutcomeByTask.set(r.taskId, r.outcome)
+
+    if (r.outcome === 'completed') completedAttempts++
+    else if (r.outcome === 'blocked_upstream') blockedUpstreamAttempts++
+    else if (r.outcome !== 'cancelled') failedAttempts++
+
     const tEntry = byTask[r.taskId] ?? { attempts: 0, lastOutcome: r.outcome, durationMs: 0, totalTokens: 0 }
     tEntry.attempts += 1
     tEntry.lastOutcome = r.outcome
@@ -297,7 +327,10 @@ export function summarizeSessionLedger(records: TaskAttemptRecord[]): SessionLed
 
   return {
     totalRuns: runIds.size,
-    totalAttempts: records.length,
+    totalAttempts: executionAttempts,
+    alignmentAttempts,
+    alignmentDurationMs,
+    alignmentTokens,
     completedAttempts,
     failedAttempts,
     blockedUpstreamAttempts,

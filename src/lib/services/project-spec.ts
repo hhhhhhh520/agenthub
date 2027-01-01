@@ -3,10 +3,13 @@
  * 12k truncation) plus its workspace-relative path so prompts can point the
  * read-only architect at the original file when the prompt copy is clipped.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join, relative } from 'node:path'
+import { isPathSafe } from '@/lib/path-safety'
 
 const SPEC_CANDIDATES = ['EVAL_SPEC.md', 'SPEC.md', 'PRD.md', 'docs/EVAL_SPEC.md']
+const MAX_NAMED_SPEC_BYTES = 256 * 1024
+const REQUEST_MD_FILE_RE = /(?:^|[\s(`'"「《【[,:=])((?:\.\/)?(?:[A-Za-z0-9_.\u4e00-\u9fa5-]+\/)*[A-Za-z0-9_.\u4e00-\u9fa5-]+\.md)(?=$|[\s)`'"」》】\],:;!?。，；])/gi
 
 const SCAN_SKIP_DIRS = new Set([
   '.git',
@@ -39,19 +42,60 @@ export interface ProjectSpecInfo {
   relativePath: string
 }
 
-export function readProjectSpecIfPresent(projectDir?: string | null): ProjectSpecInfo | undefined {
+function extractMentionedMarkdownSpecs(requestText?: string | null): string[] {
+  if (!requestText?.trim()) return []
+  const normalized = requestText.replace(/\\/g, '/')
+  const found: string[] = []
+  const seen = new Set<string>()
+  for (const match of normalized.matchAll(REQUEST_MD_FILE_RE)) {
+    const raw = (match[1] || '').trim().replace(/^\.\//, '')
+    if (!raw || raw.startsWith('/') || raw.startsWith('..') || /^[A-Za-z]:/.test(raw)) continue
+    if (/(?:^|\/)\.\.(?:\/|$)/.test(raw)) continue
+    // Skip URLs matched by trailing segments
+    const startIdx = match.index ?? 0
+    const before = normalized.slice(Math.max(0, startIdx - 12), startIdx + 1)
+    if (/(?:https?:|file:)\/\//i.test(before)) continue
+    const key = raw.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    found.push(raw)
+  }
+  return found
+}
+
+function readSafeRelativeSpecFile(dir: string, relName: string, enforceSizeCap: boolean): ProjectSpecInfo | undefined {
+  try {
+    const full = join(/* turbopackIgnore: true */ dir, ...relName.split('/'))
+    if (!isPathSafe(full, dir)) return undefined
+    if (!existsSync(full)) return undefined
+    const lstat = lstatSync(full)
+    if (lstat.isSymbolicLink() || !lstat.isFile()) return undefined
+    if (enforceSizeCap && lstat.size > MAX_NAMED_SPEC_BYTES) return undefined
+    const realRoot = realpathSync(dir)
+    const realFile = realpathSync(full)
+    const rel = relative(realRoot, realFile)
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) return undefined
+    const text = readFileSync(realFile, 'utf8')
+    return { text, relativePath: relName }
+  } catch {
+    return undefined
+  }
+}
+
+export function readProjectSpecIfPresent(
+  projectDir?: string | null,
+  requestText?: string | null,
+): ProjectSpecInfo | undefined {
   const dir = projectDir?.trim()
   if (!dir) return undefined
+  // User-named markdown specs (e.g. FEATURE_RFC.md) take precedence over generic fallback candidates.
+  for (const mentioned of extractMentionedMarkdownSpecs(requestText)) {
+    const hit = readSafeRelativeSpecFile(dir, mentioned, true)
+    if (hit) return hit
+  }
   for (const name of SPEC_CANDIDATES) {
-    try {
-      const full = join(/* turbopackIgnore: true */ dir, name)
-      if (existsSync(full) && statSync(full).isFile()) {
-        const text = readFileSync(full, 'utf8')
-        return { text, relativePath: name }
-      }
-    } catch {
-      // Ignore unreadable spec files
-    }
+    const hit = readSafeRelativeSpecFile(dir, name, false)
+    if (hit) return hit
   }
   return undefined
 }

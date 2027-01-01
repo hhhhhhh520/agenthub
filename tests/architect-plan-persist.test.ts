@@ -321,4 +321,99 @@ describe('parseArchitectPlanOutput extraction scenarios', () => {
     expect(architectureMd).not.toContain('req-unclosed-earlier')
     expect(rawPlan.tasks[0].id).toBe(15)
   })
+
+  it('P1-2: records initial planning and repair attempts (with usage) into run-ledger without skewing execution task count', async () => {
+    const localRoot = mkdtempSync(join(tmpdir(), 'agenthub-arch-ledger-'))
+    const prevWorkspaceRoot = process.env.AGENTHUB_WORKSPACE_ROOT
+    process.env.AGENTHUB_WORKSPACE_ROOT = join(localRoot, 'workspaces')
+    try {
+      vi.resetModules()
+      const projectDir = join(localRoot, 'project-align-ledger')
+      const badJson = '```json\n{"techStack":"TS","requirements":[],"tasks":[]}\n```'
+      const validPlan = {
+        techStack: 'Python FastAPI (pytest)',
+        requirements: [{ id: 'req-1', summary: '接口实现', kind: 'backend' }],
+        tasks: [{
+          id: 1,
+          requirementIds: ['req-1'],
+          description: '实现后端接口与测试',
+          assignedAgent: '后端工程师',
+          dependencies: [],
+          declared_files: ['app/main.py', 'tests/test_api.py'],
+          acceptance_commands: [{ cwd: '.', command: 'pytest', args: ['-q'], timeoutMs: 60_000, required: true }],
+        }],
+      }
+      const goodOutput = `# 架构方案\n\n\`\`\`json\n${JSON.stringify(validPlan)}\n\`\`\``
+      let callIdx = 0
+      const mockExecuteSingleAgent = vi.fn().mockImplementation(async (
+        _agent: unknown,
+        _prompt: string,
+        _ctx: string,
+        onChunk: (agentId: string, chunk: { type: string; content: string; data?: Record<string, unknown> }) => void,
+      ) => {
+        callIdx++
+        onChunk('架构师', { type: 'status', content: '', data: { usage: { inputTokens: 1000 * callIdx, outputTokens: 200 * callIdx, costUsd: 0.005 * callIdx } } })
+        return callIdx === 1
+          ? { result: badJson, sessionId: 'cli-arch-r1' }
+          : { result: goodOutput, sessionId: 'cli-arch-r1' }
+      })
+
+      vi.doMock('@/lib/db', () => {
+        const tx = {
+          task: {
+            create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => data),
+            findFirst: vi.fn().mockResolvedValue(null),
+            findMany: vi.fn().mockResolvedValue([]),
+            update: vi.fn(),
+          },
+        }
+        return {
+          prisma: {
+            message: { findMany: vi.fn().mockResolvedValue([]), create: vi.fn().mockResolvedValue({}) },
+            session: {
+              findUnique: vi.fn().mockResolvedValue({ id: 'sess-align-ledger', projectDir, permissionMode: 'auto', phase: 'idle', phaseStep: '' }),
+              updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+            },
+            sessionMember: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn() },
+            task: tx.task,
+            $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
+          },
+        }
+      })
+      vi.doMock('@/lib/orchestrator', async (orig) => {
+        const actual = await orig<typeof import('@/lib/orchestrator')>()
+        return { ...actual, executeSingleAgent: mockExecuteSingleAgent }
+      })
+
+      const { handleArchitectPlan } = await import('@/lib/services/alignment/architect-plan')
+      const { readSessionLedger, summarizeSessionLedger } = await import('@/lib/contracts/run-ledger')
+
+      const ok = await handleArchitectPlan(
+        '实现后端接口',
+        'sess-align-ledger',
+        [
+          { id: 'a-arch', name: '架构师', expertise: '架构', systemPrompt: '', platform: 'opencode', model: 'opencode/iceman-free', tools: JSON.stringify(['Read']) } as never,
+          { id: 'a-be', name: '后端工程师', expertise: '后端', systemPrompt: '', platform: 'opencode', model: 'opencode/iceman-free', tools: JSON.stringify(['Read', 'Write', 'Bash']) } as never,
+        ],
+        () => {},
+      )
+      expect(ok).toBe(true)
+
+      const records = readSessionLedger('sess-align-ledger', join(localRoot, 'workspaces'))
+      expect(records).toHaveLength(2)
+      expect(records[0]).toMatchObject({ taskId: 'align-architect', stage: 'alignment', attemptNumber: 1, outcome: 'proof_failed' })
+      expect(records[1]).toMatchObject({ taskId: 'align-architect', stage: 'alignment', attemptNumber: 2, outcome: 'completed' })
+
+      const summary = summarizeSessionLedger(records)
+      expect(summary.alignmentAttempts).toBe(2)
+      expect(summary.totalTokens).toBe(3600)
+      expect(summary.uniqueTasks).toBe(0)
+      expect(summary.failedAttempts).toBe(0)
+      expect(Object.keys(summary.byModel)).toEqual(['opencode/iceman-free'])
+    } finally {
+      if (prevWorkspaceRoot === undefined) delete process.env.AGENTHUB_WORKSPACE_ROOT
+      else process.env.AGENTHUB_WORKSPACE_ROOT = prevWorkspaceRoot
+      rmSync(localRoot, { recursive: true, force: true })
+    }
+  })
 })

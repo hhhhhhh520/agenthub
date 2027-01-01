@@ -42,6 +42,14 @@ const warnedCappedSessions =
   globalForEventLog.__agenthubWarnedCappedSessions
   ?? (globalForEventLog.__agenthubWarnedCappedSessions = new Set<string>())
 
+interface PendingThinking {
+  owner: symbol
+  agentId: string
+  seq: number
+  content: string
+  data?: PersistableEvent['data']
+}
+
 interface SessionSeqState {
   currentSeq: number
   /** 首次 DB max 查询；并发 createEventLogger 共享，避免各自从同一 max 起算。 */
@@ -52,6 +60,8 @@ interface SessionSeqState {
   writeChain: Promise<void>
   /** 初始化降级或写入失败后保留状态，避免复用已经流式发出的 seq。 */
   poisoned: boolean
+  /** 连续 thinking 流式碎片聚合缓冲（按 logger+agentId 合并落单行，避免打爆 500 条事件库）。 */
+  pendingThinking: PendingThinking | null
 }
 
 /** 进程内 per-session seq 分配器。跨实例一致性不在本项范围内。 */
@@ -95,6 +105,7 @@ function acquireSeqState(sessionId: string): SessionSeqState {
     refs: 1,
     writeChain: Promise.resolve(),
     poisoned: false,
+    pendingThinking: null,
   }
   // 先入 Map 再启动查询：并发 createEventLogger 在首个 await 前拿到同一个 state。
   sessionSeqStates.set(sessionId, state)
@@ -146,6 +157,7 @@ export async function createEventLogger(
   const seqState = acquireSeqState(sessionId)
   await seqState.init
   let released = false
+  const loggerId = Symbol('event-logger')
 
   // 异步串行写队列：写链属于 per-session 状态，所有 logger 共享；否则 B 的 3
   // 可能先于 A 的 2 落库，SSE cursor 推到 3 后 2 永远补不回来。单条失败不击穿
@@ -179,28 +191,71 @@ export async function createEventLogger(
     })
   }
 
+  const emit = (payload: PersistableEvent | SequencedEvent) => {
+    if (opts?.stream) {
+      opts.stream(payload as SequencedEvent)
+    } else {
+      sessionEventBus.publish(sessionId, payload as SessionBusEvent)
+    }
+  }
+
+  const flushPendingThinking = () => {
+    const pending = seqState.pendingThinking
+    if (!pending) return
+    seqState.pendingThinking = null
+    enqueueWrite({
+      agentId: pending.agentId,
+      type: 'thinking',
+      seq: pending.seq,
+      content: pending.content,
+      data: pending.data,
+    })
+  }
+
   return {
     sendEvent(data) {
       if (!PERSISTED_EVENT_TYPES.has(data.type)) {
         // 非持久化类型不占 seq：text/error 等成品由 Message 表承载，
         // 保持重放游标只覆盖事件表语义
-        if (opts?.stream) {
-          opts.stream(data as SequencedEvent)
-        } else {
-          sessionEventBus.publish(sessionId, data as SessionBusEvent)
+        emit(data)
+        return
+      }
+      if (data.type === 'thinking') {
+        const pending = seqState.pendingThinking
+        if (pending && pending.owner === loggerId && pending.agentId === data.agentId) {
+          pending.content += data.content
+          // 续片实时流式推送不占新 seq（前端 createSeqGate 对无 seq 帧直接放行），
+          // 避免推理模型逐字思考产生数千次 SQLite 写入并挤掉 tool_use 历史。
+          emit(data)
+          if (pending.content.length >= MAX_THINKING_CONTENT_LENGTH) {
+            flushPendingThinking()
+          }
+          return
+        }
+        flushPendingThinking()
+        const seq = seqState.currentSeq + 1
+        seqState.currentSeq = seq
+        seqState.pendingThinking = {
+          owner: loggerId,
+          agentId: data.agentId,
+          seq,
+          content: data.content,
+          data: data.data,
+        }
+        emit({ ...data, seq })
+        if (data.content.length >= MAX_THINKING_CONTENT_LENGTH) {
+          flushPendingThinking()
         }
         return
       }
+      flushPendingThinking()
       const event: SequencedEvent = { ...data, seq: seqState.currentSeq + 1 }
       seqState.currentSeq = event.seq
       enqueueWrite(event)
-      if (opts?.stream) {
-        opts.stream(event)
-      } else {
-        sessionEventBus.publish(sessionId, event as SessionBusEvent)
-      }
+      emit(event)
     },
     async flush(opts) {
+      flushPendingThinking()
       const timeoutMs = opts?.timeoutMs ?? FLUSH_TIMEOUT_MS
       // 只等待调用时的快照；后续 logger 新入队的事件由它们自己的 flush 负责。
       const tail = seqState.writeChain

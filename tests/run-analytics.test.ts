@@ -274,6 +274,50 @@ describe('listLedgerSessionIds & GET /api/analytics/runs', () => {
       resumable: true,
     })
   })
+
+  it('deduplicates platform/platform model keys and excludes alignment retries from execution first-try pass rate (P1-2 & P2-1)', () => {
+    const report = aggregateRunAnalytics([
+      {
+        sessionId: 'sess-p21',
+        title: 'Monorepo 改造',
+        exists: true,
+        phase: 'done',
+        projectDir: 'D:\\demo\\mono',
+        attempts: [
+          makeAttempt({
+            sessionId: 'sess-p21',
+            taskId: 'align-architect',
+            stage: 'alignment',
+            platform: 'opencode',
+            model: 'opencode/iceman-free',
+            durationMs: 45_000,
+            outcome: 'proof_failed',
+            usage: { inputTokens: 2000, outputTokens: 500, totalTokens: 2500, costUsd: 0.01 },
+          }),
+          makeAttempt({
+            sessionId: 'sess-p21',
+            taskId: 't-1',
+            stage: 'execution',
+            platform: 'opencode',
+            model: 'opencode/iceman-free',
+            durationMs: 60_000,
+            outcome: 'completed',
+            usage: { inputTokens: 4000, outputTokens: 1000, totalTokens: 5000, costUsd: 0.02 },
+          }),
+        ],
+      },
+    ], 1)
+
+    expect(report.models).toHaveLength(1)
+    expect(report.models[0].modelKey).toBe('opencode/iceman-free')
+    expect(report.models[0].totalTokens).toBe(7500)
+    expect(report.overview.totalTokens).toBe(7500)
+    expect(report.overview.totalDurationMs).toBe(105_000)
+    expect(report.overview.uniqueTasks).toBe(1)
+    expect(report.overview.firstTryPassTasks).toBe(1)
+    expect(report.overview.firstTryPassRate).toBe(1)
+    expect(report.failureReasons).toEqual([])
+  })
 })
 
 describe('UI de-AI-slop & icon hygiene guards', () => {

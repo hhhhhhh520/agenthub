@@ -69,10 +69,12 @@ export async function GET(
       // 触发的窗口由下方 signal.aborted 主动检查兜底。
       request.signal.addEventListener('abort', cleanup)
 
+      let emittedAnyFrame = false
       const enqueueSafe = (frame: string) => {
         if (closed) return
         try {
           controller.enqueue(encoder.encode(frame))
+          emittedAnyFrame = true
         } catch {
           cleanup()
         }
@@ -166,6 +168,12 @@ export async function GET(
         if (recentTerminal) {
           dispatchBusEvent({ ...recentTerminal, replay: true })
         }
+      }
+
+      // Flush an SSE comment immediately after initial replay if nothing was emitted yet,
+      // so reverse proxies and fetch clients never hang waiting for first bytes on empty sessions.
+      if (!emittedAnyFrame && !closed && !request.signal.aborted) {
+        enqueueSafe(': connected\n\n')
       }
 
       // 2. 增量轮询兜底（跨实例共享 dev.db 时仍可补发，已由总线推送的 seq 会跳过）

@@ -487,7 +487,7 @@ export async function executeSingleAgent(
   chatSessionId?: string,
   projectDir?: string,
   attachments?: TaskAttachment[],
-): Promise<{ result: string; sessionId?: string }> {
+): Promise<{ result: string; sessionId?: string; usage?: TaskAttemptUsage }> {
   if (chatSessionId && isSessionCancelled(chatSessionId)) {
     throw new SessionCancelledError(chatSessionId)
   }
@@ -528,6 +528,7 @@ export async function executeSingleAgent(
 
     let result = ''
     let capturedSessionId: string | undefined
+    let singleUsage: TaskAttemptUsage | undefined
     try {
       for await (const chunk of withTimeout(
         adapter.send({
@@ -550,6 +551,9 @@ export async function executeSingleAgent(
       )) {
         if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
           result = ''
+          singleUsage = undefined
+        } else if (chunk.type === 'status' && chunk.data?.usage) {
+          singleUsage = mergeUsage(singleUsage, chunk.data.usage)
         } else if (chunk.type === 'session') {
           capturedSessionId = chunk.content
         } else if (chunk.type === 'text') {
@@ -570,7 +574,7 @@ export async function executeSingleAgent(
       result = EMPTY_RESPONSE
     }
 
-    return { result, sessionId: capturedSessionId }
+    return { result, sessionId: capturedSessionId, ...(singleUsage ? { usage: singleUsage } : {}) }
   } finally {
     await updateAgentSessionStatus(chatSessionId, agent.id, agent.name, 'idle')
   }
