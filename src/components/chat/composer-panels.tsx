@@ -2,6 +2,7 @@
 import { Shield } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { formatToolCallSummary } from '@/lib/live-task-activity'
 import {
   Dialog,
   DialogContent,
@@ -61,33 +62,34 @@ export function PendingPermissionsBar({
   if (pendingPermissions.length === 0) return null
   return (
     <>
-      {pendingPermissions.map(p => (
-        <div
-          key={p.requestId}
-          className="border-t border-amber-200/80 dark:border-amber-900/60 px-4 py-2 text-sm bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2"
-        >
-          <span className="flex items-center gap-1.5 min-w-0">
-            <Shield className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span className="truncate">
-              智能体请求使用 <strong>{p.toolName}</strong>
-              {p.toolName === 'Bash' && !!p.toolInput?.command && (
-                <code className="ml-1.5 text-xs bg-amber-100/90 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">
-                  {String(p.toolInput.command).slice(0, 80)}
-                </code>
-              )}
-              {p.toolName === 'Write' && !!p.toolInput?.file_path && (
-                <code className="ml-1.5 text-xs bg-amber-100/90 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">
-                  {String(p.toolInput.file_path)}
-                </code>
-              )}
+      {pendingPermissions.map(p => {
+        const formatted = formatToolCallSummary(p.toolName, p.toolInput, 80)
+        const argPreview = formatted.startsWith(`${p.toolName} · `)
+          ? formatted.slice(p.toolName.length + 3)
+          : ''
+        return (
+          <div
+            key={p.requestId}
+            className="border-t border-amber-200/80 dark:border-amber-900/60 px-4 py-2 text-sm bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="flex items-center gap-1.5 min-w-0">
+              <Shield className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span className="truncate">
+                智能体请求使用 <strong>{p.toolName}</strong>
+                {argPreview && (
+                  <code className="ml-1.5 text-xs bg-amber-100/90 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">
+                    {argPreview}
+                  </code>
+                )}
+              </span>
             </span>
-          </span>
-          <div className="flex gap-2 shrink-0">
-            <Button size="xs" variant="destructive" onClick={() => onRespond(p.requestId, 'deny')}>拒绝</Button>
-            <Button size="xs" onClick={() => onRespond(p.requestId, 'allow')}>允许一次</Button>
+            <div className="flex gap-2 shrink-0">
+              <Button size="xs" variant="destructive" onClick={() => onRespond(p.requestId, 'deny')}>拒绝</Button>
+              <Button size="xs" onClick={() => onRespond(p.requestId, 'allow')}>允许一次</Button>
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
     </>
   )
 }

@@ -124,7 +124,7 @@ describe('U11 首次使用引导接线', () => {
     expect(dashboard).toContain('EXAMPLE_PROMPTS')
     expect(dashboard).toContain('initialTask={createGroupSeed}')
     expect(createGroup).toContain('initialTask')
-    expect(createGroup).toContain('对齐三拍')
+    expect(createGroup).toContain('协作流程')
   })
 
   it('首次任务完成提示产物位置，且只提示一次', () => {

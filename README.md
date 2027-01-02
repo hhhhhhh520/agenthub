@@ -120,8 +120,8 @@ npm run test:e2e  # Playwright UI E2E
 
 - [x] 多 Agent 编排、Contract v1、文件边界审计、ACP 三助手统一接入、U14 任务级隔离与共享对象大仓快速模式、一键拓扑建分支合入、Phase 2.9/2.10/2.11 交付证明（外部 MCP 透传、Monorepo Worktree Setup、项目自带 Lint 硬门禁与合入前独立只读审阅）、B4-Go 全 OpenCode Go 全栈全绿实证、百文件老库跨层改造实证及小团队局域网门禁/模板共享/Webhook
 - [ ] macOS / Linux 跨平台适配与一键启动 / Docker 分发
-- [ ] 可选容器或资源沙箱（Windows Job Object / Docker）与三平台混编终验
-- [ ] 发布 v0.1.0 GitHub Release 与升级说明
+- [ ] 三平台混编（Claude Code + OpenCode + Codex）终验
+- [ ] 发布 v0.2.0 GitHub Release 与升级说明
 
 ## 文档
 
@@ -135,7 +135,7 @@ npm run test:e2e  # Playwright UI E2E
 - [任务执行契约](docs/design/task-execution-contract.md) — TaskContract / Plan Compiler / Proof of Done / Resource Ownership（[Phase 2.9 三模型复跑评测](docs/reports/2026-12-06-phase29-three-model-eval/README.md)）
 - [ACP 三助手接入设计](docs/design/acp-agent-transport.md) — 统一 ACP v1、恢复标识、权限/停止/MCP 差异
 - [ACP 三助手真实验收（2026-11-22）](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) — 普通/U14 混合、逐次确认、失败重做、停止、恢复、中文路径、角色改名、讨论；Codex 任意工具白名单已按 C 接受差异
-- [U14 隔离工作区设计](docs/design/u14-isolated-workspace.md) — 已实现并验收 3/3，默认开启；`AGENTHUB_U14_ISOLATION=off` 可回退
+- [U14 隔离工作区设计](docs/design/u14-isolated-workspace.md) — U14 唯一执行架构（固定输入验收 3/3 PASS，原 `off` 旧路径已退役）
 - [v2 设计决策](docs/design/agenthub-v2-design-decisions.md)
 - [工作区与权限](docs/design/workspace-and-permissions.md)
 - [开发问题记录](issues/)

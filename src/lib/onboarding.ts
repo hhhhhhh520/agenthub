@@ -15,7 +15,7 @@ export const ONBOARDING_CHECKLIST = [
   },
   {
     title: '说出第一个需求',
-    detail: '主控助手会先和你对齐需求，再交给架构师拆解任务。',
+    detail: '需求清晰时架构师会直接给出任务计划卡，有歧义才会先澄清。',
   },
 ] as const
 

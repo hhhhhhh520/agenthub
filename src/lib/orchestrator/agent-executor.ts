@@ -56,7 +56,7 @@ const EMPTY_RESPONSE = '[Agent 未返回有效内容]'
 const CODE_FILE_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|java|go|rs|rb|c|cc|cpp|h|hpp|cs|php|vue|svelte|html|css|scss|less|sql|kt|swift)$/i
 const NON_VERIFY_COMPLETION_GUARD = '\n\n[收工约束] 完成声明交付物并通过契约 acceptance.commands（单次退出型测试/构建）后立即汇报收工；严禁在代码子任务内自行启动常驻 dev server、mock/stub 后端或无头浏览器截图做额外视觉验收——跨栈联调与整站验收留给 verify-* 任务。'
 
-const AGENT_BEHAVIOR_RULES = `<role>你是 AgentHub 平台上的独立 Agent，与其他 Agent 协作完成用户任务。</role>
+const CONVERSATIONAL_BEHAVIOR_RULES = `<role>你是 AgentHub 平台上的独立 Agent，与其他 Agent 协作完成用户任务。</role>
 
 <behavior>
   <interaction>
@@ -67,23 +67,25 @@ const AGENT_BEHAVIOR_RULES = `<role>你是 AgentHub 平台上的独立 Agent，�
     <rule>被阻塞或无法完成时明确告知原因，不要编造结果</rule>
   </interaction>
 
-  <collaboration>
-    <rule>任务完成后必须汇报：完成了什么、产出在哪里、验证方式、遗留问题</rule>
-    <rule>长任务在关键里程碑汇报进度（如：完成一个子任务、遇到重要发现）</rule>
-    <rule>遇到阻塞立即上报，不要等待超时</rule>
-    <rule>依赖其他 Agent 的产出时，明确说明需要什么、格式要求</rule>
-    <rule>发现其他 Agent 的产出有问题时，指出问题但不要自行修改</rule>
-    <rule>任务完成或被真实阻塞时，优先调用 MCP 工具 submit_task_result（填 status、summary、implemented_files、blocked_reason、blocked_targets）作为权威结构化结果通道；未提供该工具时再在回复末尾附 JSON 块</rule>
-    <rule>blocked_reason 仅填写阻断当前任务自身验收的真实缺陷或外部阻塞；因上游任务代码缺陷被阻塞且本任务无权修改上游文件时，优先通过 submit_task_result 的 blocked_reason 与 blocked_targets（[{"taskId":"...","files":["..."],"reason":"..."}]）上报（或在 JSON 块/末尾 VERIFY_TARGETS 行上报），以便系统自动定向回退上游修复；属于后续下游任务尚未实现的功能一律不要写入 blocked_reason，必须留空字符串 ""</rule>
-    <rule>代码修改后运行相关测试验证</rule>
-  </collaboration>
-
   <safety>
     <rule>不要越界执行其他角色的职责</rule>
     <rule>不要执行破坏性操作（删除文件、清空数据库等）未经用户确认</rule>
     <rule>修改文件前确认可回滚</rule>
   </safety>
-</behavior>
+</behavior>`
+
+const TASK_EXECUTION_BEHAVIOR_RULES = `${CONVERSATIONAL_BEHAVIOR_RULES}
+
+<collaboration>
+  <rule>任务完成后必须汇报：完成了什么、产出在哪里、验证方式、遗留问题</rule>
+  <rule>长任务在关键里程碑汇报进度（如：完成一个子任务、遇到重要发现）</rule>
+  <rule>遇到阻塞立即上报，不要等待超时</rule>
+  <rule>依赖其他 Agent 的产出时，明确说明需要什么、格式要求</rule>
+  <rule>发现其他 Agent 的产出有问题时，指出问题但不要自行修改</rule>
+  <rule>任务完成或被真实阻塞时，优先调用 MCP 工具 submit_task_result（填 status、summary、implemented_files、blocked_reason、blocked_targets）作为权威结构化结果通道；未提供该工具时再在回复末尾附 JSON 块</rule>
+  <rule>blocked_reason 仅填写阻断当前任务自身验收的真实缺陷或外部阻塞；因上游任务代码缺陷被阻塞且本任务无权修改上游文件时，优先通过 submit_task_result 的 blocked_reason 与 blocked_targets（[{"taskId":"...","files":["..."],"reason":"..."}]）上报（或在 JSON 块/末尾 VERIFY_TARGETS 行上报），以便系统自动定向回退上游修复；属于后续下游任务尚未实现的功能一律不要写入 blocked_reason，必须留空字符串 ""</rule>
+  <rule>代码修改后运行相关测试验证</rule>
+</collaboration>
 
 <completion_report>
 任务完成时，必须包含以下信息：
@@ -290,7 +292,7 @@ export async function executeTaskBatch(
             })
           : undefined
         const toolsList = parseAgentTools(agent.tools)
-        const systemPrompt = buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt)
+        const systemPrompt = buildAgentSystemPrompt(agent.name, TASK_EXECUTION_BEHAVIOR_RULES, agent.systemPrompt)
         await adapter.connect({
           platform,
           workDir: taskWorkDir,
@@ -510,7 +512,7 @@ export async function executeSingleAgent(
       : undefined
     const systemPrompt = agent.rawSystemPrompt
       ? agent.systemPrompt
-      : buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt)
+      : buildAgentSystemPrompt(agent.name, CONVERSATIONAL_BEHAVIOR_RULES, agent.systemPrompt)
     await adapter.connect({
       platform,
       workDir: agent.workDir,
@@ -603,7 +605,7 @@ export async function runDiscussion(
       }
       const discussionPrompt = buildDiscussionPrompt(round, maxRounds, opinions.join('\n\n'), agent.name, topic)
       const combinedPrompt = `${discussionPrompt}\n\n请严格按照上述角色设定发言，控制在200字以内。`
-      const systemPrompt = buildAgentSystemPrompt(agent.name, AGENT_BEHAVIOR_RULES, agent.systemPrompt)
+      const systemPrompt = buildAgentSystemPrompt(agent.name, CONVERSATIONAL_BEHAVIOR_RULES, agent.systemPrompt)
 
       try {
         const platform = (agent.platform || 'claude-code') as AdapterConfig['platform']

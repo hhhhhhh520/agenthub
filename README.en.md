@@ -116,8 +116,8 @@ Baseline (2027-01-01): **195 test files (193 passed / 2 skipped), 1,681 passed /
 
 - [x] Multi-agent orchestration, Contract v1, file-boundary audits, unified ACP three-assistant transport, U14 isolation + shared-object large-repo fast mode + topological branch Accept All, Mid-flight Steer, Phase 2.9/2.10/2.11 Proof of Done (external MCP passthrough, Monorepo worktree setup, project-native lint gate & independent read-only pre-accept reviewer), B4-Go greenfield & brownfield E2E passes, and small-team LAN gate / template sharing / Webhooks
 - [ ] macOS and Linux validation + one-command / Docker packaging
-- [ ] Optional container / resource sandbox (Docker / Windows Job Object) and 3-platform mixed eval
-- [ ] v0.1.0 GitHub Release with install and upgrade notes
+- [ ] 3-platform mixed eval (Claude Code + OpenCode + Codex)
+- [ ] v0.2.0 GitHub Release with install and upgrade notes
 
 ## Docs
 
@@ -131,7 +131,7 @@ Baseline (2027-01-01): **195 test files (193 passed / 2 skipped), 1,681 passed /
 - [Task execution contract](docs/design/task-execution-contract.md) (Chinese) — TaskContract / Plan Compiler / Proof of Done / Resource Ownership ([Phase 2.9 3-model re-eval](docs/reports/2026-12-06-phase29-three-model-eval/README.md))
 - [ACP three-assistant acceptance](docs/reports/2026-11-22-acp-three-agent-acceptance/README.md) (Chinese) — normal/U14 mixed, per-write approval, failure/redo, stop, refresh recovery, Chinese paths, rename, discussion; Codex arbitrary tool whitelist accepted as a documented difference (option C)
 - [ACP three-assistant transport](docs/design/acp-agent-transport.md) (Chinese) — shared ACP v1, resume ids, permissions/stop/MCP, capability differences
-- [U14 isolated workspace](docs/design/u14-isolated-workspace.md) (Chinese) — implemented and accepted 3/3, on by default; `AGENTHUB_U14_ISOLATION=off` is the escape hatch
+- [U14 isolated workspace](docs/design/u14-isolated-workspace.md) (Chinese) — sole execution architecture (3/3 accepted; legacy `off` path retired)
 - [v2 design decisions](docs/design/agenthub-v2-design-decisions.md)
 - [Workspace and permissions](docs/design/workspace-and-permissions.md)
 - [Issue log](issues/)

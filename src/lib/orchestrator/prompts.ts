@@ -46,7 +46,7 @@ action 只能是："self", "delegate", "discuss", "align_confirm", "align_decomp
 - 用户确认 PM 澄清/需求后 → align_decompose
 - 用户确认架构方案 → execute（仅方案存在需执行成员澄清的疑点时才选 align_qa）
 - 用户回答 Agent 问题 → execute
-- 代码任务完成后 → verify；非代码任务 → done
+- 所有任务均已通过系统验证并完成 → done（代码任务在执行期会自动挂载 verify-* 验证任务，无需额外切到 verify）
 - 闲聊、功能咨询或对齐中插话提问 → self：若无需读取/修改项目文件或运行命令，请直接在 message 字段写出给用户的简洁自然语言回复（不超过 200 字、不使用 emoji）；仅当需要查看项目代码或执行工具时将 message 留空
 - 单个明确的轻量任务（如改一处样式、单文件小修）可直接 delegate
 

@@ -213,7 +213,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
             {showFlowGuide && (
               <div className="rounded-xl border border-border bg-secondary/40 p-3">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-medium">对齐三拍</p>
+                  <p className="text-sm font-medium">协作流程</p>
                   <button
                     type="button"
                     onClick={dismissFlowGuide}
@@ -223,12 +223,12 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
                   </button>
                 </div>
                 <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
-                  <li>产品经理确认需求</li>
-                  <li>架构师拆解任务</li>
-                  <li>智能体提问澄清</li>
+                  <li>需求清晰直接由架构师出计划卡（有歧义才会先由产品经理澄清）</li>
+                  <li>确认后各角色在独立隔离工作区并行编码并过自检</li>
+                  <li>逐个审查代码 Diff 或一键合入主目录</li>
                 </ol>
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  需要你确认：产品经理的确认、架构师计划、智能体提问；默认权限模式下写文件/执行命令也会先询问。
+                  执行前会先等你批准计划；默认权限模式下写文件或执行命令也会先询问。
                 </p>
               </div>
             )}
