@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import type { TaskContract } from '@/lib/contracts/task-contract'
 import { computeContractHash, saveTaskContract } from '@/lib/contracts/task-contract'
 import { saveTaskProof, verifyTaskProof } from '@/lib/services/task-proof'
-import { structuredMonitorVerdict } from '@/lib/services/structured-monitor'
 
 function buildContract(overrides: Partial<TaskContract> = {}): TaskContract {
   return {
@@ -111,27 +110,31 @@ describe('Proof of Done & Tri-state Empty Diff', () => {
   })
 
   it('enforces tri-state empty diff: audit_unavailable vs no_change vs explicit allowNoChange', async () => {
-    // 1. audit_unavailable -> not treated as content violation, reports audit_unavailable
-    const unavailableMonitor = structuredMonitorVerdict({
-      declaredFiles: ['docs/requirements.md'],
+    // 1. audit_unavailable -> not treated as content pass, reports audit_unavailable
+    const unavailableProof = await verifyTaskProof({
+      contract: buildContract(),
+      worktree,
+      baseSha: 'base',
+      commitSha: 'base',
+      result: 'done',
       changedFiles: [],
-      diffState: 'audit_unavailable',
-      allowNoChange: false,
-      schemaCheck: { valid: true, status: 'ok', missingFields: [], message: '' },
+      auditStatus: 'unavailable',
     })
-    expect(unavailableMonitor.verdict).toBe('audit_unavailable')
-    expect(unavailableMonitor.signals).toHaveLength(0)
+    expect(unavailableProof.ok).toBe(false)
+    expect(unavailableProof.diffState).toBe('audit_unavailable')
+    expect(unavailableProof.audit).toBe('audit_unavailable')
 
-    // 2. no_change with allowNoChange=false -> must trigger correction / fail proof
-    const noChangeMonitor = structuredMonitorVerdict({
-      declaredFiles: ['docs/requirements.md'],
+    // 2. no_change with allowNoChange=false -> must fail proof
+    const noChangeProof = await verifyTaskProof({
+      contract: buildContract(),
+      worktree,
+      baseSha: 'base',
+      commitSha: 'base',
+      result: 'done',
       changedFiles: [],
-      diffState: 'no_change',
-      allowNoChange: false,
-      schemaCheck: { valid: true, status: 'ok', missingFields: [], message: '' },
     })
-    expect(noChangeMonitor.verdict).toBe('correction')
-    expect(noChangeMonitor.signals[0]?.kind).toBe('declared_files_untouched')
+    expect(noChangeProof.ok).toBe(false)
+    expect(noChangeProof.diffState).toBe('no_change')
 
     // 3. explicit allowNoChange=true with no required files -> allowed zero-change completion
     const readOnlyContract = buildContract({

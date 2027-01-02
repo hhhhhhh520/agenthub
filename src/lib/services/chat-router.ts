@@ -6,7 +6,6 @@ import { delegateToAgent, runMultiAgentDiscussion } from './review'
 import { warnIfPendingU14Review } from './u14-review-notice'
 import { handlePMConfirm, handleArchitectPlan, handleAgentQA, transitionToExecution, isCodeTask, recordPlanApproval } from './alignment'
 import { isExplicitPlanApproval } from './alignment/plan-protocol'
-import { isU14Enabled } from '@/lib/u14/config'
 import { resolveAlignmentWorkDir } from './alignment/work-dir'
 import type { SendEvent } from './review'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
@@ -220,12 +219,10 @@ export async function handleOrchestratorDecision(
       }
     }
 
-    // done 业务守卫（U14 要求全员 completed，不含 blocked；U14=off 逃生门保持 legacy completed|blocked）：
+    // done 业务守卫（要求全员 completed，不含 blocked）：
     if (decision!.action === 'done' && state === 'exec') {
       const unfinished = await prisma.task.count({
-        where: isU14Enabled()
-          ? { sessionId, status: { not: 'completed' } }
-          : { sessionId, status: { notIn: ['completed', 'blocked'] } },
+        where: { sessionId, status: { not: 'completed' } },
       })
       if (unfinished > 0) {
         corrections.push({ from: 'done', to: 'execute', reason: `还有 ${unfinished} 个未完成任务，继续执行` })

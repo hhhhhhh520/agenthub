@@ -7,7 +7,7 @@ import {
   computePostFileLineCounts,
   runIndependentCodeReview,
 } from '@/lib/services/independent-reviewer'
-import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
+import { getWorkspaceRoot } from '@/lib/u14/config'
 import { getWorkspacePaths, samePath } from '@/lib/u14/paths'
 import { parseReviewState } from '@/lib/u14/review'
 import { getTaskDiff, readMeta } from '@/lib/u14/workspace'
@@ -21,9 +21,6 @@ export async function POST(
   _request: Request,
   { params }: { params: Promise<{ id: string; taskId: string }> },
 ) {
-  if (!isU14Enabled()) {
-    return NextResponse.json({ error: 'ISOLATION_DISABLED' }, { status: 409 })
-  }
   const { id: sessionId, taskId } = await params
   if (isSessionDeleting(sessionId)) {
     return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能发起审阅' }, { status: 409 })

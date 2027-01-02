@@ -1,8 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArchitectPlanMessage } from '@/lib/plan-message-parser'
-import { runCompletionQualityGates } from '@/lib/execution/quality-gates'
 
 describe('plan-message-parser', () => {
   it('普通聊天消息返回 null 不触发确认卡', () => {
@@ -91,35 +90,6 @@ describe('plan-message-parser', () => {
     expect(parsed!.tasks[3].isVerify).toBe(true)
     expect(parsed!.tasks[3].title).toContain('双视口真实浏览器布局')
     expect(parsed!.tasks[3].title).not.toContain('VERIFY_TARGETS')
-  })
-
-  it('MCP structuredResultVerified=true 时跳过旧文本 [schema 警告] 不向聊天区发假告警', async () => {
-    const sendEvent = vi.fn()
-    const res = await runCompletionQualityGates({
-      taskId: 't-mcp-1',
-      taskDescription: '测试 MCP 通道不刷冗余 schema 告警',
-      result: '已完成所有文件编写并通过测试，没有在正文末尾附带 JSON 块。',
-      outputSchema: JSON.stringify({ implemented_files: 'string[]', blocked_reason: 'string' }),
-      declaredFiles: ['app/main.py'],
-      attributed: ['app/main.py'],
-      batchUndeclared: [],
-      changedFiles: ['app/main.py'],
-      batchDeclared: ['app/main.py'],
-      projectRoot: process.cwd(),
-      sessionId: 's-mcp-quiet',
-      sendEvent,
-      applyCorrection: async () => {},
-      taskForTrace: { status: 'reviewing', trace: '[]' },
-      diffState: 'changed',
-      allowNoChange: false,
-      schemaMode: 'soft',
-      proofVerified: true,
-      structuredResultVerified: true,
-    })
-
-    expect(res.schemaCheck.valid).toBe(true)
-    expect(res.schemaCheck.status).toBe('ok')
-    expect(sendEvent).not.toHaveBeenCalled()
   })
 
   it('ChatArea 已接入 PlanConfirmCard 与 ContextActionBar', () => {

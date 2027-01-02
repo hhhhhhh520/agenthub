@@ -379,7 +379,6 @@ describe('Chassis Batch B — P0-9 & P0-11 redo transitive unlock, dependency fi
     vi.resetModules()
     const wsRoot = makeTemp('agenthub-b-redo-')
     vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', wsRoot)
-    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off')
 
     const { saveTaskContract, loadTaskContract } = await import('@/lib/contracts/task-contract')
     const origContract = {

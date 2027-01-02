@@ -21,13 +21,13 @@ src/
 ├── app/api/               # REST & SSE API（auth / team / sessions / agents / providers / config / analytics）
 ├── components/            # chat-area + chat/* / agent-panel / task-{card,dag-graph,diff-dialog} / accept-all-dialog / drawers / team/* / ui/
 ├── lib/
-│   ├── adapter/           # ACP 唯一接法（acp-* / process-registry / process-tree / opencode-* / claude-code-env）
+│   ├── adapter/           # ACP 唯一接法（acp-* / process-registry / process-tree / opencode-*）
 │   ├── contracts/         # L0 纯契约（契约/规格/证明/账本/队列/记忆/插话/合入/门禁/团队/Webhook/环境清洗，零 DB/子进程）
-│   ├── execution/         # u14-pipeline + u14/* / pipeline（off 逃生门）/ code-skeleton / proof-fingerprint / audit / quality-gates / verification*
+│   ├── execution/         # u14-pipeline + u14/* / code-skeleton / proof-fingerprint / audit / verification*
 │   ├── orchestrator/      # index + llm-gateway / planner / agent-executor / dependency-budget / state-machine / prompts / decision-llm / timeout / scheduler
-│   ├── services/          # chat-router / explicit-intent / alignment/* / plan-compiler* / task-proof / review / reconcile / cli-session / shadow-git / event-log / session-runner / webhook-dispatch
+│   ├── services/          # chat-router / explicit-intent / alignment/* / plan-compiler* / task-proof / independent-reviewer / review / reconcile / cli-session / event-log / session-runner
 │   ├── u14/               # lifecycle / workspace / fast-workspace / worktree-setup / exclusions / node-modules / git / actions / accept-all / review / reconcile / config
-│   └── hooks/             # use-chat / use-sessions / use-chat-fab / use-mounted
+│   └── hooks/             # use-chat / use-sessions / use-mounted
 └── mcp-server/            # stdio MCP（read_artifact / list_files / list_tasks / post_message / read_messages / submit_task_result）
 scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.ps1 须 UTF-8 BOM）与品牌 .ico
 ```
@@ -45,7 +45,7 @@ scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.p
 - **Prisma v7**：必传 `@prisma/adapter-libsql`；导 `@/generated/prisma/client`；`db.ts` 与 `mcp-server/index.ts` 设 `PRAGMA foreign_keys=ON` / `busy_timeout=5000`；schema 变更用 `npx prisma db push`（**禁 `migrate dev`**）。
 - **Next.js 16**：动态路由 `params` 是 `Promise` 必 `await`；客户端组件禁 runtime-import 含 `node:fs` 的 L0 模块；暗色走 `next-themes`，Toast 走 `sonner`。
 - **禁改 `Message.rawContent` 历史文案**：展示改写走 `system-events.ts` 或 `plan-message-parser.ts`；`regenerate` 为唯一覆写路径且经 `message-regenerate.ts` 禁覆写 `taskId`/`plan-` 消息、必回溯前序提问。
-- **成员与隐私**：用 per-session `SessionMember.status`（禁写 `Agent.status`）；Session GET/PUT/list 必 `omit: { decisionTrace: true }`（仅 `/process` 暴露），`GET /api/sessions/[id]` 同时返回 `isRunning` 与 `pendingPermissions`。
+- **成员与隐私**：用 per-session `SessionMember.status`（禁写 `Agent.status`）；`role='orchestrator'` 仅按 `agent.isOrchestrator` 判定（不绑「架构师」）；Session GET/PUT/list 必 `omit: { decisionTrace: true }`（仅 `/process` 暴露），`GET /api/sessions/[id]` 同时返回 `isRunning` 与 `pendingPermissions`。
 
 ## ACP 适配器与进程生命周期红线
 
@@ -62,9 +62,9 @@ scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.p
 - **Task 状态写入**：带前置条件 `updateMany where { id, status: <前置> }`，`count === 0` 弃权并重读（新增写点补 where 形状测试）。
 - **闸门与防重跑**：`idle → execute` 过 `idleExecuteGate`（显式意图不绕过）；0 任务回退规划停待审批；U14 `allDone` 须全员 `completed`（不含 `blocked`）且代码任务过 `verify-*` `VERIFY_RESULT: PASS`；`handleExecution` 保 `preloadedIds`；`redo` 过状态机经 `startSessionRun`。
 - **U14 与可信交付**：
-  - **隔离与大仓**：默认开（`AGENTHUB_U14_ISOLATION=off` 回退）；干净大 Git 仓（≥500/`_WORKSPACE_MODE=fast`）走 `git-shared`（零改 `projectDir/.git`、`git ls-tree` 索引），否则 `copy`；支持 `.agenthub/workspace.json`（`copyFiles`/白名单 `worktreeSetup`）、`pnpm --offline`、2 级 `node_modules` 及同仓 `file:../` Junction 重映射（阻断仓外逃逸）；`pending→in_progress→reviewing→completed` 经 `verifyTaskProof`（含项目 lint/typecheck、共享包消费方 typecheck 与静态审阅，无旧 Gate 2）落盘 `proof.json`，失败指纹按目标路径/命令锚点归一止损。
+  - **隔离与大仓**：U14 为唯一执行架构（无 `off` 回退）；干净大 Git 仓（≥500/`_WORKSPACE_MODE=fast`）走 `git-shared`（零改 `projectDir/.git`、`git ls-tree` 索引），否则 `copy`；支持 `.agenthub/workspace.json`（`copyFiles`/白名单 `worktreeSetup`）、`pnpm --offline`、2 级 `node_modules` 及同仓 `file:../` Junction 重映射（阻断仓外逃逸）；`pending→in_progress→reviewing→completed` 经 `verifyTaskProof`（含项目 lint/typecheck、共享包消费方 typecheck 与静态审阅）落盘 `proof.json`，失败指纹按目标路径/命令锚点归一止损。
   - **跨栈与并发**：跨栈失败按 `VERIFY_TARGETS`/`blocked_reason` 定向重置失配上游（拒触已 `accepted`、2B 按 trace 计预算）；并行前后端须共享前置契约（`MISSING_CROSS_STACK_CONTRACT`）并注代码骨架；`SessionRunner`+`SessionEventBus` 解耦 SSE（`?live=1` 30s 重放、`cancel()` 清轮询），并发上限 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 3）。
-  - **计划与验收**：Plan Compiler 派生 `###`/编号 `##`（`spec-1..N`，跳纯只读联合验收/验收标准，勿重复拆空验证）、校可满足性（感知存量文件）与路径、并行 `allowedScopes`↔`declaredFiles` 互斥、`>16` 报 `TASK_TOO_LARGE`；默认 `schemaMode=soft`；CommonMark 落盘 `architecture.md`；依赖骨架优先（12k）；`.agenthub/{MEMORY.md,skills/*.md}`+`lessons.jsonl` 按预算注入（禁读 `~/.claude`）；非 verify 禁自启服务，前端 `verify-*` 注 `browser-smoke.mjs`；`exclusions.ts` 排 `.env*` 保模板。
+  - **计划与验收**：Plan Compiler 派生 `###`/编号 `##`（`spec-1..N`，跳纯只读验收节）、校可满足性（感知存量文件）与路径、并行 `allowedScopes`↔`declaredFiles` 互斥、`>16` 报 `TASK_TOO_LARGE`；默认 `schemaMode=soft`；CommonMark 落盘 `architecture.md`；依赖骨架优先（12k）；`.agenthub/{MEMORY.md,skills/*.md}`+`lessons.jsonl` 按预算注入（禁读 `~/.claude`）；非 verify 禁自启服务，前端 `verify-*` 注 `browser-smoke.mjs`；`exclusions.ts` 排 `.env*` 保模板。
   - **通道、账本与插话**：MCP `submit_task_result` 落盘 `proofs/<sid>/<tid>.result.json`（2B 优先读 `blocked_targets`）；`attempts.jsonl` 记用量/熔断；`queue-state.json` 30s 续租/90m 上限；无锁 `/steer` 注 `<mid_flight_steer>`；终态异步 Webhook（8s）。
   - **事务与清理**：`acceptTask`/`rejectTask`/`acceptedTaskIds` 强检 `status==='completed'`，回退/重做/阻塞置 `invalidated`；`git-shared` Accept/Rollback 预检走 `buffersEqualForConflictCheck`（非二进制 CRLF↔LF 归一，二进制逐字节）；未过 `verify-*` 经 `review-readiness.ts` 门禁；Accept 从合并 `HEAD` 写盘+备份，`acceptAllTasks` 复用 `acceptTask`（`new_branch` 预检干净、失败删空分支）；Rollback 重建 `accepted`；Proof 失败增量修、同指纹两连败止损；`commitTaskChanges` 必传 `baseSha`；销毁走 `u14/lifecycle.ts`；5m 重置受锁+运行态保护。
 - **Session Lock 与取消**：写消息/任务 POST 路由必经 `acquireSessionLock(sessionId)`（60s 429，`lockHandedOff` + `finally` 释放）；例外：`/stop`、`/permission`、`/steer` 不等锁。**HTTP 断开 ≠ 取消**；`DELETE` 确认进程树退出且无未完成 `operation` 才删库（否则 409）。`withTimeout` 清理上限 10s。
@@ -72,7 +72,7 @@ scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.p
 ## 安全红线
 
 - **凭证隔离**：Key 不经浏览器（`/api/providers/import` 服务端解析），GET 排 `apiKey`（providers `maskApiKey()`），成员排 `systemPrompt`，PUT 空串不覆写（显式 `clearBaseUrl`/`clearApiKey` 清空），baseUrl 仅 `https`/回环 `http`；Orchestrator 以 `Agent(isOrchestrator=true)` 为唯一真相源（无 `AppConfig` 双写/CC-Switch 隐式覆盖，`AppConfig` 走 `prisma.appConfig`）；团队模板剥离密钥，导入变身份调 `invalidateAgentCliSessions()`。
-- **Mass Assignment & 路径**：Agent PUT 禁写 `status`；Session PUT 仅限 `title/projectDir/permissionMode/isPinned/isArchived`；`/memory` 与 `/team/config` 路径取 DB `Session.projectDir` 且拒符号链接；ACP 走绝对路径，shadow-git 走 `execFileSync` 数组（**禁 `execSync`**）；`<dependency>`/`<authoritative_input>`/`<project_memory>`/`<mid_flight_steer>` 过 `escapeContractTags()`。
+- **Mass Assignment & 路径**：Agent PUT 禁写 `status`；Session PUT 仅限 `title/projectDir/permissionMode/isPinned/isArchived`；`/memory` 与 `/team/config` 路径取 DB `Session.projectDir` 且拒符号链接；ACP 与 Git 命令走绝对路径与 `execFileSync` 数组（**禁 `execSync`**）；`<dependency>`/`<authoritative_input>`/`<project_memory>`/`<mid_flight_steer>` 过 `escapeContractTags()`。
 - **输入与边界**：API 校验 JSON、类型与 `hasLoneSurrogates`，拿锁断连 `AbortError` 返 499；附件限 10MB+MIME 白名单+UUID+防穿越；未设 `AGENTHUB_ACCESS_TOKEN` 本机免登（`dev` 绑 `127.0.0.1`），设置后 `src/proxy.ts` 启 Cookie/Bearer 门禁（`_READONLY_TOKEN` 写 403）；Webhook 禁非回环 HTTP 与云元数据。
 
 ## 常用环境变量
@@ -80,7 +80,7 @@ scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.p
 | 变量 | 用途 / 默认值 |
 |---|---|
 | `DATABASE_URL` | SQLite 路径（默认 `file:./dev.db`） |
-| `AGENTHUB_U14_ISOLATION` / `_WORKSPACE_MODE` | U14 开关（默认 `on`/`off`）与模式（`auto`≥500/`fast`/`copy`） |
+| `AGENTHUB_U14_WORKSPACE_MODE` / `_FAST_THRESHOLD` | U14 工作区模式（`auto`/`fast`/`copy`）与大仓阈值（默认 `500`） |
 | `AGENTHUB_WORKSPACE_ROOT` | worktree / contracts / proofs / runs / memory 根 |
 | `AGENTHUB_MAX_PARALLEL_TASKS` | 同批并发上限（默认 `3`，范围 `1–32`） |
 | `AGENTHUB_ACP_HOME` | 外部 ACP 转接包目录（默认 `D:\agenthub-acp`） |

@@ -130,10 +130,18 @@ describe('DELETE /api/sessions/[id]/members', () => {
   })
 
   it('403 when trying to remove orchestrator', async () => {
-    mockMemberFindUnique.mockResolvedValueOnce({ role: 'orchestrator' })
+    mockMemberFindUnique.mockResolvedValueOnce({ role: 'orchestrator', agent: { isOrchestrator: true } })
     const res = await DELETE(makeReq('DELETE', undefined, 'http://localhost/api/sessions/s1/members?agentId=a1'), params)
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'Cannot remove orchestrator' })
+  })
+
+  it('allows removing architect even if legacy row carries role="orchestrator" when agent.isOrchestrator=false', async () => {
+    mockMemberFindUnique.mockResolvedValueOnce({ role: 'orchestrator', agent: { isOrchestrator: false } })
+    mockDelete.mockResolvedValueOnce({})
+    const res = await DELETE(makeReq('DELETE', undefined, 'http://localhost/api/sessions/s1/members?agentId=arch-1'), params)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true })
   })
 
   it('200 on successful removal', async () => {

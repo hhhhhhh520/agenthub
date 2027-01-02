@@ -1,10 +1,10 @@
 # AgentHub 下一阶段 TODO（2026-12-07）
 
-> 状态：**PR #2 已于 2026-12-27 合入主线 `master`（`97a3f0c`），主线 CI 全绿；Phase 2.7 U14 默认开启、Phase 2.8 ACP 三助手唯一接法、Phase 2.9/2.10、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、运行记录/记忆抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` / `Mid-flight Steer`（`33881c3`）、B4-Go 全 OpenCode Go 全栈 100% 全绿实证（`6dd38e8`）、小团队三件套（`7c6fffa`）、任务 DAG + Quiet Studio P0/P1 全站升级（`b1bd0ed`/`422c5e6`）、Windows 一键启停与桌面图标（`4a955e1`/`0f87b02`）、日常桌面体验调优（`1f8b26a`）、6 项主流程漏洞修复（`2d0222f`）、[2026-12-27 跨层接缝审计](reports/2026-12-27-cross-layer-seam-audit/README.md) 23/23 全量清零（`926f2ad..0f87b02`）、[2026-12-28 首轮存量老库硬改造压测及全部 5 项缺口闭环](reports/2026-12-28-brownfield-interview-eval/README.md)（`8fba4e0`/`26f67f7`）、Phase 2.11 #1/#2/#3（`ebec634`/`86417c2`/`ababf67`，#4 已拍板搁置）、2026-12-29 运行统计重构/上半身瘦身/编排协议现代化（`bee18cc`/`ebbf585`/`d6de952`）及 [2026-12-29 HomeRail 6 包 Monorepo 实战验收与 4/4 缺口闭环](reports/2026-12-29-monorepo-homerail-eval/README.md) 均已落地；仍不宣称三平台混合或超大型存量库全自动交付** | 基线：**217 files (215 passed / 2 skipped) / 1,930 passed / 4 skipped**，`npm run build` ✓（31/31 路由）
+> 状态：**PR #2 已于 2026-12-27 合入主线 `master`（`97a3f0c`），主线 CI 全绿；Phase 2.7 U14 为唯一执行架构（原 `off` 逃生门已于 Wave 3 退役）、Phase 2.8 ACP 三助手唯一接法、Phase 2.9/2.10、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、23 项跨层接缝清零（`926f2ad..0f87b02`）、首轮老库压测 5/5 闭环（`8fba4e0`/`26f67f7`）、Phase 2.11 #1/#2/#3（`ebec634`/`86417c2`/`ababf67`，#4 已搁置）、2026-12-29 运行统计重构/上半身瘦身/编排协议现代化（`bee18cc`/`ebbf585`/`d6de952`）、[HomeRail 6 包 Monorepo 实战验收与 4/4 缺口闭环](reports/2026-12-29-monorepo-homerail-eval/README.md)（`383db45`）、三包 Monorepo 压测 Batch 1 / P1-1~2 / P2-1~4 修复（`559903e`/`f84b1a4`）及全仓代码考古 Wave 0–3 清理瘦身均已落地；仍不宣称三平台混合或超大型存量库全自动交付** | 基线：**195 files (193 passed / 2 skipped) / 1,681 passed / 2 skipped**，`npm run build` ✓（30/30 路由 + Proxy），Playwright E2E 13/13 ✓
 >
 > 接手顺序：先读 [`docs/START-HERE.md`](START-HERE.md) → [`docs/GLOSSARY.md`](GLOSSARY.md) → 本文件 → [`docs/FEATURE-TRUTH.md`](FEATURE-TRUTH.md) → [`docs/design/u14-isolated-workspace.md`](design/u14-isolated-workspace.md) → [`docs/design/legacy-inventory.md`](design/legacy-inventory.md) → `AGENTS.md` / `CLAUDE.md`。
 >
-> 红线：**U14 默认开启，`AGENTHUB_U14_ISOLATION=off` 是逃生门**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
+> 红线：**U14 为唯一执行架构（无 `off` 旧路径）**；不启动 P2–P6 独立重构；不改 Prisma 字段/迁移，不改 `Message.rawContent`。
 
 ## 原则
 
@@ -349,6 +349,6 @@
 - [ ] `git status` clean
 - [ ] 更新“当前基线”文档，不改历史快照
 
-## 如果需要临时回退 U14
+## U14 工作区模式切换（原 `AGENTHUB_U14_ISOLATION=off` 已于 Wave 3 退役）
 
-**设置 `AGENTHUB_U14_ISOLATION=off` 即回到直接写 `projectDir` 的旧路径；不要删除隔离代码。** 旧路径能跑、测试全绿；回退只用于排查 worktree/文件锁/清理问题，问题修复后应恢复默认开启。
+U14 已成为唯一执行架构；如需在共享对象快速模式与全树私有复制模式间切换，可设置 `AGENTHUB_U14_WORKSPACE_MODE=copy|fast|auto`（默认 `auto`，大仓阈值 `AGENTHUB_U14_FAST_THRESHOLD=500`）。

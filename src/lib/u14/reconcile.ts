@@ -73,8 +73,7 @@ async function finalizeReview(sessionId: string, paths: ReturnType<typeof getWor
 }
 
 export async function reconcileU14Workspaces(validSessionIds: Set<string>): Promise<void> {
-  // Recovery is not gated by AGENTHUB_U14_ISOLATION: a journal created while
-  // the flag was on must still be finalized/rolled back after it is switched off.
+  // Always finalize/roll back any interrupted review operation journal on startup.
   const root = getWorkspaceRoot()
   if (!existsSync(root)) return
 

@@ -7,7 +7,7 @@ import { startSessionRun } from '@/lib/services/session-runner'
 import { acquireSessionLock } from '@/lib/session-lock'
 import { stateFromSession, applyTransition, transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
-import { isU14Enabled, getWorkspaceRoot } from '@/lib/u14/config'
+import { getWorkspaceRoot } from '@/lib/u14/config'
 import { readMeta } from '@/lib/u14/workspace'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { samePath } from '@/lib/u14/paths'
@@ -138,18 +138,16 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     validatedDeclaredFiles = parsedFiles.files
   }
 
-  if (isU14Enabled()) {
-    try {
-      const meta = readMeta(sessionId, getWorkspaceRoot())
-      if (meta.operation) {
-        return NextResponse.json({ error: 'OPERATION_PENDING', message: '上一审查操作尚未恢复完成，请重启服务或先完成恢复再重做' }, { status: 409 })
-      }
-      const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
-      if (session?.projectDir && !samePath(meta.projectDir, session.projectDir)) {
-        return NextResponse.json({ error: 'PROJECT_MISMATCH', message: '隔离工作区属于另一个项目目录，不能重做' }, { status: 409 })
-      }
-    } catch { /* workspace may not exist */ }
-  }
+  try {
+    const meta = readMeta(sessionId, getWorkspaceRoot())
+    if (meta.operation) {
+      return NextResponse.json({ error: 'OPERATION_PENDING', message: '上一审查操作尚未恢复完成，请重启服务或先完成恢复再重做' }, { status: 409 })
+    }
+    const session = await prisma.session.findUnique({ where: { id: sessionId }, select: { projectDir: true } })
+    if (session?.projectDir && !samePath(meta.projectDir, session.projectDir)) {
+      return NextResponse.json({ error: 'PROJECT_MISMATCH', message: '隔离工作区属于另一个项目目录，不能重做' }, { status: 409 })
+    }
+  } catch { /* workspace may not exist */ }
 
   // 1. Validate task exists and is redoable
   const task = await prisma.task.findUnique({
@@ -220,21 +218,19 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
   // TODO-NEXT Phase 2.7.4: cleanup succeeds only when the worktree directory,
   // the Git worktree registration and task/<id> are all absent. On failure we
   // return 409 without touching task.status or workspacePath.
-  if (isU14Enabled()) {
-    const cleanup = await destroyTaskWorkspace({
-      sessionId,
-      taskId,
-      workspaceRoot: getWorkspaceRoot(),
-      retryDelaysMs: [],
-    })
-    if (!cleanup.ok && !cleanup.slotFreed) {
-      return NextResponse.json({
-        error: 'WORKSPACE_CLEANUP_FAILED',
-        status: cleanup.status,
-        message: `旧工作树清理失败，任务状态和 workspacePath 已保留：${cleanup.error || '工作树仍有残留'}`,
-        details: cleanup.cleanupState,
-      }, { status: 409 })
-    }
+  const cleanup = await destroyTaskWorkspace({
+    sessionId,
+    taskId,
+    workspaceRoot: getWorkspaceRoot(),
+    retryDelaysMs: [],
+  })
+  if (!cleanup.ok && !cleanup.slotFreed) {
+    return NextResponse.json({
+      error: 'WORKSPACE_CLEANUP_FAILED',
+      status: cleanup.status,
+      message: `旧工作树清理失败，任务状态和 workspacePath 已保留：${cleanup.error || '工作树仍有残留'}`,
+      details: cleanup.cleanupState,
+    }, { status: 409 })
   }
 
   // P2 待办③: 闸门放行后先推进 phase 进 exec（在 reset 之前，fail-closed——transitionPhase 失败则
@@ -378,16 +374,14 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     for (const depTaskId of dependents) {
       const depTask = allTasks.find(t => t.id === depTaskId)
       if (!depTask) continue
-      if (isU14Enabled()) {
-        try {
-          await destroyTaskWorkspace({
-            sessionId,
-            taskId: depTaskId,
-            workspaceRoot: getWorkspaceRoot(),
-            retryDelaysMs: [],
-          })
-        } catch { /* best effort for downstream */ }
-      }
+      try {
+        await destroyTaskWorkspace({
+          sessionId,
+          taskId: depTaskId,
+          workspaceRoot: getWorkspaceRoot(),
+          retryDelaysMs: [],
+        })
+      } catch { /* best effort for downstream */ }
       await invalidateCliSession({
         taskId: depTaskId,
         sessionId,

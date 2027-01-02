@@ -494,7 +494,19 @@ export async function handleExecutionU14(
           task.trace = startTrace
           batchIds.push(task.id)
           sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId: task.id, status: 'in_progress' }) })
+        } else {
+          console.warn(`[u14-pipeline] task ${task.id} claim CAS miss (count=${claimed.count}); syncing status from DB`)
+          if (typeof prisma.task.findUnique === 'function') {
+            const latest = await prisma.task.findUnique({ where: { id: task.id }, select: { status: true } })
+            task.status = latest?.status ?? 'in_progress'
+          } else {
+            task.status = 'in_progress'
+          }
         }
+      }
+      if (batchIds.length === 0) {
+        clearActiveBatchMeta(sessionId, workspaceRoot)
+        continue
       }
 
       let batchResults: Awaited<ReturnType<typeof executeTaskBatch>> | undefined

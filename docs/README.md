@@ -4,7 +4,7 @@
 
 - [从这里开始](START-HERE.md) — 5 分钟产品模型、调用链、12 个必读文件、“改哪里”表
 - [术语表](GLOSSARY.md) — phase/State/Action、Task.status、三套 trace、correction/replan/redo
-- [下一阶段 TODO](TODO-NEXT.md) — PR #2 已合入 `master`（`97a3f0c`）：Phase 2.7 U14 默认开启、Phase 2.8 ACP 三助手唯一接法、Phase 2.9/2.10、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、交付质量三件套（`44326c4`）、运行记录/项目记忆抽屉（`49f3c0c`/`dce8149`）、一键拓扑 `Accept All` / `Mid-flight Steer`（`33881c3`）、**B4-Go 全 OpenCode Go 零介入全栈终验（`6dd38e8`）**、小团队三件套（`7c6fffa`）、**任务 DAG + Quiet Studio P0/P1 全站升级（`b1bd0ed`/`422c5e6`）**、**Windows 一键启停/桌面图标（`4a955e1`/`0f87b02`）**、**日常桌面体验调优与 6 项主流程漏洞修复（`1f8b26a`/`2d0222f`）**、**23 项跨层接缝审计清零（`926f2ad..0f87b02`）**、**首轮存量老库硬改造压测及 5/5 缺口闭环（`8fba4e0`/`26f67f7`）**、**Phase 2.11 #1/#2/#3（`ebec634`/`86417c2`/`ababf67`，#4 已搁置）**、**运行统计重构/上半身瘦身/编排协议现代化（`bee18cc`/`ebbf585`/`d6de952`）** 及 **HomeRail 6 包 Monorepo 实战验收与 4/4 缺口闭环** 均已落地（217 文件 / 1,930 passed）
+- [下一阶段 TODO](TODO-NEXT.md) — PR #2 已合入 `master`（`97a3f0c`）：Phase 2.7 U14 唯一执行架构、Phase 2.8 ACP 三助手唯一接法、Phase 2.9/2.10/2.11 #1/#2/#3（#4 已搁置）、30 项底盘审查清零、23 项跨层接缝审计清零、B4-Go 全栈 100% 终验、首轮存量老库 5/5 闭环、HomeRail 6 包 Monorepo 实战 4/4 闭环、三包 Monorepo 压测修复及全仓代码考古 Wave 0–3 清理瘦身均已落地（195 文件 / 1,681 passed，Playwright E2E 13/13）
 - [HomeRail 6 包 TS Monorepo 实战验收报告（2026-12-29）](reports/2026-12-29-monorepo-homerail-eval/README.md) — 基于 `master @ 661f82f` 在 506 文件 6 子包真实仓库开展 Phase 2.11 #1/#2/#3 与 `d6de952` 实战压测：全 OpenCode Go 15m39s 0 修补直达 `phase=done`（6/6 一次过 Proof + MCP 100%、`git-shared` 1.8s 初始化、外部 MCP 7/7 退出 0 孤儿、独立只读 AI 审阅官实捕 Manager 进程崩溃 DoS、4 包独立构建测试与真实 HTTP/CLI 8/8 全绿）；现场挖出 2 个 P0（`git-shared` Windows CRLF 假冲突、Monorepo `file:../` 跨包 Junction 丢失）与 2 个 P2 并已当日全量根治与补测
 - [存量老库硬改造压力评测报告（面试助手，2026-12-28）](reports/2026-12-28-brownfield-interview-eval/README.md) — 基于 `master @ 73df37c` 首次对 102 文件真实存量全栈项目做零剧透跨层硬改造：全 OpenCode Go 约 40m 0 修补直达 `phase=done`，6/6 经 MCP 通道过 Proof（5/6 一次过，Task 3 增量自愈），16 份老测试 0 字节改动，独立 `pytest` 207 / `npm test` 26 / 旧版 SQLite 无损迁移 E2E 14/14 + Playwright 双视口全绿；定位 5 项老库与体验缺口并已 5/5 全部根治
 - [全仓跨层接缝与演化漂移审计报告（2026-12-27，23/23 已清零）](reports/2026-12-27-cross-layer-seam-audit/README.md) — 基于 `master @ 2d0222f` 3 路并行审计 + 逐行复核定位的 23 项跨层接缝与演进漂移缺陷（8 P0 / 10 P1 / 5 P2），已全量修复并锁死（`926f2ad..0f87b02`）
@@ -33,7 +33,7 @@
 - [Quiet Studio 体验升级 PRD](design/quiet-studio-ux-prd.md) — v1.1（P0 + P1 全落地：`b1bd0ed` / `422c5e6`）：柔和编辑台双主题色板、可拖宽/收起任务栏、计划确认卡与一键推进、批次完成轻播报卡、DAG 运行中节点实时工具流透视、宽屏分栏高亮 Diff、MCP 零冗余告警与全站仪表盘统一对齐
 - [ACP 三助手统一接入](design/acp-agent-transport.md) — **唯一接法**；OpenCode/Claude/Codex 共用 ACP v1、恢复标识、权限/停止、MCP 转换与差异
 - [任务执行契约（v1 已实现）](design/task-execution-contract.md) — **Phase 2.9**：TaskContract / Plan Compiler / Proof of Done / Resource Ownership，已落盘契约与完成证明并统一 U14 清理入口
-- [U14 隔离工作区与任务级回滚](design/u14-isolated-workspace.md) — **已实现并验收 3/3，默认开启（`AGENTHUB_U14_ISOLATION=off` 可回退；固定输入真实 CLI Run6/7/8 PASS；收尾批次/质量门 parity 已完成）**：session 私有 git + task worktree、任务级 Diff/Accept/Reject/Rollback、恢复日志
+- [U14 隔离工作区与任务级回滚](design/u14-isolated-workspace.md) — **U14 唯一执行架构（原 `AGENTHUB_U14_ISOLATION=off` 已于 2027-01-01 退役）**：session 私有 git / `git-shared` + task worktree、任务级 Diff/Accept/Reject/Rollback、恢复日志
 - [v2 设计决策](design/agenthub-v2-design-decisions.md) — 22 项历史架构决策；#12「Orchestrator 固定 LLM API」已被 CLI-first 取代（见 CLAUDE.md）
 - [卓越路线图](design/roadmap-to-excellence.md) — 对标 Codeg 的工程质量路线图（v59：CI 门禁/coverage、架构守卫、SSE 重放/取消安全、锁队列/取消、批次审计、双维度权限、MCP 最新消息分页、v2 migration 回填、P5 路径隔离、parser CRLF/行号/metadata；Round 7 三项补修待复核）
 - [修复待办总表](design/repair-backlog-2026-10-20.md) — **review**：P3 27 项均已修复；Round 7 重开 #14/#21/#24 已补修，待独立复核；仅 #3 为已接受风险
@@ -43,18 +43,7 @@
 - [对齐流程](design/alignment-flow-plan.md) — Orchestrator 智能编排对齐流程
 - [cc-connect Agent 参考](design/cc-connect-agent-reference.md) — cc-connect 架构借鉴
 - [权限模型 CLI 探针](design/permission-cli-probe-2026-10-20.md) — Claude 2.1.270 / OpenCode 2.0.27 双维度权限实测
-- [P2-03 完成记录](design/handoff-2026-10-20-p2-03.md) — stop/DELETE 场景记录（`31c5946`）；F5 并发 DELETE 已由 `95e0755` 闭环
-- [P2-07 完成记录](design/handoff-2026-10-20-p2-07.md) — 拿锁后重读 session 快照（`d2fb158`）
-- [P2-12 完成记录](design/handoff-2026-10-20-p2-12.md) — seq 分配、SSE in-flight 与 per-session 共享写链（`61f5b0d` + `1de1fbc`）
-- [P3 #8 完成记录](design/handoff-2026-10-21-p3-08.md) — files symlink 路径逃逸 + 固定根 junction（`b24a6d7` + `6e7ea3a`）；P3 #9 已由 `9931fa8` 闭环，P3 #10 已由 `4e869a9` 闭环，P3 #12 已由 `b017152` 闭环，P3 #5/#14/#15/#16/#17/#18 已由 `b4fa42a` 闭环，P3 #21–#27 已由 `6198d62` 闭环
-- [P3 #12 完成记录](design/handoff-2026-10-21-p3-12.md) — 四处 `transitionPhase` 返回值检查（`b017152`）
-- [安全/API 六项完成记录](design/handoff-2026-10-21-api-validation.md) — #5/#14/#15/#16/#17/#18（`b4fa42a`）；#3 保持已接受风险
-- [P3 #21–#27 交互完成记录](design/handoff-2026-10-21-ui-fixes.md) — 会话复位、权限入口、附件并发、setup/provider、Dialog 可达性、poller 刷新（`6198d62`）
-- [P3 #28 MCP DATABASE_URL 完成记录](design/handoff-2026-10-21-p3-28.md) — 主进程 DATABASE_URL 透传与相对路径绝对化（`2a71253`）
-- [P3 #29–#36 完成记录](design/handoff-2026-10-21-p3-29-36.md) — P3 收尾批次：最新消息分页、seed exitCode、v2 migration 回填、P5 路径隔离、CI coverage、文档核对、parser 三缺陷
-- [Round 7 复核补修记录](design/handoff-2026-10-21-round7.md) — **当前待复核入口**：#21 旧会话异步状态、#24 手动草稿连接测试、#14 实际请求体上限
-- [P3 剩余 7 项一次性修复交接](design/handoff-2026-10-21-remaining.md) — 历史任务说明（已完成，保留根因与验收口径）
-- [2026-10-19 Batch 0 交接](design/handoff-2026-10-19-batch0.md) — 历史交接：锁队列/取消/审计/权限/发布门禁；当前任务以修复待办总表为准
+- **历史阶段交接归档（2026-10）**：已整体收拢至 `docs/archive/handoffs/`（[Batch 0](archive/handoffs/handoff-2026-10-19-batch0.md) · [P2-03](archive/handoffs/handoff-2026-10-20-p2-03.md) · [P2-07](archive/handoffs/handoff-2026-10-20-p2-07.md) · [P2-12](archive/handoffs/handoff-2026-10-20-p2-12.md) · [P3 #8](archive/handoffs/handoff-2026-10-21-p3-08.md) · [P3 #12](archive/handoffs/handoff-2026-10-21-p3-12.md) · [安全/API](archive/handoffs/handoff-2026-10-21-api-validation.md) · [P3 UI](archive/handoffs/handoff-2026-10-21-ui-fixes.md) · [P3 #28](archive/handoffs/handoff-2026-10-21-p3-28.md) · [P3 收尾](archive/handoffs/handoff-2026-10-21-p3-29-36.md) · [P3 剩余](archive/handoffs/handoff-2026-10-21-remaining.md) · [Round 7](archive/handoffs/handoff-2026-10-21-round7.md)）
 
 ## UX 改造（2026-11）
 

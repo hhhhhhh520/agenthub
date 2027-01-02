@@ -145,7 +145,6 @@ describe('U14 acceptAllTasks end-to-end with real git repo & worktrees', () => {
   let projectDir: string
   let workspaceRoot: string
   let prevWorkspaceRoot: string | undefined
-  let prevU14: string | undefined
   const createdSessionIds: string[] = []
 
   beforeEach(() => {
@@ -156,16 +155,12 @@ describe('U14 acceptAllTasks end-to-end with real git repo & worktrees', () => {
     mkdirSync(workspaceRoot, { recursive: true })
     initGitRepo(projectDir)
     prevWorkspaceRoot = process.env.AGENTHUB_WORKSPACE_ROOT
-    prevU14 = process.env.AGENTHUB_U14_ISOLATION
     process.env.AGENTHUB_WORKSPACE_ROOT = workspaceRoot
-    process.env.AGENTHUB_U14_ISOLATION = 'on'
   })
 
   afterEach(async () => {
     if (prevWorkspaceRoot === undefined) delete process.env.AGENTHUB_WORKSPACE_ROOT
     else process.env.AGENTHUB_WORKSPACE_ROOT = prevWorkspaceRoot
-    if (prevU14 === undefined) delete process.env.AGENTHUB_U14_ISOLATION
-    else process.env.AGENTHUB_U14_ISOLATION = prevU14
 
     for (const id of createdSessionIds.splice(0)) {
       await prisma.task.deleteMany({ where: { sessionId: id } }).catch(() => {})

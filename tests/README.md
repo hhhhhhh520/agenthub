@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2027-01-01）：**208 个测试文件（206 passed / 2 skipped）/ 1,805 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2027-01-01）：**195 个测试文件（193 passed / 2 skipped）/ 1,681 passed / 2 skipped**（覆盖率 Lines 86.02% / Branches 72.4% / Funcs 88.98% / Stmts 83.2%）。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -11,7 +11,7 @@
 ```bash
 npm test                                  # 全量 + coverage（根配置）
 npx vitest run tests/chat-router.test.ts  # 单个文件
-npx vitest run tests/execution-audit.test.ts tests/shadow-git.test.ts
+npx vitest run tests/execution-audit.test.ts tests/u14-workspace.test.ts
 npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts，端口 3000）
 ```
 
@@ -37,15 +37,15 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `state-machine.test.ts`
 - `transition-phase-cas.test.ts`、`transition-reject-trace.test.ts`
 - `decision-trace.test.ts`
-- `execution-audit.test.ts`、`execution-edge-cases.test.ts`、`execution-trace.test.ts`
-- `e2e-contract.test.ts`、`task-result-persistence.test.ts`
+- `execution-audit.test.ts`、`execution-trace.test.ts`
+- `task-result-persistence.test.ts`
 - `review-extended.test.ts`
 - `scheduler.test.ts`、`prompts.test.ts`、`context-builder.test.ts`
 - `reconcile.test.ts`、`startup-reconcile.test.ts`、`chat-recovery-route.test.ts`
 - `session-lock.test.ts`、`chat-lock-release.test.ts`、`session-stop-delete.test.ts`
 - `chassis-batch-a.test.ts`、`chassis-batch-b.test.ts`、`chassis-batch-c.test.ts`（30 项底盘对抗审查回归锁死）
 - `workflow-logic-guards.test.ts`（6 项主流程逻辑漏洞防回归：开始对话合法类型、对齐工作目录隔离与自动分配独立项目目录、`regenerate` 回溯前序提问与计划/任务禁覆写、`ProcessRegistry` 存活权限索引、未过 `verify-*` 提前合入门禁）
-- `cross-layer-seam-batch1.test.ts`、`cross-layer-seam-batch2.test.ts`、`cross-layer-seam-batch3.test.ts`（23 项跨层接缝与演化漂移全量回归锁死：含 Proof 停服取消、架构师追问上下文、`/steer` 执行期门禁、成员响应剥离 `apiKey`、ChatFab 建私聊、实时消息 ID 对齐、SSE 重放去重、预设改名与在途删人守卫、只读门禁/中文错误、Agent 显式清空凭证、SQLite 单事务原子回退与 U14 直连编辑提醒）
+- `cross-layer-seam-batch1.test.ts`、`cross-layer-seam-batch2.test.ts`、`cross-layer-seam-batch3.test.ts`（23 项跨层接缝与演化漂移全量回归锁死：含 Proof 停服取消、架构师追问上下文、`/steer` 执行期门禁、成员响应剥离 `apiKey`、实时消息 ID 对齐、SSE 重放去重、预设改名与在途删人守卫、只读门禁/中文错误、Agent 显式清空凭证、SQLite 单事务原子回退与 U14 直连编辑提醒）
 - `task-conditional-write.test.ts`
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
 - `u14-blocked-upstream-rollback.test.ts`、`cross-stack-contract-and-skeleton.test.ts`、`runner-bus-semaphore.test.ts`
@@ -74,14 +74,11 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 
 ### audit（文件边界 / 质量门）
 
-改影子 git、敏感路径、schema、结构化监控、preflight、accept 路径时跑这组。
+改文件边界审计、敏感路径、schema、Proof、accept 路径时跑这组。
 
 代表文件：
 
-- `shadow-git.test.ts`、`shadow-git.integration.test.ts`、`shadow-git-evidence.test.ts`
-- `shadow-git-injection.test.ts`、`shadow-git-orphan.test.ts`、`startup-shadow-git-cleanup.test.ts`
 - `sensitive-paths.test.ts`、`wave0-archaeology-fixes.test.ts`
-- `structured-monitor.test.ts`、`structured-monitor-wiring.test.ts`、`monitoring-prompt-audit.test.ts`
 - `schema-validator.test.ts`
 - `attachments-path-guard.test.ts`、`path-safety.test.ts`
 - `execution-audit.test.ts`（也属 core-flow）
@@ -122,9 +119,9 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 
 ### u14（隔离工作区 / 审查恢复）
 
-U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CLI。需要旧路径时显式 `AGENTHUB_U14_ISOLATION=off`。
+U14 为唯一执行架构（原 `AGENTHUB_U14_ISOLATION=off` 已于 Wave 3 退役）；这些测试用临时目录 + 真实 git，不启动真实 CLI。
 
-- `u14-config.test.ts` — U14 默认开启、显式 `off`/`on` 开关
+- `u14-config.test.ts` — workspace 根目录、并发上限/超时钳制与 `git-shared` 模式配置
 - `task-contract.test.ts` — Phase 2.9 计划编译器：后端覆盖、能力匹配、文件重叠、验收命令、严格 JSON repair 与 `PLAN_INVALID`
 - `task-proof.test.ts` — Phase 2.9 Proof of Done：`reviewing → completed`、无文件/`blocked_reason` 拦截、三态 diff、隔离临时目录运行验收命令、`proof.json` 落盘
 - `u14-cleanup.test.ts` — Phase 2.9 资源生命周期：先杀进程后删 worktree、`cleanup_pending` 重试与解耦、Claude 编码路径匹配、禁止外部直调 `removeTaskWorktree*` 架构守卫
@@ -144,8 +141,6 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `execution-verification.test.ts` — `VERIFY_RESULT` 行尾标记解析、冲突/缺失/格式错误、pass/fail/waiting
 - `verification-gate-waiting.test.ts` — 等待上游时不写 failed、不发失败事件
 - `u14-verification-gate.test.ts` — 验证 PASS 才 done；验证 FAIL 阻止 done；未启动的验证任务保持 pending
-- `legacy-verification-gate.test.ts` — legacy 共用标记门禁
-- `quality-gate-parity.test.ts` — schema→monitor→correction/LLM→preflight 顺序；验证任务只读
 - `u14-correction-retry.test.ts` — U14 `verifyTaskProof` 失败增量纠偏、保留 worktree/会话、重试描述带 `[增量修复]` 原因、最多 3 次
 - `u14-incremental-correction.test.ts` — Phase 2.10/2.11：常规 Proof 失败保留 worktree+CLI 会话增量修复、同因两连击止损分类、audit 越界重置重建、独立只读 AI 审阅上限明确 failed、Gate 1 竞态不悬挂、截止时间错序修复；瞬时运行失败增量续跑、`meta.taskBaseShas` 跨 turn 恢复与完成清理、非瞬时失败与 `maxCorrections` 上限不恢复
 - `allowed-scopes-review.test.ts` — `allowedScopes` 内额外文件进入 Diff/Accept 不进隔离、敏感路径仍硬拦截、Gate 2 `batchUndeclared` 口径
@@ -175,10 +170,10 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 |---|---|
 | `chat/route.ts` / `chat-router.ts` | `chat-router`、`session-lock`、`chat-lock-release`、`events-replay` |
 | `alignment.ts` / `plan-compiler.ts` | `alignment`、`task-contract`、`state-machine`、`transition-*`、`architect-output-schema` |
-| `u14-pipeline.ts` / `task-proof.ts` / `u14/lifecycle.ts` | `task-proof`、`u14-cleanup`、`u14-*`、`execution-*`、`structured-monitor*` |
+| `u14-pipeline.ts` / `task-proof.ts` / `u14/lifecycle.ts` | `task-proof`、`u14-cleanup`、`u14-*`、`execution-*`、`proof-fingerprint` |
 | `state-machine.ts` | `state-machine`、`transition-*`、`decision-trace`、`architecture-phase-guard` |
 | `adapter/*` | `adapter`、`acp-*`、`permission-mode`、`opencode-*`、`claude-code-env`、`process-registry-*`、`child-env-sanitization` |
-| `review.ts` | `review*`、`monitoring-prompt-audit`、`chat-router` |
+| `review.ts` | `review*`、`chat-router` |
 | UI 组件 | 对应组件测试 + `ui-regression-guards` + `markdown-message` / `message-parser` |
 | Prisma schema / API | 对应 `api-*` + `database` + `migration-v2-backfill` |
 | 文档 | `npm run docs:check`（不需要跑测试） |

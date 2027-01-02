@@ -86,44 +86,6 @@ ${architectPlan}
 控制在 200 字以内。`
 }
 
-export function buildMonitoringPrompt(
-  taskDescription: string,
-  taskResult: string,
-  declaredFiles: string[],
-  auditResult: { declared: string[]; undeclared: string[] },
-  mode: 'batch' = 'batch',
-  projectDir?: string,
-  workspaceKind: 'project' | 'worktree' = 'project'
-): string {
-  void mode
-  const fileInfo = `声明修改的文件：${declaredFiles.join(', ') || '无'}
-实际修改的声明文件：${auditResult.declared.join(', ') || '无'}
-越界修改的文件：${auditResult.undeclared.join(', ') || '无'}`
-  // projectDir 语义锚点：legacy 模式防止把真实项目目录误判为临时目录；
-  // U14 worktree 模式如实声明是在隔离工作树中执行，避免引用已不存在的 shadow-git。
-  const dirAnchor = projectDir && projectDir.trim()
-    ? workspaceKind === 'worktree'
-      ? `
-工作目录说明：任务在 U14 隔离工作树目录（${projectDir.trim()}）中执行，审查时只看该工作树内与任务声明相关的文件变更。`
-      : `
-工作目录说明：任务在会话的真实项目目录（${projectDir.trim()}）中执行，这是正式项目目录，不是临时目录；系统临时目录下的 agenthub-oc-*（opencode 凭据配置）与项目内的 .agenthub/shadow-git（影子 git 快照）是平台基础设施，不是任务产出，审查时忽略，只看项目目录内的文件变更。`
-    : ''
-
-  return `你是 Orchestrator，正在审查任务执行结果。
-
-任务描述：${taskDescription}
-${fileInfo}
-任务产出（前 500 字）：
-${taskResult.slice(0, 500)}
-${dirAnchor}
-请判断：1.任务是否完成？2.产出质量是否合格？3.是否需要纠偏？
-
-返回 JSON：
-{"completed": true/false, "quality": "good/acceptable/poor", "needsCorrection": true/false, "correctionNote": "一句话说明问题"}
-
-如果一切正常，返回 {"completed": true, "quality": "good", "needsCorrection": false, "correctionNote": ""}`
-}
-
 export function buildDiscussionPrompt(round: number, maxRounds: number, previousOpinions: string, agentName: string, topic = ''): string {
   if (maxRounds <= 1) {
     return `你是 ${agentName}。

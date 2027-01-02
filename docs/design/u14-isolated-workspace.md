@@ -1,8 +1,8 @@
 # U14：隔离工作区、任务级回滚与真实 Diff Accept
 
-> 状态：**已实现并默认开启（`AGENTHUB_U14_ISOLATION=off` 为逃生门；固定输入真实 CLI Run6/7/8 3/3 `VERIFY_RESULT: PASS`；收尾批次、三处 P1、Accept 文件锁重试与证据目录权限已实现）** | 日期：2026-11-26 | 代码基线：ACP-only 收口后 / 188 files / 1774 passed
+> 状态：**U14 为唯一执行架构（固定输入真实 CLI Run6/7/8 3/3 `VERIFY_RESULT: PASS`；原 `AGENTHUB_U14_ISOLATION=off` 旧路径已于 2027-01-01 Wave 3 退役）** | 设计基线：2026-11-26（历史快照）
 >
-> 设计已落入代码；任务型会话默认走隔离 worktree，显式 `AGENTHUB_U14_ISOLATION=off` 时才回退直接写 `projectDir`。固定输入验收：[`reports/2026-11-20-u14-fixed-input-acceptance/README.md`](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)。三次验收已过；2026-11-26 用户决定默认开启。
+> 设计已落入代码；所有任务型会话统一走隔离 worktree（干净大 Git 仓自动走 `git-shared`，其余走私有 git `copy`）。固定输入验收：[`reports/2026-11-20-u14-fixed-input-acceptance/README.md`](../reports/2026-11-20-u14-fixed-input-acceptance/README.md)。
 >
 > 实现入口：`src/lib/u14/`（workspace/review/actions/reconcile）、`src/lib/execution/u14-pipeline.ts`、任务审查 API、`TaskDiffDialog`。剩余非阻塞项见 [TODO-NEXT](../TODO-NEXT.md) Phase 2。
 >
@@ -27,7 +27,7 @@
 | Reject | 未 accept 的任务：删除分支/worktree，失效下游；`projectDir` 不变 |
 | Rollback | 已 accept 的任务：全量预检/备份后反向 patch，重建 accepted；下游 accepted 必须显式 cascade |
 | 审计 | 批次级三态审计；每个任务先按**自身 declaredFiles** 过滤，普通越界 quarantine |
-| 开关 | 默认 `AGENTHUB_U14_ISOLATION=on`（未设置即 on）；`off` 保留为逃生门 |
+| 开关 | 无开关（U14 已成为唯一执行架构；原 `AGENTHUB_U14_ISOLATION=off` 逃生门已于 2027-01-01 Wave 3 退役） |
 
 **U14 v1 的隔离承诺只覆盖“任务型会话”**（group/orchestrator → alignment → task）。`private` / 1v1 / @mention / regenerate 仍是现状，不在本承诺内（见 §16.1）；U14 v1 至少修掉“`projectDir` 为空回落 `process.cwd()`”的应用源码风险。
 

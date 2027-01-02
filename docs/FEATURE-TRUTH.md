@@ -1,6 +1,6 @@
 # 功能真相对齐（Phase 0.2）
 
-> 日期：2027-01-01 | 基线：`master`（PR #2 已合入 `97a3f0c`）— ACP 三助手唯一接法 + U14 默认开启 + Phase 2.9/2.10/2.11 #1/#2/#3（#4 已搁置）+ 30 项底盘审查清零 + 23 项跨层接缝清零 + 首轮老库压测 5/5 闭环 + HomeRail 6 包 TS Monorepo 实战 4/4 闭环 + 三包 Monorepo 压测 Batch 1 / P1-1~2 / P2-1~4 修复（`559903e`/`f84b1a4`）+ 全仓代码考古 Wave 0–2 清理瘦身（208 files：206 passed / 2 skipped，1,805 passed / 4 skipped；`npm run build` 30/30 路由；Playwright E2E 13/13） | 方法：代码阅读、确定性单测/集成测试、真实 CLI 验收、真实无头浏览器布局/交互与 E2E 验收、Windows 启动器实测、百文件存量老库迁移 E2E 及 506 文件 6 包 Monorepo 跨 4 包实战与独立 HTTP/CLI 联调实测。
+> 日期：2027-01-01 | 基线：`master`（PR #2 已合入 `97a3f0c`）— ACP 三助手唯一接法 + U14 唯一执行架构 + Phase 2.9/2.10/2.11 #1/#2/#3（#4 已搁置）+ 30 项底盘审查清零 + 23 项跨层接缝清零 + 首轮老库压测 5/5 闭环 + HomeRail 6 包 TS Monorepo 实战 4/4 闭环 + 三包 Monorepo 压测 Batch 1 / P1-1~2 / P2-1~4 修复（`559903e`/`f84b1a4`）+ 全仓代码考古 Wave 0–3 清理瘦身（195 files：193 passed / 2 skipped，1,681 passed / 2 skipped，覆盖率 Lines 86.02% / Branches 72.4%；`npm run build` 30/30 路由 + Proxy；Playwright E2E 13/13） | 方法：代码阅读、确定性单测/集成测试、真实 CLI 验收、真实无头浏览器布局/交互与 E2E 验收、Windows 启动器实测、百文件存量老库迁移 E2E 及 506 文件 6 包 Monorepo 跨 4 包实战与独立 HTTP/CLI 联调实测。
 >
 > 目的：README 不再包含“代码里没有、demo 里也没发生”的功能。以后新增功能声明，先在这里补证据。
 
@@ -12,8 +12,8 @@
 |---|---|---|
 | 7 个预设 Agent（含 Orchestrator）；群聊、1v1、@ 提及 | DB 实测 `isPreset=1` 共 7 个；`chat/route.ts` 分支；`chat-router.ts` | ✅ 可用 |
 | 先对齐再执行：PM 确认 → 架构师拆解 → Agent 提问澄清；拆解失败 3 次硬停 | `alignment.ts`；`MAX_REPLAN_ROUNDS = 3`；`alignment.test.ts` | ✅ 可用 |
-| Contract v1：`<authoritative_input>` / `declaredFiles` / `outputSchema` | `orchestrator/index.ts`、`execution.ts`；`e2e-contract.test.ts`、`escape-contract-tags.test.ts`、`task-result-persistence.test.ts` | ✅ 可用 |
-| 文件边界审计：每批影子 git diff；敏感路径整批失败；普通越界只告警；共享目录不自动删 | `execution.ts`、`shadow-git.ts`；`execution-audit.test.ts`、`shadow-git*.test.ts`；run3 golden path | ✅ 可用 |
+| Contract v1：`<authoritative_input>` / `declaredFiles` / `outputSchema` | `orchestrator/index.ts`、`execution.ts`；`escape-contract-tags.test.ts`、`task-result-persistence.test.ts`、`task-contract.test.ts` | ✅ 可用 |
+| 文件边界审计：U14 worktree 隔离与任务级 diff；敏感路径直接拦截失败并保留证据；普通未声明文件 quarantine（不删除共享目录） | `u14/workspace.ts`、`execution/audit.ts`、`sensitive-paths.ts`；`execution-audit.test.ts`、`u14-quarantine-tracked.test.ts`、`sensitive-paths.test.ts` | ✅ 可用（原 `shadow-git.ts` 已于 Wave 3 随 `off` 路径退役） |
 | ACP 三助手（OpenCode / Claude Code / Codex；唯一接法） | `src/lib/adapter/acp-*`、`resume-id.ts`、`process-registry.ts` 外部进程生命周期；Run9 普通混合 + Run11/24/25 U14 混合均 `VERIFY_RESULT: PASS`；Run12 Claude 确认/拒绝/停止；Run15 三家真实失败+redo/刷新恢复；Run16 供应商路由探针；Run17/20 中文路径；Run19 角色改名；Run26 三助手讨论；2026-12-07 P0 解除 OpenCode `default` 交互权限误锁 | ✅ 验收项通过；Codex 任意工具白名单按方案 C 接受差异（仅策略提示，不宣称等价）；详见 [ACP 验收](reports/2026-11-22-acp-three-agent-acceptance/README.md) |
 | 角色身份与权限护栏 | `agent-identity.ts`、`permission-router.ts`、`opencode-permissions.ts`；相关测试 | ✅ 可用 |
 | 会话管理：搜索、分组、重命名、自动标题、批量归档/删除 | `session-list.ts`、`session-sidebar.tsx`；`session-list.test.ts`、`api-sessions-*.test.ts` | ✅ 可用（UI 细节未在本轮重走） |
@@ -64,7 +64,7 @@
 - 2026-11-19 真实 CLI 机制链路（1 次）：执行完成时项目目录只有 baseline；Accept index 只写 index、Reject styles 不改项目、Accept app 写 app、Rollback app/index 回到 baseline；UI review 标签一致。但系统验证任务明确“未通过”（index 未引用 CSS/JS、选择器不匹配）；功能 golden path 未通过。报告见 [reports/2026-11-19-u14-golden-path](reports/2026-11-19-u14-golden-path/README.md)。
 - 后续 `4c5a14f` / `e57006f` / `6e16840` 已修：无文件任务 `not_applicable` 且不阻塞下游；传递依赖 Accept 检查；系统验证失败阻止 done；验证任务按 `verify-` ID 识别；目录缺失但分支残留的 worktree 可清理。
 - **当前代码现状（2026-11-19 收尾批次）**：验证门已改为共享的行尾 `VERIFY_RESULT: PASS|FAIL` 标记（`src/lib/execution/verification.ts`）；U14 与 legacy 共用 `enforceSystemVerification` 完成门禁；`verification` trace 记录状态、原始标记、摘要。redo 清理改为目录 + Git worktree 注册项 + `task/<id>` 分支三段确认，失败 `409 WORKSPACE_CLEANUP_FAILED` 并保留任务状态/`workspacePath`。
-- 质量门收敛（2027-01-01 Wave 2）：U14 审查阶段由 `verifyTaskProof`（交付物存在/三态 diff/`blocked_reason`/项目 Lint & Typecheck/静态审阅/真实命令退出码）与可选独立只读 AI 审阅官兜底，不再调用空转的旧 Gate 2（`runCompletionQualityGates` 仅留给 `AGENTHUB_U14_ISOLATION=off` 逃生门）；常规 Proof 失败默认增量纠偏（保留 worktree + CLI 会话、注入失败命令/退出码/摘要），结构化指纹两连击止损 `failed`；仅 audit 越界/未知 diff 或上游回退才 invalidate CLI + 删除旧 worktree 重建；U14 已补 `start` trace；系统验证任务只读。
+- 质量门收敛（2027-01-01 Wave 2–3）：U14 为唯一执行架构（原 `AGENTHUB_U14_ISOLATION=off`、`pipeline.ts`、`quality-gates.ts`、`shadow-git.ts`、`structured-monitor.ts` 已全部退役）；审查阶段由 `verifyTaskProof`（交付物存在/三态 diff/`blocked_reason`/项目 Lint & Typecheck/静态审阅/真实命令退出码）与可选独立只读 AI 审阅官兜底；常规 Proof 失败默认增量纠偏（保留 worktree + CLI 会话、注入失败命令/退出码/摘要），结构化指纹两连击止损 `failed`；仅 audit 越界/未知 diff 或上游回退才 invalidate CLI + 删除旧 worktree 重建；U14 已补 `start` trace；系统验证任务只读。
 - 2026-11-20 固定输入真实 CLI Run6/7/8 **3/3 PASS**：三次全新 DB/项目，3 个代码任务 + 验证任务，依赖链 `index → styles → app → verify`；均 `VERIFY_RESULT: PASS`，执行后 Accept 前项目不变，Accept/Reject/Rollback 全部 200，最终回 baseline；analytics 状态序列一致。证据见 [固定输入验收报告](reports/2026-11-20-u14-fixed-input-acceptance/README.md)。
 - 跨文件契约：U14 通过显式依赖链让下游读取上游实际 id/class；若验证仍失败，会把验证报告作为 correction 写回上游代码任务并自动重跑验证（`tests/u14-verification-correction.test.ts`）。U14 默认开启，`off` 为逃生门。
 - 设计/实现入口：[u14-isolated-workspace.md](design/u14-isolated-workspace.md) + `src/lib/u14/`。

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,7 +22,6 @@ import { buildOpenCodeIsolationEnv } from '@/lib/adapter/acp-agents'
 import { assertSafeBaseUrl } from '@/lib/adapter/claude-code-env'
 import { AcpAdapter } from '@/lib/adapter/acp-adapter'
 import { clearEventLogSession } from '@/lib/services/event-log'
-import { getChangedFilesDetailed, getGitSnapshotDetailed } from '@/lib/services/shadow-git'
 import { clearSessionCancel, requestSessionCancel, SessionCancelledError } from '@/lib/cancellation'
 import { sessionEventBus } from '@/lib/services/session-event-bus'
 
@@ -139,7 +137,7 @@ describe('Chassis Batch C — P1-4 globalThis singletons & /events?live=1 termin
   })
 })
 
-describe('Chassis Batch C — P1-5 Windows env dedup & shadow-git Chinese path / broken HEAD recovery', () => {
+describe('Chassis Batch C — P1-5 Windows env dedup', () => {
   it('deduplicates case-colliding override keys when caseInsensitive=true', () => {
     const env = buildSanitizedChildEnv(
       { TEMP: 'C:\\new-temp', NODE_ENV: undefined },
@@ -151,26 +149,6 @@ describe('Chassis Batch C — P1-5 Windows env dedup & shadow-git Chinese path /
     expect('NODE_ENV' in env).toBe(false)
     expect(env.PATH).toBe('C:\\bin')
   })
-
-  it('shadow-git handles Chinese filenames without octal escaping and recovers from bare HEAD without commits', () => {
-    const projectDir = makeTemp('agenthub-c-shadow-')
-    writeFileSync(join(projectDir, '说明文档.md'), 'init\n', 'utf8')
-
-    // Simulate a half-initialized bare shadow repo: HEAD exists, but no commit/ref exists yet!
-    const shadowDir = join(projectDir, '.agenthub', 'shadow-git', 's-zh')
-    mkdirSync(shadowDir, { recursive: true })
-    execFileSync('git', ['init', '--bare', shadowDir], { stdio: 'ignore', windowsHide: true })
-
-    const snap1 = getGitSnapshotDetailed(projectDir, 's-zh')
-    expect(snap1.ok).toBe(true)
-    if (!snap1.ok) return
-
-    writeFileSync(join(projectDir, '新功能模块.ts'), 'export const x = 1\n', 'utf8')
-    const changed = getChangedFilesDetailed(projectDir, 's-zh', snap1.evidence)
-    expect(changed.ok).toBe(true)
-    if (!changed.ok) return
-    expect(changed.files).toContain('新功能模块.ts')
-  }, 15_000)
 })
 
 describe('Chassis Batch C — P1-9 CommonMark fences, last <plan_json>, and clean architecture.md fallback', () => {

@@ -120,7 +120,7 @@ export async function POST(request: Request) {
       data: agents.map(agent => ({
         sessionId: session.id,
         agentId: agent.id,
-        role: agent.name === '架构师' ? 'orchestrator' : 'member',
+        role: agent.isOrchestrator ? 'orchestrator' : 'member',
       })),
     })
 
@@ -132,7 +132,7 @@ export async function POST(request: Request) {
         data: presetAgents.map(agent => ({
           sessionId: session.id,
           agentId: agent.id,
-          role: agent.name === '架构师' ? 'orchestrator' : 'member',
+          role: agent.isOrchestrator ? 'orchestrator' : 'member',
         })),
       })
 

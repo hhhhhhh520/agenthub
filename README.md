@@ -9,7 +9,7 @@
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1930%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1681%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -38,8 +38,8 @@ AgentHub 是一个本地优先的多 Agent 工作区。你用聊天描述任务�
 - **多 Agent 编排** — 7 个预设 Agent（含 Orchestrator）；群聊、1v1、@ 提及。
 - **先对齐再执行** — PM 确认需求 → 架构师拆解 → Agent 提问澄清；拆解失败 3 次硬停转人工。
 - **任务契约与交付证明（Phase 2.9 / 2.10 P0）** — 架构师输出经 `Plan Compiler` 编译为 `TaskContract`（校验需求覆盖、角色工具能力、文件重叠、验收命令可满足性——自动感知存量仓库已有文件，全新项目须声明对应生态测试文件与 `package.json`/Vite `index.html`，失败直接报 `PLAN_INVALID`；并行任务支持互斥 `allowedScopes` 目录范围）；U14 路径经 `pending → in_progress → reviewing → completed` 校验文件存在、三态 diff、`blocked_reason`、schema（默认 soft，显式 hard 可选）与验收命令真实退出码并落盘 `proof.json`；常规失败保留 worktree + CLI 会话做增量修复，同因两连败止损 `failed`；worktree 清理由 `u14/lifecycle.ts` 统一回收进程树（短 taskId 不参与全机匹配、排除宿主祖先链；不宣称全自动一次交付大型复杂项目）。
-- **文件边界审计** — 每批任务后做影子 git diff；未声明的敏感路径让整批失败，普通越界只告警或隔离（不删除），共享目录文件不自动删除。
-- **任务级隔离、一键拓扑合入与运行中插话（默认开启）** — 任务在私有 git worktree 执行（干净大 Git 仓 ≥500 文件自动切共享对象 `git-shared` 快速模式，零改 `projectDir/.git`），支持 `.agenthub/workspace.json` `copyFiles`/白名单 `worktreeSetup`、`pnpm` 离线硬链与 1–2 级 Monorepo `node_modules` 复用；Accept 才写回 `projectDir`，支持单任务 Diff（含零 Token 静态密钥/膨胀审阅与一键独立只读 AI 复核）/Reject/Rollback，以及一键拓扑 `Accept All`（可选新建独立 Git 分支精准提交并生成附带 `proof.json` 验收摘要的 PR）；执行期间支持无锁运行中插话纠偏（Mid-flight Steer）；`AGENTHUB_U14_ISOLATION=off` 可回退到直接写项目目录。
+- **文件边界审计** — 每个任务在独立 worktree 执行并按自身 `declaredFiles` / `allowedScopes` 审计 diff；未声明敏感路径直接失败并保留证据，普通越界文件自动隔离（quarantine，不破坏共享目录）。
+- **任务级隔离、一键拓扑合入与运行中插话（唯一执行架构）** — 任务在私有 git worktree 执行（干净大 Git 仓 ≥500 文件自动切共享对象 `git-shared` 快速模式，零改 `projectDir/.git`），支持 `.agenthub/workspace.json` `copyFiles`/白名单 `worktreeSetup`、`pnpm` 离线硬链与 1–2 级 Monorepo `node_modules` 复用；Accept 才写回 `projectDir`，支持单任务 Diff（含零 Token 静态密钥/膨胀审阅与一键独立只读 AI 复核）/Reject/Rollback，以及一键拓扑 `Accept All`（可选新建独立 Git 分支精准提交并生成附带 `proof.json` 验收摘要的 PR）；执行期间支持无锁运行中插话纠偏（Mid-flight Steer）。
 - **外部 MCP 透传与项目自带 Lint 硬门禁（Phase 2.11）** — 支持通过全局 `<workspaceRoot>/mcp.json` 或项目 `<projectDir>/.agenthub/mcp.json` 向三家助手透传外部 MCP Server（如 `oraios/serena` LSP，支持 `${WORK_DIR}`/`${ENV:VAR}`，禁覆盖内置 `agenthub`/shell 包装/SSRF）；Proof 阶段自动探测并强制执行项目已安装的 `eslint --quiet` / `npm run lint`、`tsc --noEmit` / `npm run typecheck` 及宿主 `ruff check`，Plan Compiler 同步放行 `turbo`/`nx`/`make`/`eslint`/`biome`/`ruff`。
 - **运行统计、项目记忆与小团队共用（`/analytics` · `/team`）** — `/analytics` 汇总跨会话任务一次通过率、累计耗时、非缓存/缓存 Token、各模型性价比对比与高频返工原因（状态机诊断视图收于右上角 `/analytics/diagnostics`）；右侧任务栏提供单会话「运行记录」（耗时/Token/预算与断点续跑）与「项目记忆」（`.agenthub/{MEMORY.md,skills/*.md}` 在线编辑与历史避坑记录）；`/team` 提供可选局域网访问门禁（`AGENTHUB_ACCESS_TOKEN` / `AGENTHUB_READONLY_TOKEN`）、无密钥仓库级角色模板导入导出（`.agenthub/team-config.json`）及飞书/钉钉/Slack 群机器人通知。
 - **三助手统一 ACP（唯一接法）** — Claude Code + OpenCode + Codex 统一走 ACP v1；旧 Claude/OpenCode CLI adapter 与 `AGENTHUB_AGENT_TRANSPORT` 开关已删除。转接程序安装在项目外，启动时不自动下载。
@@ -114,7 +114,7 @@ npm test          # Vitest 全量 + 覆盖率
 npm run test:e2e  # Playwright UI E2E
 ```
 
-基线（2026-12-29）：**217 个测试文件（215 passed / 2 skipped），1,930 passed / 4 skipped**。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
+基线（2027-01-01）：**195 个测试文件（193 passed / 2 skipped），1,681 passed / 2 skipped**，Playwright E2E 13/13。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
 
 ## 路线
 

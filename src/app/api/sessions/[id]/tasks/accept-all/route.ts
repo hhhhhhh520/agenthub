@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { acquireSessionLock } from '@/lib/session-lock'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
-import { isU14Enabled } from '@/lib/u14/config'
 import { ReviewActionError } from '@/lib/u14/actions'
 import { acceptAllTasks, previewAcceptAll } from '@/lib/u14/accept-all'
 import { hasLoneSurrogates } from '@/lib/utils'
@@ -28,9 +27,6 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  if (!isU14Enabled()) {
-    return NextResponse.json({ error: 'ISOLATION_DISABLED' }, { status: 409 })
-  }
   const { id: sessionId } = await params
   if (isSessionDeleting(sessionId)) {
     return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除' }, { status: 409 })
@@ -53,9 +49,6 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  if (!isU14Enabled()) {
-    return NextResponse.json({ error: 'ISOLATION_DISABLED' }, { status: 409 })
-  }
   const { id: sessionId } = await params
   if (isSessionDeleting(sessionId)) {
     return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能合入任务' }, { status: 409 })

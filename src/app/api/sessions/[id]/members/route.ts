@@ -90,7 +90,7 @@ export async function DELETE(
     return NextResponse.json({ error: 'Member not found' }, { status: 404 })
   }
 
-  if (member.role === 'orchestrator' || member.agent?.isOrchestrator) {
+  if (member.agent ? member.agent.isOrchestrator : member.role === 'orchestrator') {
     return NextResponse.json({ error: 'Cannot remove orchestrator' }, { status: 403 })
   }
 

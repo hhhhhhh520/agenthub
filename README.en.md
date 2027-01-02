@@ -9,7 +9,7 @@ English | [简体中文](README.md)
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1930%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-1681%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -40,8 +40,8 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Multi-agent orchestration** — seven preset agents (including the Orchestrator); group chat, 1:1 chat, and @mentions.
 - **Alignment before execution** — PM confirms scope, the architect decomposes tasks, and agents ask clarifying questions. Three failed decompositions stop for human input.
 - **Task Contracts & Proof of Done (Phase 2.9 / 2.10 P0)** — architect plans compile into validated `TaskContract` files (checking requirement coverage, role tool capabilities, overlapping-file order, acceptance-command satisfiability — automatically recognizing pre-existing files in brownfield repos while requiring greenfield plans to declare matching-ecosystem test files and `package.json`/Vite `index.html` — and non-overlapping `allowedScopes` for parallel tasks; fail-closed `PLAN_INVALID`); U14 tasks transition `pending → in_progress → reviewing → completed` only after deliverables, tri-state diff, empty `blocked_reason`, schema (soft by default, explicit hard opt-in), and real acceptance command exit codes pass and persist `proof.json`; regular failures keep the worktree + CLI session for incremental repair and repeated identical failure fingerprints stop-loss as `failed`; unified process-tree + worktree teardown in `u14/lifecycle.ts` excludes short generic task IDs and host ancestor processes.
-- **File-boundary audits** — a shadow-git diff after each batch. Undeclared sensitive paths fail the whole batch; ordinary out-of-scope files are warned/quarantined (never deleted), and shared project files are never auto-deleted.
-- **Task-level isolation, topological Accept All & Mid-flight Steer (on by default)** — tasks run in isolated git worktrees (clean Git repos ≥500 tracked files auto-switch to shared-object `git-shared` fast mode without touching `projectDir/.git`), with optional `.agenthub/workspace.json` `copyFiles`/allowlisted `worktreeSetup`, `pnpm --offline` hardlink seeding, and 2-level Monorepo `node_modules` reuse; Accept writes back to `projectDir` with per-task Diff (including zero-token static hygiene/secret audit and one-click independent read-only AI review)/Reject/Rollback or one-click topological `Accept All` (optionally creating a clean Git delivery branch and PR with `proof.json` summaries); lock-free Mid-flight Steer queues or dismisses corrective instructions mid-run. Set `AGENTHUB_U14_ISOLATION=off` to fall back.
+- **File-boundary audits** — every task runs in its own isolated git worktree and is audited against `declaredFiles` / `allowedScopes`. Undeclared sensitive paths fail the task with preserved evidence; ordinary out-of-scope files are quarantined without touching shared project files.
+- **Task-level isolation, topological Accept All & Mid-flight Steer (sole execution architecture)** — tasks run in isolated git worktrees (clean Git repos ≥500 tracked files auto-switch to shared-object `git-shared` fast mode without touching `projectDir/.git`), with optional `.agenthub/workspace.json` `copyFiles`/allowlisted `worktreeSetup`, `pnpm --offline` hardlink seeding, and 2-level Monorepo `node_modules` reuse; Accept writes back to `projectDir` with per-task Diff (including zero-token static hygiene/secret audit and one-click independent read-only AI review)/Reject/Rollback or one-click topological `Accept All` (optionally creating a clean Git delivery branch and PR with `proof.json` summaries); lock-free Mid-flight Steer queues or dismisses corrective instructions mid-run.
 - **External MCP passthrough & project-native Lint hard gate (Phase 2.11)** — mount external MCP servers (e.g. `oraios/serena` LSP) via `<workspaceRoot>/mcp.json` or `<projectDir>/.agenthub/mcp.json` with `${WORK_DIR}`/`${ENV:VAR}` expansion and security guards (never shadows built-in `agenthub`, blocks shell wrappers & SSRF); `verifyTaskProof` auto-runs installed project `eslint --quiet` / `npm run lint`, `tsc --noEmit` / `npm run typecheck`, and host `ruff check` on changed files; Plan Compiler allows `turbo`/`nx`/`make`/`eslint`/`biome`/`ruff`.
 - **Run analytics, project memory & small-team sharing (`/analytics` · `/team`)** — `/analytics` aggregates cross-session first-try pass rate, duration, uncached/cached tokens, per-model efficiency, and common failure reasons (with state-machine diagnostics tucked under `/analytics/diagnostics`); the right task panel surfaces per-session run history, budget circuit-breaking, 90m configurable deadlines, and `.agenthub/{MEMORY.md,skills/*.md}` + cross-session lessons; `/team` provides optional LAN admin/readonly token gating, secret-stripped repo team config import/export (`.agenthub/team-config.json`), and signed Feishu/DingTalk/Slack/generic Webhooks.
 - **Three assistants over ACP (the only transport)** — Claude Code, OpenCode and Codex share one ACP v1 interface. The legacy Claude/OpenCode CLI adapters and the `AGENTHUB_AGENT_TRANSPORT` switch were removed. Adapters live outside the project and are never downloaded at startup.
@@ -51,7 +51,7 @@ It is not a model and not an IDE. It is the **orchestration and boundary layer a
 - **Guided onboarding** — a setup checklist, example prompts in an empty workspace, alignment-flow explanation, and a first-deliverable hint.
 - **Stop and recover** — one session runs serially; stop/delete cancels work and waits for real process exit; failed or blocked tasks can be edited, retried, and cascaded downstream.
 - **Streaming and replay** — sessions keep running in the background. Reconnect after a refresh or open the same session in another tab to follow live progress.
-- **Inline outputs & task review** — code blocks and attachment file cards in chat; code diffs use task-level U14 Diff / Accept / Reject / Rollback (on by default; set `AGENTHUB_U14_ISOLATION=off` to fall back).
+- **Inline outputs & task review** — code blocks and attachment file cards in chat; code diffs use task-level U14 Diff / Accept / Reject / Rollback.
 
 ## Quick start
 
@@ -110,7 +110,7 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2026-12-29): **217 test files (215 passed / 2 skipped), 1,930 passed / 4 skipped**. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on pushes to `master` and pull requests.
+Baseline (2027-01-01): **195 test files (193 passed / 2 skipped), 1,681 passed / 2 skipped**, Playwright E2E 13/13. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on pushes to `master` and pull requests.
 
 ## Status and roadmap
 

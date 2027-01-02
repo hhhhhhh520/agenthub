@@ -7,7 +7,7 @@ import {
 } from '@/lib/services/independent-reviewer'
 import { parseReviewState } from '@/lib/u14/review'
 import { getTaskDiff, readMeta } from '@/lib/u14/workspace'
-import { getWorkspaceRoot, isU14Enabled } from '@/lib/u14/config'
+import { getWorkspaceRoot } from '@/lib/u14/config'
 import { getWorkspacePaths, samePath } from '@/lib/u14/paths'
 import { evaluateSessionReviewReadiness } from '@/lib/review-readiness'
 
@@ -15,9 +15,6 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string; taskId: string }> }
 ) {
-  if (!isU14Enabled()) {
-    return NextResponse.json({ error: 'ISOLATION_DISABLED' }, { status: 409 })
-  }
   const { id: sessionId, taskId } = await params
   const task = await prisma.task.findUnique({ where: { id: taskId } })
   if (!task || task.sessionId !== sessionId) {

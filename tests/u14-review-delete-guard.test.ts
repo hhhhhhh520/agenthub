@@ -40,7 +40,6 @@ function request(path: string, body?: object) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
   mocks.acquireSessionLock.mockResolvedValue(() => {})
   markSessionDeleting('s1')
 })

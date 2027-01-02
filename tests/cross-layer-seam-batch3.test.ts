@@ -64,8 +64,8 @@ describe('Batch 3 cross-layer seam fixes (P1-3, P1-8, P1-9, P1-10, P2)', () => {
     })
   })
 
-  describe('P1-9 & P2-4 & P2-5: legacy page redirect, DAG/Broadcast gates, respondPermission, ChatFab cleanup', () => {
-    it('unifies /projects/[id] onto /chat, aligns TaskDagGraph & BatchBroadcastCard gates, and removes OpencodeReadOnlyHint from ChatFab', () => {
+  describe('P1-9 & P2-4 & P2-5: legacy page redirect, DAG/Broadcast gates, respondPermission', () => {
+    it('unifies /projects/[id] onto /chat and aligns TaskDagGraph & BatchBroadcastCard gates', () => {
       const projDetailSrc = readFileSync(join(ROOT, 'src/app/(dashboard)/projects/[id]/page.tsx'), 'utf8')
       expect(projDetailSrc).toContain('router.replace(`/chat?session=')
 
@@ -75,9 +75,6 @@ describe('Batch 3 cross-layer seam fixes (P1-3, P1-8, P1-9, P1-10, P2)', () => {
 
       const bcSrc = readFileSync(join(ROOT, 'src/components/chat/batch-broadcast-card.tsx'), 'utf8')
       expect(bcSrc).toContain("t.reviewStatus === 'pending' || t.reviewStatus === 'accepted'")
-
-      const fabSrc = readFileSync(join(ROOT, 'src/components/chat-fab.tsx'), 'utf8')
-      expect(fabSrc).not.toContain('OpencodeReadOnlyHint')
 
       const useChatSrc = readFileSync(join(ROOT, 'src/lib/hooks/use-chat.ts'), 'utf8')
       expect(useChatSrc).toContain("if (!res.ok) {")
@@ -385,7 +382,7 @@ describe('Batch 3 cross-layer seam fixes (P1-3, P1-8, P1-9, P1-10, P2)', () => {
       }
     })
 
-    it('P2-5c: warnIfPendingU14Review warns on unaccepted U14 tasks and stays silent once accepted or U14 disabled', async () => {
+    it('P2-5c: warnIfPendingU14Review warns on unaccepted U14 tasks and stays silent once accepted', async () => {
       const suffix = Date.now().toString(36)
       const session = await prisma.session.create({
         data: { title: `U14Notice-${suffix}`, type: 'group', phase: 'done' },
@@ -405,13 +402,6 @@ describe('Batch 3 cross-layer seam fixes (P1-3, P1-8, P1-9, P1-10, P2)', () => {
         expect(warned).toBe(true)
         expect(events).toHaveLength(1)
         expect(events[0].content).toContain('1 个已完成任务待在右侧栏 Accept')
-
-        // Disabled via escape hatch -> silent
-        vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off')
-        const eventsOff: Array<{ agentId: string; type: string; content: string }> = []
-        expect(await warnIfPendingU14Review(session.id, e => eventsOff.push(e))).toBe(false)
-        expect(eventsOff).toHaveLength(0)
-        vi.unstubAllEnvs()
 
         // Once accepted -> silent
         await prisma.task.update({

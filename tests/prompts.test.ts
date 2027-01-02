@@ -3,7 +3,6 @@ import {
   ORCHESTRATOR_DECISION_PROMPT,
   PM_CONFIRMATION_PROMPT,
   buildAgentQuestionPrompt,
-  buildMonitoringPrompt,
   buildDiscussionPrompt,
 } from '../src/lib/orchestrator/prompts'
 
@@ -59,82 +58,6 @@ describe('buildAgentQuestionPrompt', () => {
     expect(prompt).toContain('你是')
     expect(prompt).toContain('专长：')
     expect(prompt).toContain('用户需求：')
-  })
-})
-
-describe('buildMonitoringPrompt', () => {
-  it('should include task description and truncated result in batch mode', () => {
-    const prompt = buildMonitoringPrompt('实现登录功能', '代码已生成...', ['src/auth.ts'], {
-      declared: ['src/auth.ts'],
-      undeclared: ['src/unexpected.ts'],
-    })
-    expect(prompt).toContain('实现登录功能')
-    expect(prompt).toContain('src/auth.ts')
-    expect(prompt).toContain('src/unexpected.ts')
-    expect(prompt).toContain('越界修改')
-  })
-
-  it('should show file audit info in batch mode', () => {
-    const prompt = buildMonitoringPrompt('task', 'result', ['a.ts', 'b.ts'], {
-      declared: ['a.ts'],
-      undeclared: ['c.ts'],
-    }, 'batch')
-    expect(prompt).toContain('声明修改的文件：a.ts, b.ts')
-    expect(prompt).toContain('实际修改的声明文件：a.ts')
-    expect(prompt).toContain('越界修改的文件：c.ts')
-  })
-
-  it('should show "无" for empty file lists', () => {
-    const prompt = buildMonitoringPrompt('简单任务', '完成', [], {
-      declared: [],
-      undeclared: [],
-    })
-    expect(prompt).toContain('声明修改的文件：无')
-    expect(prompt).toContain('实际修改的声明文件：无')
-    expect(prompt).toContain('越界修改的文件：无')
-  })
-
-  it('should truncate task result to 500 characters', () => {
-    const longResult = 'x'.repeat(1000)
-    const prompt = buildMonitoringPrompt('task', longResult, [], { declared: [], undeclared: [] })
-    expect(prompt).toContain('x'.repeat(500))
-    expect(prompt).not.toContain('x'.repeat(501))
-  })
-
-  it('should request JSON output format', () => {
-    const prompt = buildMonitoringPrompt('task', 'result', [], { declared: [], undeclared: [] })
-    expect(prompt).toContain('"completed"')
-    expect(prompt).toContain('"quality"')
-    expect(prompt).toContain('"needsCorrection"')
-  })
-
-  it('projectDir 透传 → 追加 workDir 语义锚点（误判"临时目录"回归守卫）', () => {
-    const prompt = buildMonitoringPrompt('task', 'result', [], { declared: [], undeclared: [] }, 'batch', 'D:\\proj\\todo-app')
-    expect(prompt).toContain('D:\\proj\\todo-app')
-    expect(prompt).toContain('不是临时目录')
-    // 基础设施路径点名忽略（opencode 凭据配置 + 影子 git）
-    expect(prompt).toContain('agenthub-oc-*')
-    expect(prompt).toContain('shadow-git')
-  })
-
-  it('projectDir 缺省 → 无锚点（旧调用行为不变）', () => {
-    const prompt = buildMonitoringPrompt('task', 'result', [], { declared: [], undeclared: [] })
-    expect(prompt).not.toContain('工作目录说明')
-    expect(prompt).not.toContain('不是临时目录')
-  })
-
-  it('projectDir 空白 → 无锚点', () => {
-    const prompt = buildMonitoringPrompt('task', 'result', [], { declared: [], undeclared: [] }, 'batch', '   ')
-    expect(prompt).not.toContain('工作目录说明')
-  })
-
-  it('workspaceKind=worktree → 如实说明 U14 隔离工作树，不再提及正式项目目录或 shadow-git', () => {
-    const prompt = buildMonitoringPrompt('task', 'result', ['src/a.ts'], { declared: ['src/a.ts'], undeclared: [] }, 'batch', 'C:\\tmp\\agenthub-workspaces\\s1\\tasks\\t1', 'worktree')
-    expect(prompt).toContain('U14 隔离工作树目录')
-    expect(prompt).toContain('C:\\tmp\\agenthub-workspaces\\s1\\tasks\\t1')
-    expect(prompt).not.toContain('正式项目目录')
-    expect(prompt).not.toContain('shadow-git')
-    expect(prompt).not.toContain('agenthub-oc-*')
   })
 })
 

@@ -247,14 +247,6 @@ describe('Batch 1 cross-layer seam fixes (P0-1 ~ P0-8)', () => {
       expect((src.match(/setProviderRef\(null\)/g) ?? []).length).toBeGreaterThanOrEqual(5)
     })
 
-    it('P0-7: use-chat-fab creates private sessions with agentIds in a single POST and checks res.ok', () => {
-      const src = readFileSync(join(ROOT, 'src/lib/hooks/use-chat-fab.ts'), 'utf8')
-      expect(src).toContain('agentIds: [agent.id]')
-      expect(src).not.toContain('/members')
-      expect(src).toContain('if (!createRes.ok || !created.id)')
-      expect(src).toContain("agenthub:sessions-changed")
-    })
-
     it('P0-8: chat route emits real user_message messageId and use-chat syncs optimistic tempId + done messageId', () => {
       const chatRouteSrc = readFileSync(join(ROOT, 'src/app/api/sessions/[id]/chat/route.ts'), 'utf8')
       expect(chatRouteSrc).toContain("type: 'user_message'")

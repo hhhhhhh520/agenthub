@@ -20,7 +20,6 @@ import {
 import { toast } from "sonner"
 import { SetupWizard } from "@/components/setup-wizard"
 import { CreateGroupDialog } from "@/components/create-group-dialog"
-import { ChatFab } from "@/components/chat-fab"
 import { Button } from "@/components/ui/button"
 import { SessionActionsMenu } from "@/components/session-actions-menu"
 import { SessionConfirmDialog } from "@/components/session-confirm-dialog"
@@ -573,9 +572,6 @@ export default function WorkspacePage() {
           )}
         </div>
       </div>
-
-      {/* 右下角聊天卡片 */}
-      <ChatFab />
 
       <SessionRenameDialog
         open={!!renameTarget}

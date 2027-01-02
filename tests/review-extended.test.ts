@@ -28,9 +28,7 @@ vi.mock('@/lib/orchestrator', () => ({
   callLLMForAnalysis: mockCallLLMForAnalysis,
 }))
 
-vi.mock('@/lib/orchestrator/prompts', () => ({
-  buildMonitoringPrompt: vi.fn().mockReturnValue('monitoring prompt'),
-}))
+vi.mock('@/lib/orchestrator/prompts', () => ({}))
 
 vi.mock('@/lib/services/context-builder', () => ({
   buildContextFromHistory: vi.fn().mockReturnValue('context'),

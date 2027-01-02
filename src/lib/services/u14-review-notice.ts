@@ -1,5 +1,4 @@
 import { prisma } from '@/lib/db'
-import { isU14Enabled } from '@/lib/contracts/workspace-config'
 import { parseReviewState } from '@/lib/u14/review'
 
 export interface U14NoticeSender {
@@ -7,16 +6,14 @@ export interface U14NoticeSender {
 }
 
 /**
- * When U14 isolation is enabled and the session still has completed tasks whose
- * diffs have not been accepted yet (`review.status === 'pending'`), emit a
- * non-blocking reminder before direct `@Agent` chat or `delegateToAgent` writes
- * directly into `projectDir`.
+ * When the session still has completed tasks whose diffs have not been accepted
+ * yet (`review.status === 'pending'`), emit a non-blocking reminder before
+ * direct `@Agent` chat or `delegateToAgent` writes directly into `projectDir`.
  */
 export async function warnIfPendingU14Review(
   sessionId: string,
   sendEvent: U14NoticeSender,
 ): Promise<boolean> {
-  if (!isU14Enabled()) return false
   if (typeof prisma.task?.findMany !== 'function') return false
   try {
     const completed = await prisma.task.findMany({

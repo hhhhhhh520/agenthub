@@ -120,12 +120,6 @@ async function main() {
       model: '',
       category: 'official',
     },
-    {
-      name: '讯飞代理',
-      baseUrl: 'https://spark-api-open.xf-yun.com/v1',
-      model: 'deepseek-chat',
-      category: 'cn_official',
-    },
   ]
 
   for (const p of PRESET_PROVIDERS) {

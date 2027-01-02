@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   sessionDelete: vi.fn(),
   attachmentFindMany: vi.fn(),
   cleanupAttachmentFiles: vi.fn(),
-  cleanupShadowGit: vi.fn(),
   cancelByOwnerSession: vi.fn(),
   waitForSessionUnlock: vi.fn(),
   acquireSessionLock: vi.fn(),
@@ -44,10 +43,6 @@ vi.mock('@/lib/attachment-cleanup', () => ({
   cleanupAttachmentFiles: mocks.cleanupAttachmentFiles,
 }))
 
-vi.mock('@/lib/services/shadow-git', () => ({
-  cleanupShadowGit: mocks.cleanupShadowGit,
-}))
-
 import { DELETE } from '@/app/api/sessions/[id]/route'
 import { POST as stopPOST } from '@/app/api/sessions/[id]/stop/route'
 
@@ -57,7 +52,6 @@ const tempRoots: string[] = []
 function makeU14Workspace(withOperation: boolean) {
   const root = mkdtempSync(join(tmpdir(), 'u14-delete-guard-'))
   tempRoots.push(root)
-  vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
   vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', root)
   const paths = getWorkspacePaths('s1', root)
   mkdirSync(paths.root, { recursive: true })
@@ -251,9 +245,8 @@ describe('DELETE /api/sessions/[id] — 取消 → 退出 → 锁释放 → 删�
     expect(isSessionDeleting('s1')).toBe(false)
   })
 
-  it('U14: 关闭开关后仍拒绝删除带未完成日志的会话', async () => {
+  it('U14: 始终拒绝删除带未完成审查日志的会话', async () => {
     const paths = makeU14Workspace(true)
-    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off')
 
     const res = await DELETE(req(), params)
 
@@ -263,9 +256,8 @@ describe('DELETE /api/sessions/[id] — 取消 → 退出 → 锁释放 → 删�
     expect(existsSync(paths.metaPath)).toBe(true)
   })
 
-  it('U14: 关闭开关后仍清理无日志的旧工作区', async () => {
+  it('U14: 删除无未完成日志的会话时同步清理其隔离工作区', async () => {
     const paths = makeU14Workspace(false)
-    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off')
 
     const res = await DELETE(req(), params)
 

@@ -1,195 +1,212 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
-// Legacy execution path: this file asserts the pre-U14 pipeline.
-beforeEach(() => { vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off') })
+/**
+ * U14 Execution Trace & Core Edge-Case Invariants:
+ * - Appends `start` trace when claiming a task
+ * - Preserves `start` and appends `proof` + `success` + `review` when completed
+ * - Appends `fail` trace on runtime failure and blocks dependent downstream tasks
+ * - Respects session cancellation cleanly (no `done` transition)
+ * - Falls back cleanly when `assignedAgentId` is null (matches available agent)
+ */
 
-// Mock prisma
-const { mockTaskFindMany, mockTaskUpdate, mockTaskUpdateMany, mockSessionFindUnique, mockSessionUpdate, mockSessionUpdateMany, mockMessageFindMany, mockMessageCreate, mockSessionMemberFindMany, mockSessionMemberUpdateMany } = vi.hoisted(() => ({
-  mockTaskFindMany: vi.fn(),
-  mockTaskUpdate: vi.fn(),
-  mockTaskUpdateMany: vi.fn(),
-  mockSessionFindUnique: vi.fn(),
-  mockSessionUpdate: vi.fn(),
-  mockSessionUpdateMany: vi.fn(),
-  mockMessageFindMany: vi.fn(),
-  mockMessageCreate: vi.fn(),
-  mockSessionMemberFindMany: vi.fn(),
-  mockSessionMemberUpdateMany: vi.fn(),
+const state = vi.hoisted(() => ({
+  tempRoot: '',
+  rows: new Map<string, Record<string, unknown>>(),
+  cancelled: false,
+  transitionCalls: [] as string[],
+  executeTaskBatch: vi.fn(),
 }))
 
 vi.mock('@/lib/db', () => {
-  const prisma = {
-    task: {
-      findMany: mockTaskFindMany,
-      update: mockTaskUpdate,
-      updateMany: mockTaskUpdateMany,
-    },
+  const prismaMock = {
     session: {
-      findUnique: mockSessionFindUnique,
-      update: mockSessionUpdate,
-      updateMany: mockSessionUpdateMany,
+      findUnique: async () => ({ id: 's1', projectDir: '/project', permissionMode: 'auto' }),
+      updateMany: async () => ({ count: 1 }),
     },
-    message: {
-      findMany: mockMessageFindMany,
-      create: mockMessageCreate,
+    task: {
+      findMany: async () => structuredClone([...state.rows.values()]),
+      findUnique: async ({ where }: { where: { id: string } }) => structuredClone(state.rows.get(where.id) ?? null),
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const row = state.rows.get(String(where.id))
+        if (!row) return { count: 0 }
+        if (typeof where.status === 'string' && row.status !== where.status) return { count: 0 }
+        Object.assign(row, data)
+        return { count: 1 }
+      },
+      update: async () => ({ id: 's1' }),
     },
-    sessionMember: {
-      findMany: mockSessionMemberFindMany,
-      updateMany: mockSessionMemberUpdateMany,
-    },
-    // F10:execution.ts success 路径用 $transaction 包两表
-    // §3.2: 双形态 shim——数组式（invalidateCliSession）+ 交互式（success 路径 completed 条件写，tx 即 prisma mock 本身）
-    $transaction: (opsOrFn: unknown) =>
-      typeof opsOrFn === 'function'
-        ? (opsOrFn as (tx: typeof prisma) => unknown)(prisma)
-        : Promise.all(opsOrFn as Promise<unknown>[]),
+    message: { create: async () => ({}) },
+    sessionMember: { updateMany: async () => ({ count: 0 }) },
+    $transaction: async (arg: Promise<unknown>[] | ((tx: typeof prismaMock) => Promise<unknown>)) => (
+      typeof arg === 'function' ? arg(prismaMock) : Promise.all(arg)
+    ),
   }
-  return { prisma }
+  return { prisma: prismaMock }
 })
 
-// Mock orchestrator
+vi.mock('@/lib/u14/workspace', () => ({
+  ensureSessionWorkspace: async () => ({
+    sessionId: 's1', root: '/ws', integration: '/ws/integration',
+    tasksDir: '/ws/tasks', backupsDir: '/ws/backups',
+    metaPath: '/ws/meta.json', manifestPath: '/ws/manifest.json', emptyHooksDir: '/ws/hooks',
+  }),
+  createTaskWorktree: async ({ taskId }: { taskId: string }) => {
+    const wt = join(state.tempRoot, 'wt', taskId)
+    mkdirSync(wt, { recursive: true })
+    writeFileSync(join(wt, `${taskId}.md`), `# ${taskId}\n`, 'utf8')
+    return { sessionId: 's1', taskId, path: wt, branch: `task/${taskId}`, baseSha: 'base' }
+  },
+  commitTaskChanges: async ({ taskId }: { taskId: string }) => `sha-${taskId}`,
+  getTaskDiff: async ({ taskId }: { taskId: string }) => ({ files: [`${taskId}.md`], diff: `+# ${taskId}` }),
+  quarantineUndeclared: () => {},
+  copySensitiveEvidence: () => {},
+  readMeta: () => ({ operation: null, activeBatch: null, acceptedSha: 'base', acceptedOrder: [] }),
+  writeMeta: () => {},
+  removeTaskWorktree: async () => {},
+  removeTaskWorktreeStrict: async () => ({}),
+  git: () => '',
+}))
+
 vi.mock('@/lib/orchestrator', () => ({
-  executeTaskBatch: vi.fn(),
-  callLLMForAnalysis: vi.fn(),
+  executeTaskBatch: (...args: unknown[]) => state.executeTaskBatch(...args),
 }))
-
-// Mock orchestrator prompts
-vi.mock('@/lib/orchestrator/prompts', () => ({
-  buildMonitoringPrompt: vi.fn(),
+vi.mock('@/lib/orchestrator/scheduler', () => ({ enforceFileOverlap: () => {} }))
+vi.mock('@/lib/orchestrator/state-machine', () => ({
+  transitionPhase: async (_sid: string, action: string) => {
+    state.transitionCalls.push(action)
+    return { ok: true }
+  },
+  MAX_CORRECTION_RETRIES: 3,
 }))
-
-// Mock scheduler
-vi.mock('@/lib/orchestrator/scheduler', () => ({
-  enforceFileOverlap: vi.fn(),
-}))
-
-// Mock shadow-git
-vi.mock('@/lib/services/shadow-git', () => ({
-  getChangedFiles: vi.fn().mockReturnValue([]),
-  getGitSnapshot: vi.fn().mockReturnValue(new Set()),
-  getChangedFilesDetailed: vi.fn().mockReturnValue({ ok: true, files: [] }),
-  getGitSnapshotDetailed: vi.fn().mockReturnValue({ ok: true, files: new Set() }),
-}))
-
-// Mock context-builder
-vi.mock('@/lib/services/context-builder', () => ({
-  buildContextFromHistory: vi.fn().mockReturnValue(''),
-}))
+vi.mock('@/lib/cancellation', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/cancellation')>('@/lib/cancellation')
+  return {
+    ...actual,
+    isSessionCancelled: () => state.cancelled,
+  }
+})
 
 import { handleExecution } from '@/lib/services/execution'
-import { executeTaskBatch, callLLMForAnalysis } from '@/lib/orchestrator'
 
-describe('Execution Trace', () => {
-  const mockSendEvent = vi.fn()
+const agents = [
+  { id: 'a1', name: '前端工程师', systemPrompt: '', platform: 'claude-code', expertise: 'React', model: '', baseUrl: '', apiKey: '', tools: JSON.stringify(['Read', 'Write', 'Edit', 'Bash']) },
+]
 
+describe('U14 Execution Trace & Edge-Case Invariants', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockMessageFindMany.mockResolvedValue([])
-    mockMessageCreate.mockResolvedValue({})
-    mockSessionUpdate.mockResolvedValue({})
-    mockSessionUpdateMany.mockResolvedValue({ count: 1 })
-    // §3.2: 状态写经 task.updateMany 条件写——转发记录到 mockTaskUpdate，复用既有调用形状断言
-    mockTaskUpdateMany.mockImplementation(async ({ where, data }: { where: { id?: string }; data: Record<string, unknown> }) => {
-      mockTaskUpdate({ where: { id: where?.id }, data })
-      return { count: 1 }
-    })
-    mockSessionFindUnique.mockResolvedValue({ projectDir: '', permissionMode: 'default' })
-    mockSessionMemberFindMany.mockResolvedValue([])
-    mockSessionMemberUpdateMany.mockResolvedValue({ count: 0 })
+    state.tempRoot = mkdtempSync(join(tmpdir(), 'u14-exec-trace-'))
+    vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', join(state.tempRoot, 'workspaces'))
+    state.rows.clear()
+    state.transitionCalls.length = 0
+    state.cancelled = false
   })
 
-  it('appends start trace when task begins execution', async () => {
-    const tasks = [
-      { id: 't1', description: 'task 1', status: 'pending', assignedAgentId: 'a1', sessionId: 's1', dependencies: '[]', declaredFiles: '[]', correctionCount: 0, trace: '[]', cliSessionId: null },
-    ]
-    mockTaskFindMany.mockResolvedValueOnce(tasks)
-    mockTaskUpdate.mockResolvedValue({})
-    ;(executeTaskBatch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    rmSync(state.tempRoot, { recursive: true, force: true })
+  })
+
+  it('appends start, proof, success and review traces in order on completion', async () => {
+    state.rows.set('t1', {
+      id: 't1', description: 'task 1', status: 'pending', assignedAgentId: 'a1',
+      sessionId: 's1', dependencies: '[]', declaredFiles: '["t1.md"]',
+      correctionCount: 0, trace: '[]', cliSessionId: null, result: null, outputSchema: null,
+    })
+    state.executeTaskBatch.mockResolvedValueOnce({
       results: new Map([['t1', { result: 'done', sessionId: 'cli-1' }]]),
+      preloadedIds: [],
       failedTaskIds: [],
+      failedTaskReasons: {},
     })
 
-    await handleExecution('test message', 's1', [
-      { id: 'a1', name: 'agent1', systemPrompt: '', platform: 'claude-code', expertise: '', model: '', baseUrl: '', apiKey: '', tools: '[]' },
-    ], mockSendEvent)
+    await handleExecution('test message', 's1', agents, vi.fn())
 
-    // Check that trace was updated with start event
-    const startCall = mockTaskUpdate.mock.calls.find((call: any[]) => call[0].where.id === 't1' && call[0].data.status === 'in_progress')
-    expect(startCall, 'should have an in_progress update for t1').toBeDefined()
-    const startTrace = JSON.parse(startCall![0].data.trace)
-    expect(startTrace).toHaveLength(1)
-    expect(startTrace[0].event).toBe('start')
-    expect(startTrace[0].agent).toBe('agent1')
-    expect(startTrace[0].ts).toBeDefined()
-    expect(typeof startTrace[0].ts).toBe('string')
+    const trace = JSON.parse(String(state.rows.get('t1')?.trace || '[]')) as Array<{ event: string; agent?: string; ts?: string }>
+    expect(trace.map(e => e.event)).toEqual(['start', 'proof', 'success', 'review'])
+    expect(trace[0].agent).toBe('前端工程师')
+    expect(typeof trace[0].ts).toBe('string')
+    expect(state.transitionCalls).toContain('done')
   })
 
-  it('appends success trace when task completes', async () => {
-    const tasks = [
-      { id: 't1', description: 'task 1', status: 'pending', assignedAgentId: 'a1', sessionId: 's1', dependencies: '[]', declaredFiles: '[]', correctionCount: 0, trace: '[]', cliSessionId: null },
-    ]
-    mockTaskFindMany.mockResolvedValueOnce(tasks)
-    mockTaskUpdate.mockResolvedValue({})
-    ;(executeTaskBatch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-      results: new Map([['t1', { result: 'done', sessionId: 'cli-1' }]]),
-      failedTaskIds: [],
+  it('appends error trace on non-transient failure and prevents downstream dependent tasks from dispatching', async () => {
+    state.rows.set('t1', {
+      id: 't1', description: 'task 1', status: 'pending', assignedAgentId: 'a1',
+      sessionId: 's1', dependencies: '[]', declaredFiles: '["t1.md"]',
+      correctionCount: 0, trace: '[]', cliSessionId: null, result: null, outputSchema: null,
+    })
+    state.rows.set('t2', {
+      id: 't2', description: 'downstream task', status: 'pending', assignedAgentId: 'a1',
+      sessionId: 's1', dependencies: '["t1"]', declaredFiles: '["t2.md"]',
+      correctionCount: 0, trace: '[]', cliSessionId: null, result: null, outputSchema: null,
+    })
+    state.executeTaskBatch.mockResolvedValueOnce({
+      results: new Map(),
+      preloadedIds: [],
+      failedTaskIds: ['t1'],
+      failedTaskReasons: { t1: 'API authentication error 401' },
     })
 
-    await handleExecution('test message', 's1', [
-      { id: 'a1', name: 'agent1', systemPrompt: '', platform: 'claude-code', expertise: '', model: '', baseUrl: '', apiKey: '', tools: '[]' },
-    ], mockSendEvent)
+    await handleExecution('test message', 's1', agents, vi.fn())
 
-    // Check that trace was updated with success event
-    const successCall = mockTaskUpdate.mock.calls.find((call: any[]) => call[0].where.id === 't1' && call[0].data.status === 'completed')
-    expect(successCall, 'should have a completed update for t1').toBeDefined()
-    const successTrace = JSON.parse(successCall![0].data.trace)
-    const successEvent = successTrace.find((e: any) => e.event === 'success')
-    expect(successEvent).toBeDefined()
-    expect(successEvent.ts).toBeDefined()
-    expect(successTrace.some((e: any) => e.event === 'start')).toBe(true) // start 事件也应该保留
+    expect(state.rows.get('t1')?.status).toBe('failed')
+    // U14 keeps downstream dependents undispatched (pending) until upstream is fixed/redone
+    expect(state.rows.get('t2')?.status).toBe('pending')
+    expect(state.executeTaskBatch).toHaveBeenCalledTimes(1)
+    const trace = JSON.parse(String(state.rows.get('t1')?.trace || '[]')) as Array<{ event: string; message?: string }>
+    expect(trace.map(e => e.event)).toEqual(['start', 'error'])
+    expect(trace[1].message).toContain('401')
+    expect(state.transitionCalls).not.toContain('done')
   })
 
-  it('appends error trace when task fails', async () => {
-    const tasks = [
-      { id: 't1', description: 'task 1', status: 'pending', assignedAgentId: 'a1', sessionId: 's1', dependencies: '[]', declaredFiles: '[]', correctionCount: 0, trace: '[]', cliSessionId: null },
-    ]
-    mockTaskFindMany.mockResolvedValueOnce(tasks)
-    mockTaskUpdate.mockResolvedValue({})
-    ;(executeTaskBatch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('API timeout'))
+  it('revives a previously blocked downstream task once its upstream dependency completes', async () => {
+    state.rows.set('t1', {
+      id: 't1', description: 'upstream task', status: 'pending', assignedAgentId: 'a1',
+      sessionId: 's1', dependencies: '[]', declaredFiles: '["t1.md"]',
+      correctionCount: 0, trace: '[]', cliSessionId: null, result: null, outputSchema: null,
+    })
+    state.rows.set('t2', {
+      id: 't2', description: 'blocked downstream task', status: 'blocked', assignedAgentId: 'a1',
+      sessionId: 's1', dependencies: '["t1"]', declaredFiles: '["t2.md"]',
+      correctionCount: 0, trace: '[]', cliSessionId: null, result: null, outputSchema: null,
+    })
+    state.executeTaskBatch
+      .mockResolvedValueOnce({
+        results: new Map([['t1', { result: 't1 ok', sessionId: 'cli-1' }]]),
+        preloadedIds: [],
+        failedTaskIds: [],
+        failedTaskReasons: {},
+      })
+      .mockResolvedValueOnce({
+        results: new Map([['t2', { result: 't2 ok', sessionId: 'cli-2' }]]),
+        preloadedIds: [],
+        failedTaskIds: [],
+        failedTaskReasons: {},
+      })
 
-    await handleExecution('test message', 's1', [
-      { id: 'a1', name: 'agent1', systemPrompt: '', platform: 'claude-code', expertise: '', model: '', baseUrl: '', apiKey: '', tools: '[]' },
-    ], mockSendEvent)
+    await handleExecution('test message', 's1', agents, vi.fn())
 
-    // Check that trace was updated with error event
-    const failCall = mockTaskUpdate.mock.calls.find((call: any[]) => call[0].where.id === 't1' && call[0].data.status === 'failed')
-    expect(failCall, 'should have a failed update for t1').toBeDefined()
-    const failTrace = JSON.parse(failCall![0].data.trace)
-    const errorEvent = failTrace.find((e: any) => e.event === 'error')
-    expect(errorEvent).toBeDefined()
-    expect(errorEvent.message).toBe('API timeout')
-    expect(errorEvent.ts).toBeDefined()
+    expect(state.rows.get('t1')?.status).toBe('completed')
+    expect(state.rows.get('t2')?.status).toBe('completed')
+    expect(state.transitionCalls).toContain('done')
   })
 
-  it('appends blocked trace when dependency fails', async () => {
-    const tasks = [
-      { id: 't1', description: 'task 1', status: 'pending', assignedAgentId: 'a1', sessionId: 's1', dependencies: '[]', declaredFiles: '[]', correctionCount: 0, trace: '[]', cliSessionId: null },
-      { id: 't2', description: 'task 2', status: 'pending', assignedAgentId: 'a1', sessionId: 's1', dependencies: '["t1"]', declaredFiles: '[]', correctionCount: 0, trace: '[]', cliSessionId: null },
-    ]
-    mockTaskFindMany.mockResolvedValueOnce(tasks)
-    mockTaskUpdate.mockResolvedValue({})
-    ;(executeTaskBatch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('failed'))
+  it('stops cleanly without executing or transitioning to done when session is already cancelled', async () => {
+    state.cancelled = true
+    state.rows.set('t1', {
+      id: 't1', description: 'task 1', status: 'pending', assignedAgentId: 'a1',
+      sessionId: 's1', dependencies: '[]', declaredFiles: '["t1.md"]',
+      correctionCount: 0, trace: '[]', cliSessionId: null, result: null, outputSchema: null,
+    })
+    const sendEvent = vi.fn()
 
-    await handleExecution('test message', 's1', [
-      { id: 'a1', name: 'agent1', systemPrompt: '', platform: 'claude-code', expertise: '', model: '', baseUrl: '', apiKey: '', tools: '[]' },
-    ], mockSendEvent)
+    await handleExecution('test message', 's1', agents, sendEvent)
 
-    // Check that t2 was marked as blocked with trace
-    const blockedCall = mockTaskUpdate.mock.calls.find((call: any[]) => call[0].where.id === 't2' && call[0].data.status === 'blocked')
-    expect(blockedCall, 'should have a blocked update for t2').toBeDefined()
-    const blockedTrace = JSON.parse(blockedCall![0].data.trace)
-    const blockedEvent = blockedTrace.find((e: any) => e.event === 'blocked')
-    expect(blockedEvent).toBeDefined()
-    expect(blockedEvent.message).toBe('依赖任务失败')
+    expect(state.executeTaskBatch).not.toHaveBeenCalled()
+    expect(state.transitionCalls).not.toContain('done')
+    expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'done', content: '执行已停止' }))
   })
 })

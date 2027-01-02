@@ -123,7 +123,6 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
   })
 
   it('cleans the stale U14 worktree before resetting and re-running a failed task', async () => {
-    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
     mockTaskFindUnique
       .mockResolvedValueOnce({
         id: 't1', sessionId: 's1', status: 'failed', description: '验证产出物',
@@ -146,7 +145,6 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
   })
 
   it('returns 409 WORKSPACE_CLEANUP_FAILED and preserves task state when cleanup leaves residue', async () => {
-    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
     mockTaskFindUnique.mockResolvedValueOnce({
       id: 't1', sessionId: 's1', status: 'failed', description: '验证产出物',
       assignedAgent: FAKE_AGENT, assignedAgentId: 'a1', dependencies: '[]',
@@ -201,7 +199,7 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
 
     // ❌-2 关键断言 3:调了 handleExecution(走主链路,享受 contract 全部保护)
     expect(mockHandleExecution).toHaveBeenCalled()
-    const [msg, sessId, agents] = mockHandleExecution.mock.calls[0]
+    const [, sessId, agents] = mockHandleExecution.mock.calls[0]
     expect(sessId).toBe('s1')
     expect(Array.isArray(agents)).toBe(true)
   })
@@ -478,7 +476,6 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
   })
 
   it('allows completed task with acceptBlockedReason=no_declared_files to redo with declaredFiles', async () => {
-    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
     const blockedTrace = JSON.stringify([
       {
         ts: '2026-12-06T00:00:00.000Z',
@@ -553,8 +550,7 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
   it('preserves stored contract acceptance.commands / requirementIds / schemaMode when redo patches declaredFiles', async () => {
     const tempRoot = mkdtempSync(join(tmpdir(), 'agenthub-redo-contract-'))
     try {
-      vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
-      vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', tempRoot)
+        vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', tempRoot)
       const storedContract: TaskContract = {
         version: 1,
         taskId: 't1',
@@ -617,8 +613,7 @@ describe('POST /api/sessions/[id]/tasks/[taskId]/redo', () => {
   it('syncs allowNoChange=false and requiredTools += Write when no_declared_files redo adds files', async () => {
     const tempRoot = mkdtempSync(join(tmpdir(), 'agenthub-redo-nodeclared-'))
     try {
-      vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
-      vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', tempRoot)
+        vi.stubEnv('AGENTHUB_WORKSPACE_ROOT', tempRoot)
       const storedContract: TaskContract = {
         version: 1,
         taskId: 't1',

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { acquireSessionLock } from '@/lib/session-lock'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
-import { isU14Enabled } from '@/lib/u14/config'
 import { rollbackTask, ReviewActionError } from '@/lib/u14/actions'
 import { invalidateCliSession } from '@/lib/services/cli-session'
 import { sessionEventBus } from '@/lib/services/session-event-bus'
@@ -10,9 +9,6 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string; taskId: string }> }
 ) {
-  if (!isU14Enabled()) {
-    return NextResponse.json({ error: 'ISOLATION_DISABLED' }, { status: 409 })
-  }
   const { id: sessionId, taskId } = await params
   if (isSessionDeleting(sessionId)) {
     return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能回滚任务' }, { status: 409 })

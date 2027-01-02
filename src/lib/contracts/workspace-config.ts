@@ -11,11 +11,6 @@ const MAX_EXECUTION_DEADLINE_MS = 12 * 60 * 60 * 1000
 export type U14WorkspaceMode = 'auto' | 'fast' | 'copy'
 export const DEFAULT_U14_FAST_THRESHOLD = 500
 
-/** U14 defaults on; only an explicit `off` disables it (escape hatch). */
-export function isU14Enabled(): boolean {
-  return process.env.AGENTHUB_U14_ISOLATION !== 'off'
-}
-
 /**
  * U14 workspace initialization mode (Phase 2.11 #3):
  * - `auto` (default): use shared-object native git worktree fast mode for clean

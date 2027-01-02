@@ -16,10 +16,8 @@ const ROOT = process.cwd()
 
 describe('Batch 2 cross-layer seam fixes (P1-1, P1-2, P1-4, P1-5, P1-6, P1-7)', () => {
   describe('P1-1: phase_transition on done/redo/reject/rollback & AgentPanel refreshTick', () => {
-    it('u14-pipeline, legacy pipeline, redo, reject, rollback emit phase_transition and AgentPanel uses taskRefreshTick', () => {
+    it('u14-pipeline, redo, reject, rollback emit phase_transition and AgentPanel uses taskRefreshTick', () => {
       expect(readFileSync(join(ROOT, 'src/lib/execution/u14-pipeline.ts'), 'utf8'))
-        .toContain("type: 'phase_transition', content: 'done'")
-      expect(readFileSync(join(ROOT, 'src/lib/execution/pipeline.ts'), 'utf8'))
         .toContain("type: 'phase_transition', content: 'done'")
       expect(readFileSync(join(ROOT, 'src/app/api/sessions/[id]/tasks/[taskId]/redo/route.ts'), 'utf8'))
         .toContain("type: 'phase_transition', content: 'execution'")
@@ -240,11 +238,11 @@ describe('Batch 2 cross-layer seam fixes (P1-1, P1-2, P1-4, P1-5, P1-6, P1-7)', 
       expect(json.resumable).toBe(true)
     })
 
-    it('removes process.cwd() fallbacks from review/chat-router/pipeline and sets planner permissionMode to undefined', () => {
+    it('removes process.cwd() fallbacks from review/chat-router/u14-pipeline and sets planner permissionMode to undefined', () => {
       expect(readFileSync(join(ROOT, 'src/lib/orchestrator/planner.ts'), 'utf8')).toContain('permissionMode: undefined')
       expect(readFileSync(join(ROOT, 'src/lib/services/review.ts'), 'utf8')).not.toContain('process.cwd()')
       expect(readFileSync(join(ROOT, 'src/lib/services/chat-router.ts'), 'utf8')).not.toContain('process.cwd()')
-      expect(readFileSync(join(ROOT, 'src/lib/execution/pipeline.ts'), 'utf8')).not.toContain('process.cwd()')
+      expect(readFileSync(join(ROOT, 'src/lib/execution/u14-pipeline.ts'), 'utf8')).not.toContain('process.cwd()')
       expect(readFileSync(join(ROOT, 'src/lib/execution/u14-pipeline.ts'), 'utf8')).toContain('reviveBlockedTasksU14')
       expect(readFileSync(join(ROOT, 'src/lib/execution/u14/task-review-stage.ts'), 'utf8')).toContain("if (!task || task.status !== 'in_progress') continue")
     })

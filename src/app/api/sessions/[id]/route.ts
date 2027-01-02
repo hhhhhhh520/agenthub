@@ -2,9 +2,8 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { hasLoneSurrogates } from '@/lib/utils'
 import { cleanupAttachmentFiles } from '@/lib/attachment-cleanup'
-import { cleanupShadowGit } from '@/lib/services/shadow-git'
 import { existsSync } from 'fs'
-import { isU14Enabled, getWorkspaceRoot } from '@/lib/u14/config'
+import { getWorkspaceRoot } from '@/lib/u14/config'
 import { readMeta, getWorkspacePaths } from '@/lib/u14/workspace'
 import { destroySessionWorkspace } from '@/lib/u14/lifecycle'
 import { requestSessionCancel, clearSessionCancel } from '@/lib/cancellation'
@@ -192,7 +191,7 @@ export async function PUT(
 
 async function updateSession(id: string, body: Record<string, unknown>) {
   const { title, projectDir, permissionMode, isPinned, isArchived } = body
-  if (projectDir !== undefined && isU14Enabled()) {
+  if (projectDir !== undefined) {
     try {
       const meta = readMeta(id, getWorkspaceRoot())
       const boundDir = typeof meta.operation?.projectDir === 'string' ? meta.operation.projectDir : meta.projectDir
@@ -241,9 +240,7 @@ async function updateSession(id: string, body: Record<string, unknown>) {
 /**
  * Never delete a workspace that still holds an unfinished review operation or
  * unreadable recovery metadata — that would destroy the journal and backups
- * needed to repair project files. This check is independent of the current
- * AGENTHUB_U14_ISOLATION value: a workspace created while the flag was on still
- * needs its recovery data after the flag is switched off.
+ * needed to repair project files.
  */
 function workspaceDeleteBlock(id: string) {
   try {
@@ -268,11 +265,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  // ❌-3 修复:删 session 前先查 projectDir,以便清理影子 git 目录
-  // 防止 .agenthub/shadow-git/{sessionId}/ 在用户 projectRoot 下永久驻留
   const sess = await prisma.session.findUnique({
     where: { id },
-    select: { projectDir: true },
+    select: { id: true },
   })
   if (!sess) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 })
@@ -335,17 +330,7 @@ export async function DELETE(
     })
     await cleanupAttachmentFiles(attachments)
 
-    // ❌-3: 清影子 git。失败不阻塞删除(用户已选择删 session)
-    if (sess.projectDir) {
-      try {
-        cleanupShadowGit(sess.projectDir, id)
-      } catch (e) {
-        console.warn(`[DELETE /sessions/${id}] cleanupShadowGit 失败,目录可能需手动清理:`, e)
-      }
-    }
-
-    // Remove the isolated workspace if one exists, even when the U14 flag is now
-    // off, so an old workspace is not orphaned after its session row disappears.
+    // Remove the isolated workspace if one exists so it is not orphaned after its session row disappears.
     try {
       await destroySessionWorkspace({ sessionId: id, workspaceRoot: getWorkspaceRoot(), retryDelaysMs: [] })
     } catch (e) {

@@ -72,7 +72,6 @@ function writeWorkspaceMeta(root: string, sessionId: string): ReturnType<typeof 
 }
 
 beforeEach(() => {
-  vi.stubEnv('AGENTHUB_U14_ISOLATION', 'on')
   faults.failRead = ''
   faults.failLstat = ''
   db.projectDir = ''
@@ -146,7 +145,6 @@ describe('U14 startup reconciliation data preservation', () => {
       prevAcceptedSha: meta.acceptedSha,
       prevAcceptedOrder: [],
     }, root)
-    vi.stubEnv('AGENTHUB_U14_ISOLATION', 'off')
 
     await reconcileU14Workspaces(new Set([sessionId]))
 
