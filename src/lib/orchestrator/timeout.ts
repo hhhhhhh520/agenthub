@@ -117,12 +117,19 @@ export async function* withTimeout<T>(
   }
 }
 
+function parseBoundedTimeoutMs(raw: string | undefined, fallbackMs: number, minMs: number, maxMs: number): number {
+  if (!raw?.trim()) return fallbackMs
+  const parsed = Number(raw.trim())
+  if (!Number.isFinite(parsed) || parsed < minMs || parsed > maxMs) return fallbackMs
+  return Math.floor(parsed)
+}
+
 /** 超时常量（毫秒） */
 export const TIMEOUT = {
   /** 快速 LLM 调用：场景分析、Orchestrator 决策、角色生成、任务拆解 */
   LLM_CALL: 2 * 60 * 1000,
   /** 单个 Agent 任务执行（代码生成、文件编辑） */
-  AGENT_TASK: Number(process.env.AGENTHUB_AGENT_TASK_TIMEOUT_MS) || 15 * 60 * 1000,
+  AGENT_TASK: parseBoundedTimeoutMs(process.env.AGENTHUB_AGENT_TASK_TIMEOUT_MS, 15 * 60 * 1000, 1_000, 4 * 60 * 60 * 1000),
   /** 讨论每轮每 Agent */
   DISCUSSION: 3 * 60 * 1000,
   /** 监控/审查调用 */

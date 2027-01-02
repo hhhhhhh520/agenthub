@@ -105,6 +105,9 @@ export async function GET(
       const dispatchBusEvent = (ev: SessionBusEvent) => {
         if (closed) return
         if (typeof ev.seq === 'number') {
+          // For non-live replay subscribers, defer still-open coalescing thinking blocks
+          // to DB poll so they receive the full persisted block rather than only chunk #1.
+          if (!liveEnabled && (ev as { coalescing?: boolean }).coalescing) return
           if (ev.seq <= cursor || deliveredAhead.has(ev.seq)) return
           if (ev.seq === cursor + 1) {
             cursor = ev.seq
@@ -178,6 +181,8 @@ export async function GET(
 
       // 2. 增量轮询兜底（跨实例共享 dev.db 时仍可补发，已由总线推送的 seq 会跳过）
       let polling = false
+      let missingGapCursor: number | null = null
+      let missingGapPolls = 0
       poll.timer = setInterval(async () => {
         if (closed || polling) return
         polling = true
@@ -190,8 +195,10 @@ export async function GET(
           for (const row of rows) {
             if (row.seq <= cursor) continue
             if (deliveredAhead.has(row.seq)) {
-              deliveredAhead.delete(row.seq)
+              // Only remove from deliveredAhead when cursor actually advances to row.seq;
+              // deleting prematurely on a permanent gap causes an infinite resend loop.
               if (row.seq === cursor + 1) {
+                deliveredAhead.delete(row.seq)
                 cursor = row.seq
                 advanceContiguousCursor()
               }
@@ -204,6 +211,25 @@ export async function GET(
             } else {
               deliveredAhead.add(row.seq)
             }
+          }
+          // Unblock cursor if cursor+1 stays permanently absent across 2 consecutive polls
+          // (e.g. pruned by 500-event cap or dropped by a transient SQLITE_BUSY insert error).
+          if (rows.length > 0 && rows[0].seq > cursor + 1) {
+            if (missingGapCursor === cursor) {
+              missingGapPolls++
+              if (missingGapPolls >= 2) {
+                cursor = rows[0].seq - 1
+                advanceContiguousCursor()
+                missingGapCursor = null
+                missingGapPolls = 0
+              }
+            } else {
+              missingGapCursor = cursor
+              missingGapPolls = 1
+            }
+          } else {
+            missingGapCursor = null
+            missingGapPolls = 0
           }
         } catch {
           // 轮询失败静默

@@ -52,6 +52,12 @@ export function configureRepo(repo: string, emptyHooksDir: string): void {
   git(['config', 'core.hooksPath', gitPath(emptyHooksDir)], repo)
   git(['config', 'user.name', 'AgentHub'], repo)
   git(['config', 'user.email', 'agenthub@local'], repo)
+  // Enable per-worktree config (Git 2.20+) so task-specific excludes never pollute sibling tasks.
+  try {
+    git(['config', 'extensions.worktreeConfig', 'true'], repo)
+  } catch {
+    // Graceful fallback on older Git binaries
+  }
 }
 
 export function isAncestorCommit(

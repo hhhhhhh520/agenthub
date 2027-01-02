@@ -24,7 +24,7 @@ import { isVerificationTaskId } from '@/lib/contracts/verification-spec'
 import { acceptTask, ReviewActionError } from '@/lib/u14/actions'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { git } from '@/lib/u14/git'
-import { samePath } from '@/lib/u14/paths'
+import { getWorkspacePaths, samePath } from '@/lib/u14/paths'
 import { parseReviewState } from '@/lib/u14/review'
 import { readMeta } from '@/lib/u14/workspace'
 import { evaluateSessionReviewReadiness, type SessionReviewReadiness } from '@/lib/review-readiness'
@@ -185,11 +185,14 @@ export function inspectProjectGitState(
   }
 
   let dirtyCount = 0
+  let statusCheckFailed = false
   try {
     const statusOut = git(['-C', projectDir, 'status', '--porcelain']).trim()
     dirtyCount = statusOut ? statusOut.split(/\r?\n/).filter(Boolean).length : 0
   } catch {
-    dirtyCount = 0
+    // Fail closed: an unreadable Git status must NEVER look like a clean worktree.
+    dirtyCount = -1
+    statusCheckFailed = true
   }
 
   let hasRemoteOrigin = false
@@ -205,7 +208,7 @@ export function inspectProjectGitState(
     isGitRepo,
     hasHeadCommit,
     currentBranch,
-    isClean: dirtyCount === 0,
+    isClean: !statusCheckFailed && dirtyCount === 0,
     dirtyCount,
     hasRemoteOrigin,
     hasGhCli,
@@ -318,14 +321,18 @@ export async function previewAcceptAll(
 
   const workspaceRoot = opts.workspaceRoot || getWorkspaceRoot()
   let operationPending = false
-  try {
-    const meta = readMeta(sessionId, workspaceRoot)
+  const metaPath = getWorkspacePaths(sessionId, workspaceRoot).metaPath
+  if (existsSync(metaPath)) {
+    let meta
+    try {
+      meta = readMeta(sessionId, workspaceRoot)
+    } catch {
+      throw new ReviewActionError('WORKSPACE_META_UNREADABLE', '隔离工作区元数据损坏或不可读，无法预览一键合入')
+    }
     if (meta.projectDir && !samePath(meta.projectDir, projectDir)) {
       throw new ReviewActionError('PROJECT_MISMATCH', `Workspace belongs to ${meta.projectDir}, session is now ${projectDir}`)
     }
     operationPending = Boolean(meta.operation && meta.operation.stage !== 'done')
-  } catch (err) {
-    if (err instanceof ReviewActionError) throw err
   }
 
   const rows = await prisma.task.findMany({
@@ -456,16 +463,20 @@ export async function acceptAllTasks(
   if (!projectDir) throw new ReviewActionError('NO_PROJECT_DIR', '会话未配置项目目录')
 
   // Precheck workspace consistency & pending journal before touching user repo.
-  try {
-    const meta = readMeta(sessionId, workspaceRoot)
+  const metaPath = getWorkspacePaths(sessionId, workspaceRoot).metaPath
+  if (existsSync(metaPath)) {
+    let meta
+    try {
+      meta = readMeta(sessionId, workspaceRoot)
+    } catch {
+      throw new ReviewActionError('WORKSPACE_META_UNREADABLE', '隔离工作区元数据损坏或不可读，拒绝一键合入')
+    }
     if (meta.projectDir && !samePath(meta.projectDir, projectDir)) {
       throw new ReviewActionError('PROJECT_MISMATCH', `Workspace belongs to ${meta.projectDir}, session is now ${projectDir}`)
     }
     if (meta.operation && meta.operation.stage !== 'done') {
       throw new ReviewActionError('OPERATION_PENDING', 'Previous review operation is not recovered yet')
     }
-  } catch (err) {
-    if (err instanceof ReviewActionError) throw err
   }
 
   const rows = await prisma.task.findMany({
@@ -499,10 +510,10 @@ export async function acceptAllTasks(
       throw new ReviewActionError('NOT_A_GIT_REPO', '项目目录不是有效的 Git 仓库（或尚无初始提交），请改用「合入当前目录」')
     }
     if (!gitState.isClean) {
-      throw new ReviewActionError(
-        'DIRTY_WORKTREE',
-        `当前 Git 工作区有 ${gitState.dirtyCount} 处未提交改动；创建独立分支前请先提交或暂存，或改用「合入当前目录」`,
-      )
+      const msg = gitState.dirtyCount < 0
+        ? '无法检查当前 Git 工作区状态（可能存在索引锁或仓库异常），请修复后再试或改用「合入当前目录」'
+        : `当前 Git 工作区有 ${gitState.dirtyCount} 处未提交改动；创建独立分支前请先提交或暂存，或改用「合入当前目录」`
+      throw new ReviewActionError('DIRTY_WORKTREE', msg)
     }
     const candidateName = opts.branchName?.trim() || gitState.suggestedBranchName
     const valid = validateGitBranchName(candidateName)
@@ -525,7 +536,7 @@ export async function acceptAllTasks(
 
   for (const taskId of plan.orderedTaskIds) {
     try {
-      const res = await acceptTask(sessionId, taskId, { force: opts.force === true })
+      const res = await acceptTask(sessionId, taskId, { force: opts.force === true, workspaceRoot })
       acceptedIds.push(taskId)
       if (res.recoveryPending) recoveryPending = true
       for (const f of filesByTaskId.get(taskId) ?? []) touchedFiles.add(f)
@@ -576,19 +587,25 @@ export async function acceptAllTasks(
   // Commit accepted files onto the new delivery branch (including partial accept so
   // the branch never stays in a dirty state that blocks subsequent retry).
   if (branchMode === 'new_branch' && createdBranch && acceptedIds.length > 0) {
-    stageAcceptedPaths(projectDir, touchedFiles)
-    const staged = git(['-C', projectDir, 'diff', '--cached', '--name-only']).trim()
-    committedFiles = staged ? staged.split(/\r?\n/).filter(Boolean) : []
-    if (committedFiles.length > 0) {
-      const msg = failedTask
-        ? `feat(agenthub): partial accept ${acceptedIds.length} task(s) from "${session.title || sessionId.slice(0, 8)}"`
-        : (opts.commitMessage?.trim()
-            || `feat(agenthub): accept ${acceptedIds.length} task(s) from "${session.title || sessionId.slice(0, 8)}"`)
-      git(['-C', projectDir, 'commit', '-m', msg])
-      commitSha = git(['-C', projectDir, 'rev-parse', 'HEAD']).trim()
+    let commitFailed = false
+    try {
+      stageAcceptedPaths(projectDir, touchedFiles)
+      const staged = git(['-C', projectDir, 'diff', '--cached', '--name-only']).trim()
+      committedFiles = staged ? staged.split(/\r?\n/).filter(Boolean) : []
+      if (committedFiles.length > 0) {
+        const msg = failedTask
+          ? `feat(agenthub): partial accept ${acceptedIds.length} task(s) from "${session.title || sessionId.slice(0, 8)}"`
+          : (opts.commitMessage?.trim()
+              || `feat(agenthub): accept ${acceptedIds.length} task(s) from "${session.title || sessionId.slice(0, 8)}"`)
+        git(['-C', projectDir, 'commit', '-m', msg])
+        commitSha = git(['-C', projectDir, 'rev-parse', 'HEAD']).trim()
+      }
+    } catch (err) {
+      commitFailed = true
+      prError = `分支 ${createdBranch} 已合入文件，但自动 git commit 失败（请检查 pre-commit 钩子或签名配置后手动提交）：${err instanceof Error ? err.message : String(err)}`
     }
 
-    if (!failedTask && opts.createPr) {
+    if (!failedTask && !commitFailed && opts.createPr) {
       if (!gitState?.hasRemoteOrigin) {
         prError = '仓库未配置 origin 远端，已保留本地分支并生成 PR 摘要供手动推送'
       } else if (!gitState?.hasGhCli) {

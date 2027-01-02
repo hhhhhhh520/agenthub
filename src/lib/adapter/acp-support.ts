@@ -163,7 +163,8 @@ export function mapAcpSessionUpdate(update: acp.SessionUpdate): StreamChunk | nu
       return update.title ? { type: 'status', content: `title:${update.title}` } : null
     default: {
       const usage = extractAcpUsage(update)
-      if (usage) return { type: 'status', content: 'usage', data: { usage } }
+      const isCumulativeUpdate = (update as { sessionUpdate?: string }).sessionUpdate === 'usage_update'
+      if (usage) return { type: 'status', content: 'usage', data: { usage, ...(isCumulativeUpdate ? { cumulativeCost: true } : {}) } }
       return null
     }
   }

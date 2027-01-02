@@ -233,6 +233,7 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
       try {
         const batch = JSON.parse(meta.activeBatch) as { taskIds?: string[] }
         const clearedIds: string[] = []
+        const remainingIds: string[] = []
         for (const taskId of batch.taskIds || []) {
           const task = await prisma.task.findUnique({ where: { id: taskId }, select: { status: true } })
           if (task?.status === 'in_progress' || task?.status === 'reviewing' || task?.status === 'pending') {
@@ -246,11 +247,15 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
             if (cleaned.ok || cleaned.slotFreed) {
               await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
               clearedIds.push(taskId)
+            } else {
+              remainingIds.push(taskId)
             }
           }
         }
         const fresh = readMeta(sessionId)
-        fresh.activeBatch = null
+        fresh.activeBatch = remainingIds.length > 0
+          ? JSON.stringify({ acceptedSha: fresh.acceptedSha, taskIds: remainingIds })
+          : null
         for (const taskId of clearedIds) {
           if (fresh.taskBaseShas) delete fresh.taskBaseShas[taskId]
           if (fresh.taskDepFingerprints) delete fresh.taskDepFingerprints[taskId]

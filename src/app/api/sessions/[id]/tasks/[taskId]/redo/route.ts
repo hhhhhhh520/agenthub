@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { handleExecution } from '@/lib/services/execution'
@@ -10,7 +11,7 @@ import { isSessionCancelled } from '@/lib/cancellation'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { readMeta } from '@/lib/u14/workspace'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
-import { samePath } from '@/lib/u14/paths'
+import { getWorkspacePaths, samePath } from '@/lib/u14/paths'
 import { parseReviewState, withReviewStatus } from '@/lib/u14/review'
 import { appendTrace } from '@/lib/execution/trace'
 import {
@@ -138,8 +139,15 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     validatedDeclaredFiles = parsedFiles.files
   }
 
-  try {
-    const meta = readMeta(sessionId, getWorkspaceRoot())
+  const workspaceRoot = getWorkspaceRoot()
+  const metaPath = getWorkspacePaths(sessionId, workspaceRoot).metaPath
+  if (existsSync(metaPath)) {
+    let meta
+    try {
+      meta = readMeta(sessionId, workspaceRoot)
+    } catch {
+      return NextResponse.json({ error: 'WORKSPACE_META_UNREADABLE', message: '隔离工作区元数据损坏或不可读，请先排查恢复再重做' }, { status: 409 })
+    }
     if (meta.operation) {
       return NextResponse.json({ error: 'OPERATION_PENDING', message: '上一审查操作尚未恢复完成，请重启服务或先完成恢复再重做' }, { status: 409 })
     }
@@ -147,7 +155,7 @@ async function handleRedo(sessionId: string, taskId: string, request: Request) {
     if (session?.projectDir && !samePath(meta.projectDir, session.projectDir)) {
       return NextResponse.json({ error: 'PROJECT_MISMATCH', message: '隔离工作区属于另一个项目目录，不能重做' }, { status: 409 })
     }
-  } catch { /* workspace may not exist */ }
+  }
 
   // 1. Validate task exists and is redoable
   const task = await prisma.task.findUnique({

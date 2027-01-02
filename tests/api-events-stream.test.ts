@@ -143,4 +143,19 @@ describe('GET /api/sessions/[id]/events — SSE 重放端点（§3.1）', () => 
     // 修复后：abort → cleanup → controller.close() → read 立即 done（而非挂死）
     expect(first).toEqual({ done: true, value: undefined })
   })
+
+  it('P1-13: 永久 seq 缺口（例如 seq=1 丢失仅存 seq=2,3）不会触发轮询重复下发死循环', async () => {
+    // 补发空，随后多次轮询都只返回 seq=2,3（seq=1 永久缺口）
+    mockEventsFindMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([ROW(2, 'tool_use', 't2'), ROW(3, 'tool_result', 't3')])
+    const ctrl = new AbortController()
+    const res = await GET(req({ after: '0', pollMs: '50', signal: ctrl.signal }), { params: Promise.resolve({ id: 's1' }) })
+    const body = await readAll(res, 320)
+    ctrl.abort()
+
+    // seq=2 与 seq=3 在多轮轮询中各自必须且仅下发一次
+    expect(body.match(/id: 2\n/g)?.length).toBe(1)
+    expect(body.match(/id: 3\n/g)?.length).toBe(1)
+  })
 })

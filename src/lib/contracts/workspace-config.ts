@@ -1,6 +1,6 @@
 /** Pure workspace feature/path configuration (L0 contract layer, zero internal dependencies). */
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 
 export const DEFAULT_MAX_PARALLEL_TASKS = 3
 const MAX_PARALLEL_TASKS_CAP = 32
@@ -34,7 +34,9 @@ export function getU14FastThreshold(env: NodeJS.ProcessEnv = process.env): numbe
 }
 
 export function getWorkspaceRoot(): string {
-  return process.env.AGENTHUB_WORKSPACE_ROOT || join(tmpdir(), 'agenthub-workspaces')
+  const configured = process.env.AGENTHUB_WORKSPACE_ROOT?.trim()
+  if (!configured) return join(tmpdir(), 'agenthub-workspaces')
+  return isAbsolute(configured) ? configured : resolve(configured)
 }
 
 /**

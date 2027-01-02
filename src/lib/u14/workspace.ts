@@ -515,16 +515,16 @@ export function quarantineUndeclared(
     }
     if (trackedAtBase) {
       copyFileSync(src, dest)
-      try {
-        git(['-C', worktree, 'checkout', baseRef, '--', rel])
-      } catch {
-        copyFileSync(dest, src)
-      }
+      git(['-C', worktree, 'checkout', baseRef, '--', rel])
     } else {
       // If an agent self-committed an undeclared file onto the task branch,
       // remove it from index as well so the commit diff stays clean.
-      copyFileSync(src, dest)
-      try { git(['-C', worktree, 'rm', '-f', '--ignore-unmatch', '--', rel]) } catch { /* untracked */ }
+      if (lstatSync(src).isDirectory()) {
+        cpSync(src, dest, { recursive: true })
+      } else {
+        copyFileSync(src, dest)
+      }
+      try { git(['-C', worktree, 'rm', '-rf', '--ignore-unmatch', '--', rel]) } catch { /* untracked */ }
       if (existsSync(src)) {
         try { rmSync(src, { recursive: true, force: true }) } catch { /* ignore */ }
       }

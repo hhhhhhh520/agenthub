@@ -124,7 +124,7 @@ export function buildMCPConfig(
   const args = [resolveTsxCliPath(), resolve(/*turbopackIgnore: true*/ process.cwd(), 'src', 'mcp-server', 'index.ts')]
 
   const dbUrl = resolveDatabaseUrl()
-  const workspaceRoot = opts?.workspaceRoot?.trim() || getWorkspaceRoot()
+  const workspaceRoot = resolve(opts?.workspaceRoot?.trim() || getWorkspaceRoot())
 
   const env: Record<string, string> = {
     AGENTHUB_SESSION_ID: sessionId,

@@ -21,7 +21,7 @@ import {
   realpathSync,
   statSync,
 } from 'node:fs'
-import { dirname, join, resolve, sep } from 'node:path'
+import { delimiter, dirname, join, resolve, sep } from 'node:path'
 import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
 import {
   loadWorkspaceSetupConfig,
@@ -61,10 +61,14 @@ function resolveWindowsDirectJsEntry(baseName: string, cwdPath: string, worktree
     if (!existsSync(shimPath)) continue
     try {
       const content = readFileSync(shimPath, 'utf8')
-      const match = content.match(/["']%dp0%\\([^"'\r\n]+\.(?:m?js|cjs))["']/i)
+      // Match both `.js`/`.mjs`/`.cjs` and extensionless Node CLI binaries (e.g. `typescript/bin/tsc`)
+      const match = content.match(/["']%~?dp0%\\([^"'\r\n]+)["']/i)
       if (!match) continue
-      const jsPath = resolve(dirname(shimPath), match[1])
-      if (existsSync(jsPath)) return jsPath
+      const candidatePath = resolve(dirname(shimPath), match[1])
+      if (!existsSync(candidatePath) || !statSync(candidatePath).isFile()) continue
+      if (/\.(?:m?js|cjs)$/i.test(candidatePath)) return candidatePath
+      const head = readFileSync(candidatePath, 'utf8').slice(0, 128)
+      if (/^#!.*\bnode\b/i.test(head)) return candidatePath
     } catch {
       // fall through
     }
@@ -77,11 +81,39 @@ function quoteWinCmdArg(arg: string): string {
   return `"${arg.replace(/"/g, '\\"')}"`
 }
 
-function ensureExcludeEntries(integrationDir: string, relPaths: string[]): void {
+function listUntrackedFiles(worktree: string): Set<string> {
+  try {
+    const raw = git(['-C', worktree, 'ls-files', '--others', '--exclude-standard', '-z'])
+    return new Set(raw.split('\0').map(s => s.trim().replace(/\\/g, '/')).filter(Boolean))
+  } catch {
+    return new Set()
+  }
+}
+
+function ensureWorktreeExcludeEntries(
+  worktree: string,
+  integrationDir: string,
+  relPaths: string[],
+  header = '# U14 worktree setup',
+): void {
   if (relPaths.length === 0) return
-  const excludePath = join(integrationDir, '.git', 'info', 'exclude')
-  if (!existsSync(excludePath)) return
-  const existing = readFileSync(excludePath, 'utf8')
+  // Prefer per-worktree core.excludesFile so copyFiles & worktreeSetup outputs are isolated
+  // to THIS task worktree and never shadow files declared by sibling tasks in the session.
+  let excludePath: string | null = null
+  try {
+    const gitDirRaw = git(['-C', worktree, 'rev-parse', '--git-dir']).trim()
+    const wtGitDir = resolve(worktree, gitDirRaw)
+    const perWorktreePath = join(wtGitDir, 'agenthub-worktree-exclude')
+    git(['-C', worktree, 'config', '--worktree', 'core.excludesFile', perWorktreePath.replace(/\\/g, '/')])
+    excludePath = perWorktreePath
+  } catch {
+    // Fallback for older Git (<2.20) or mocked integration directories without worktreeConfig.
+    const fallback = join(integrationDir, '.git', 'info', 'exclude')
+    if (existsSync(fallback)) excludePath = fallback
+  }
+  if (!excludePath) return
+
+  const existing = existsSync(excludePath) ? readFileSync(excludePath, 'utf8') : ''
   const existingLines = new Set(existing.split(/\r?\n/).map(line => line.trim()))
   const additions: string[] = []
   for (const rel of relPaths) {
@@ -92,8 +124,9 @@ function ensureExcludeEntries(integrationDir: string, relPaths: string[]): void 
     }
   }
   if (additions.length === 0) return
-  const prefix = existing.endsWith('\n') ? '' : '\n'
-  appendFileSync(excludePath, `${prefix}# U14 copyFiles\n${additions.join('\n')}\n`, 'utf8')
+  mkdirSync(dirname(excludePath), { recursive: true })
+  const prefix = existing.length === 0 || existing.endsWith('\n') ? '' : '\n'
+  appendFileSync(excludePath, `${prefix}${header}\n${additions.join('\n')}\n`, 'utf8')
 }
 
 function isTrackedInWorktree(worktree: string, relPath: string): boolean {
@@ -136,6 +169,19 @@ export function runSetupCommand(cmd: WorkspaceSetupCommand, worktree: string): v
       ? ['/d', '/s', '/c', `"${[cmd.command, ...cmd.args].map(quoteWinCmdArg).join(' ')}"`]
       : cmd.args
 
+  const baseEnv = buildSanitizedChildEnv({
+    CI: 'true',
+    PYTHONIOENCODING: 'utf-8',
+  })
+  const localBins = [join(cwdPath, 'node_modules', '.bin'), join(resolve(worktree), 'node_modules', '.bin')]
+    .filter((p, idx, arr) => arr.indexOf(p) === idx && existsSync(p))
+  if (localBins.length > 0) {
+    const existingPath = baseEnv.PATH || baseEnv.Path || ''
+    const mergedPath = [...localBins, ...(existingPath ? [existingPath] : [])].join(delimiter)
+    baseEnv.PATH = mergedPath
+    if (process.platform === 'win32') baseEnv.Path = mergedPath
+  }
+
   const res = spawnSync(bin, args, {
     cwd: cwdPath,
     timeout: cmd.timeoutMs,
@@ -143,10 +189,7 @@ export function runSetupCommand(cmd: WorkspaceSetupCommand, worktree: string): v
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
     ...(useCmdShim ? { windowsVerbatimArguments: true } : {}),
-    env: buildSanitizedChildEnv({
-      CI: 'true',
-      PYTHONIOENCODING: 'utf-8',
-    }),
+    env: baseEnv,
   })
   if (res.error || res.status !== 0) {
     const detail = [res.stderr, res.stdout, res.error?.message]
@@ -231,13 +274,19 @@ export function applyWorktreeSetup(opts: {
     }
   }
 
-  ensureExcludeEntries(opts.integrationDir, untrackedExcludePaths)
+  ensureWorktreeExcludeEntries(absWorktree, opts.integrationDir, untrackedExcludePaths, '# U14 copyFiles')
 
   const runner = opts.commandRunner ?? runSetupCommand
   const commandsRun: string[] = []
+  const untrackedBeforeSetup = config.worktreeSetup.length > 0 ? listUntrackedFiles(absWorktree) : new Set<string>()
   for (const cmd of config.worktreeSetup) {
     runner(cmd, absWorktree)
     commandsRun.push([cmd.command, ...cmd.args].join(' ').trim())
+  }
+  if (config.worktreeSetup.length > 0) {
+    const untrackedAfterSetup = listUntrackedFiles(absWorktree)
+    const setupGenerated = [...untrackedAfterSetup].filter(rel => !untrackedBeforeSetup.has(rel))
+    ensureWorktreeExcludeEntries(absWorktree, opts.integrationDir, setupGenerated, '# U14 worktreeSetup outputs')
   }
 
   return { copiedFiles, commandsRun, warnings }

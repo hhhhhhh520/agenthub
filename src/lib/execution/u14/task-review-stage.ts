@@ -156,6 +156,7 @@ export async function processBatchReviewAndCompletion(
     task.status = 'failed'
     task.trace = failedTrace
     sensitiveFailedIds.add(taskId)
+    recordLedgerAttempt(task, 'runtime_failed', { error: msg })
     sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${taskId} ${msg}` })
     sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed' }) })
   }
@@ -304,6 +305,7 @@ export async function processBatchReviewAndCompletion(
     if (audit.status !== 'pass') {
       await prisma.task.updateMany({ where: { id: taskId, status: 'in_progress' }, data: { status: 'failed' } })
       task.status = 'failed'
+      recordLedgerAttempt(task, 'proof_failed', { error: `文件边界审计未通过 (${audit.status})` })
       sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed' }) })
       continue
     }
@@ -541,6 +543,7 @@ export async function processBatchReviewAndCompletion(
           data: { status: 'pending' },
         })
         task.status = 'pending'
+        recordLedgerAttempt(task, 'proof_failed', { proofOk: false, error: 'audit_unavailable' })
         sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'pending', reason: 'audit_unavailable' }) })
         continue
       }

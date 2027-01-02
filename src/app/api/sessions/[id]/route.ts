@@ -198,8 +198,18 @@ export async function PUT(
 async function updateSession(id: string, body: Record<string, unknown>) {
   const { title, projectDir, permissionMode, isPinned, isArchived } = body
   if (projectDir !== undefined) {
-    try {
-      const meta = readMeta(id, getWorkspaceRoot())
+    const workspaceRoot = getWorkspaceRoot()
+    const metaPath = getWorkspacePaths(id, workspaceRoot).metaPath
+    if (existsSync(metaPath)) {
+      let meta
+      try {
+        meta = readMeta(id, workspaceRoot)
+      } catch {
+        return NextResponse.json({
+          error: 'WORKSPACE_META_UNREADABLE',
+          message: '隔离工作区元数据损坏或不可读，拒绝修改项目目录',
+        }, { status: 409 })
+      }
       const boundDir = typeof meta.operation?.projectDir === 'string' ? meta.operation.projectDir : meta.projectDir
       if (typeof projectDir === 'string' && boundDir && !samePath(projectDir, boundDir)) {
         return NextResponse.json({
@@ -207,7 +217,7 @@ async function updateSession(id: string, body: Record<string, unknown>) {
           message: `该会话的隔离工作区绑定在 ${boundDir}，只能改回该目录；如需换项目请新建会话`,
         }, { status: 409 })
       }
-    } catch { /* no workspace yet */ }
+    }
   }
   if (permissionMode !== undefined && !isPermissionMode(permissionMode)) {
     return NextResponse.json({ error: 'permissionMode must be default or auto' }, { status: 400 })

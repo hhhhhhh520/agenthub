@@ -72,7 +72,10 @@ export class AcpAdapter implements AgentAdapter {
   private queue: QueueItem[] = []
   private queueWaiters: Array<(item: QueueItem) => void> = []
   private pendingPermissions = new Map<string, PendingAcpPermission>()
-  private readonly idleTimeoutMs = Number(process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS) || NO_DATA_TIMEOUT_MS
+  private readonly idleTimeoutMs = (() => {
+    const n = Number(process.env.AGENTHUB_ACP_IDLE_TIMEOUT_MS)
+    return Number.isFinite(n) && n >= 100 && n <= 3_600_000 ? Math.floor(n) : NO_DATA_TIMEOUT_MS
+  })()
   private lastUpdateType = 'none'
   private lastUpdateAt = 0
 
@@ -260,6 +263,8 @@ export class AcpAdapter implements AgentAdapter {
             continue
           }
           if (item.kind === 'stop') {
+            const stopUsage = extractAcpUsage(item.response)
+            if (stopUsage) yield { type: 'status', content: 'usage', data: { usage: stopUsage } }
             if (item.response.stopReason === 'cancelled') {
               throw new Error('ACP prompt cancelled')
             }
@@ -269,8 +274,6 @@ export class AcpAdapter implements AgentAdapter {
               // completed task result.
               throw new Error(`ACP stopped before a complete answer: ${item.response.stopReason}`)
             }
-            const stopUsage = extractAcpUsage(item.response)
-            if (stopUsage) yield { type: 'status', content: 'usage', data: { usage: stopUsage } }
             yield { type: 'status', content: `completed:${item.response.stopReason}` }
             return
           }

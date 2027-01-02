@@ -165,7 +165,29 @@ describe('createEventLogger — 四类过程事件持久化（§3.1）', () => {
     expect(rows.map(r => r.seq)).toEqual([1, 2, 3, 4, 5, 6, 7])
     expect(rows.filter(r => r.type === 'thinking')).toHaveLength(2)
     expect(rows.filter(r => r.type === 'tool_use').map(r => r.content)).toEqual(['tool-0', 'tool-1', 'tool-2', 'tool-3', 'tool-4'])
+    // P1-14: 4KB 边界切分不丢字符（总字符数完整等于 6000，无截断标记）
+    const totalPersistedChars = rows
+      .filter(r => r.type === 'thinking')
+      .reduce((acc, r) => acc + r.content.length, 0)
+    expect(totalPersistedChars).toBe(6000)
     consoleSpy.mockRestore()
+  })
+
+  it('P1-14: thinking 后紧跟 text 时立即刷盘当前 thinking 块，不必等到整轮 flush', async () => {
+    const logger = await createEventLogger('s-flush-on-text')
+    logger.sendEvent({ agentId: 'a1', type: 'thinking', content: 'step 1 ' })
+    logger.sendEvent({ agentId: 'a1', type: 'thinking', content: 'step 2' })
+    logger.sendEvent({ agentId: 'a1', type: 'text', content: 'answer' })
+    // 等待异步写链落库（未显式调用 logger.flush）
+    await new Promise(r => setTimeout(r, 20))
+
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+    expect(mockCreate.mock.calls[0][0].data).toMatchObject({
+      seq: 1,
+      type: 'thinking',
+      content: 'step 1 step 2',
+    })
+    await logger.flush()
   })
 
   it('flush 有界：DB 写卡住时超时 resolve，不永久阻塞流关闭/锁释放', async () => {

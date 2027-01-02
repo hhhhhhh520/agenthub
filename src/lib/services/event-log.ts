@@ -215,6 +215,16 @@ export async function createEventLogger(
   return {
     sendEvent(data) {
       if (!PERSISTED_EVENT_TYPES.has(data.type)) {
+        // Flush any buffered thinking block when a turn transitions to text/done/error/input,
+        // so DB replay has the complete thought immediately rather than waiting for run exit.
+        if (
+          data.type === 'text'
+          || data.type === 'done'
+          || data.type === 'error'
+          || data.type === 'awaiting_user_input'
+        ) {
+          flushPendingThinking()
+        }
         // 非持久化类型不占 seq：text/error 等成品由 Message 表承载，
         // 保持重放游标只覆盖事件表语义
         emit(data)
@@ -222,7 +232,12 @@ export async function createEventLogger(
       }
       if (data.type === 'thinking') {
         const pending = seqState.pendingThinking
-        if (pending && pending.owner === loggerId && pending.agentId === data.agentId) {
+        if (
+          pending
+          && pending.owner === loggerId
+          && pending.agentId === data.agentId
+          && pending.content.length + data.content.length <= MAX_THINKING_CONTENT_LENGTH
+        ) {
           pending.content += data.content
           // 续片实时流式推送不占新 seq（前端 createSeqGate 对无 seq 帧直接放行），
           // 避免推理模型逐字思考产生数千次 SQLite 写入并挤掉 tool_use 历史。
@@ -242,7 +257,7 @@ export async function createEventLogger(
           content: data.content,
           data: data.data,
         }
-        emit({ ...data, seq })
+        emit({ ...data, seq, ...(data.content.length < MAX_THINKING_CONTENT_LENGTH ? { coalescing: true } : {}) } as SequencedEvent)
         if (data.content.length >= MAX_THINKING_CONTENT_LENGTH) {
           flushPendingThinking()
         }

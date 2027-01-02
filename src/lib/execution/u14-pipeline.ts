@@ -201,6 +201,11 @@ export async function handleExecutionU14(
   }
 
   const cleanupDeferredTaskIds = new Set<string>()
+  for (const [id, rec] of Object.entries(initialMeta.taskCleanup || {})) {
+    if (rec?.state === 'cleanup_pending' && !rec.slotFreed) {
+      cleanupDeferredTaskIds.add(id)
+    }
+  }
   /** Original per-task baseline sha & dependency commit fingerprint for reused incremental worktrees. */
   const baseShaByTaskId = new Map<string, string>()
   const depFingerprintByTaskId = new Map<string, string>()

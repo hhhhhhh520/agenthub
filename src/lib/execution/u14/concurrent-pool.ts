@@ -30,10 +30,7 @@ import {
   writeMeta,
 } from '@/lib/u14/workspace'
 import { getWorkspacePaths, samePath } from '@/lib/u14/paths'
-import {
-  destroyTaskWorkspace,
-  retryPendingWorkspaceCleanups,
-} from '@/lib/u14/lifecycle'
+import * as u14Lifecycle from '@/lib/u14/lifecycle'
 import type { ReviewEvent } from '@/lib/u14/review'
 import { getMaxParallelTasks } from '@/lib/contracts/workspace-config'
 import { checkSessionBudget, readSessionLedger } from '@/lib/contracts/run-ledger'
@@ -96,6 +93,15 @@ type SlotSettlement =
   | { taskId: string; kind: 'ok'; batchResults: Awaited<ReturnType<typeof executeTaskBatch>> }
   | { taskId: string; kind: 'cancelled' }
   | { taskId: string; kind: 'error'; err: unknown }
+
+function safeIsTaskCleanupPending(sessionId: string, taskId: string, workspaceRoot: string): boolean {
+  try {
+    const fn = (u14Lifecycle as { isTaskCleanupPending?: (s: string, t: string, w?: string) => boolean }).isTaskCleanupPending
+    return typeof fn === 'function' ? fn(sessionId, taskId, workspaceRoot) : false
+  } catch {
+    return false
+  }
+}
 
 function syncActiveBatchMeta(sessionId: string, workspaceRoot: string, activeIds: ReadonlySet<string>): void {
   try {
@@ -199,7 +205,7 @@ export async function runEventDrivenExecutionRound(
 
       if (cleanupDeferredTaskIds.size > 0) {
         try {
-          const retried = await retryPendingWorkspaceCleanups({ sessionId, workspaceRoot })
+          const retried = await u14Lifecycle.retryPendingWorkspaceCleanups({ sessionId, workspaceRoot })
           for (const cleanedId of retried.cleaned) {
             // Only clear DB workspacePath for tasks that were genuinely deferred waiting
             // for cleanup — never wipe an active/completed `slotFreed: true` task's new worktree.
@@ -332,7 +338,9 @@ export async function runEventDrivenExecutionRound(
                   const rememberedBase = baseShaByTaskId.get(task.id)
                   const rememberedDepFp = depFingerprintByTaskId.get(task.id)
                   const depsUnchanged = rememberedDepFp === undefined || rememberedDepFp === currentDepFp
-                  const reusable = !!task.workspacePath
+                  const cleanupPending = safeIsTaskCleanupPending(sessionId, task.id, workspaceRoot)
+                  const reusable = !cleanupPending
+                    && !!task.workspacePath
                     && !!rememberedBase
                     && depsUnchanged
                     && existsSync(task.workspacePath)
@@ -349,7 +357,7 @@ export async function runEventDrivenExecutionRound(
                   }
                   if (existsSync(expectedPath)) {
                     try {
-                      await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot, retryDelaysMs: [] })
+                      await u14Lifecycle.destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot, retryDelaysMs: [] })
                     } catch {
                       // createTaskWorktree below fails closed if residual cannot be removed.
                     }
@@ -377,7 +385,7 @@ export async function runEventDrivenExecutionRound(
                   const message = `隔离工作区创建失败：${err instanceof Error ? err.message : String(err)}`
                   sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${task.id} ${message}` })
                   try {
-                    await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot, retryDelaysMs: [] })
+                    await u14Lifecycle.destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot, retryDelaysMs: [] })
                   } catch { /* best-effort cleanup of failed creation residual */ }
                   clearTaskBaseSha(task.id)
                   const failedTrace = appendTrace(task.trace || '[]', {

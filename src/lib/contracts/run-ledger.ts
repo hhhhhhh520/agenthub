@@ -148,17 +148,40 @@ export function normalizeUsage(raw?: Partial<TaskAttemptUsage> | null): TaskAtte
   }
 }
 
-export function mergeUsage(a?: TaskAttemptUsage, b?: TaskAttemptUsage): TaskAttemptUsage | undefined {
+export function mergeUsage(
+  a?: TaskAttemptUsage,
+  b?: TaskAttemptUsage,
+  opts?: { cumulativeCost?: boolean },
+): TaskAttemptUsage | undefined {
   if (!a) return normalizeUsage(b)
   if (!b) return normalizeUsage(a)
   const sum = (x?: number, y?: number): number | undefined =>
     x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0)
+  const effectiveTotal = (u: TaskAttemptUsage): number | undefined =>
+    u.totalTokens ?? (u.inputTokens !== undefined || u.outputTokens !== undefined
+      ? (u.inputTokens ?? 0) + (u.outputTokens ?? 0)
+      : undefined)
+  const inputTokens = sum(a.inputTokens, b.inputTokens)
+  const outputTokens = sum(a.outputTokens, b.outputTokens)
+  const cachedReadTokens = sum(a.cachedReadTokens, b.cachedReadTokens)
+  const summedTotal = sum(effectiveTotal(a), effectiveTotal(b))
+  const ioTotal = inputTokens !== undefined || outputTokens !== undefined
+    ? (inputTokens ?? 0) + (outputTokens ?? 0)
+    : undefined
+  const totalTokens = summedTotal !== undefined && ioTotal !== undefined
+    ? Math.max(summedTotal, ioTotal)
+    : (summedTotal ?? ioTotal)
+  const costUsd = opts?.cumulativeCost
+    ? (a.costUsd === undefined && b.costUsd === undefined
+        ? undefined
+        : Math.max(a.costUsd ?? 0, b.costUsd ?? 0))
+    : sum(a.costUsd, b.costUsd)
   return normalizeUsage({
-    inputTokens: sum(a.inputTokens, b.inputTokens),
-    outputTokens: sum(a.outputTokens, b.outputTokens),
-    cachedReadTokens: sum(a.cachedReadTokens, b.cachedReadTokens),
-    totalTokens: sum(a.totalTokens, b.totalTokens),
-    costUsd: sum(a.costUsd, b.costUsd),
+    inputTokens,
+    outputTokens,
+    cachedReadTokens,
+    totalTokens,
+    costUsd,
   })
 }
 

@@ -127,12 +127,25 @@ function readProjectFile(projectDir: string, rel: string): Buffer | null {
   return readFileSync(full)
 }
 
+function isGitMissingPathError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err)
+  const stderr = typeof (err as { stderr?: unknown })?.stderr === 'string'
+    ? (err as { stderr: string }).stderr
+    : (Buffer.isBuffer((err as { stderr?: unknown })?.stderr) ? (err as { stderr: Buffer }).stderr.toString('utf8') : '')
+  const combined = `${msg}\n${stderr}`
+  return /Not a valid object name|does not exist|exists on disk, but not in|path .* not in/i.test(combined)
+}
+
 function gitShow(integration: string, rev: string, rel: string): Buffer | null {
   try {
     return gitBuffer(['-C', integration, 'show', `${rev}:${rel}`])
   } catch {
     return null
   }
+}
+
+function gitShowStrict(integration: string, rev: string, rel: string): Buffer {
+  return gitBuffer(['-C', integration, 'show', `${rev}:${rel}`])
 }
 
 /** Transitive descendants of a task within a session. */
@@ -153,12 +166,13 @@ function collectDescendants(all: TaskRow[], rootId: string): TaskRow[] {
   return [...seen].map(id => byId.get(id)!).filter(Boolean)
 }
 
-function commitHas(integration: string, rev: string, rel: string): boolean {
+function commitHasStrict(integration: string, rev: string, rel: string): boolean {
   try {
     git(['-C', integration, 'cat-file', '-e', `${rev}:${rel}`])
     return true
-  } catch {
-    return false
+  } catch (err) {
+    if (isGitMissingPathError(err)) return false
+    throw err
   }
 }
 
@@ -173,13 +187,17 @@ function backupFiles(projectDir: string, backupDir: string, files: string[]): vo
   }
 }
 
-async function loadTask(sessionId: string, taskId: string): Promise<{ task: TaskRow; review: ReviewEvent; workspaceRoot: string; paths: ReturnType<typeof getWorkspacePaths> }> {
+async function loadTask(
+  sessionId: string,
+  taskId: string,
+  explicitWorkspaceRoot?: string,
+): Promise<{ task: TaskRow; review: ReviewEvent; workspaceRoot: string; paths: ReturnType<typeof getWorkspacePaths> }> {
   const task = await prisma.task.findUnique({ where: { id: taskId } }) as TaskRow | null
   if (!task || task.sessionId !== sessionId) throw new ReviewActionError('TASK_NOT_FOUND', 'Task not found')
   const hasWorkspace = !!task.workspacePath
   const review = parseReviewState(task.trace, { hasWorkspace })
   if (!review) throw new ReviewActionError('NO_REVIEW', 'No review state')
-  const workspaceRoot = getWorkspaceRoot()
+  const workspaceRoot = explicitWorkspaceRoot || getWorkspaceRoot()
   return { task, review, workspaceRoot, paths: getWorkspacePaths(sessionId, workspaceRoot) }
 }
 
@@ -233,7 +251,7 @@ async function removeWorktreeAndBranch(paths: ReturnType<typeof getWorkspacePath
     sessionId: paths.sessionId,
     taskId,
     workspaceRoot,
-    retryDelaysMs: [],
+    retryDelaysMs: [100, 300],
   })
   return Boolean(res.ok || res.slotFreed)
 }
@@ -256,8 +274,12 @@ async function assertWorkspaceMatchesProject(sessionId: string, workspaceRoot: s
   return session.projectDir
 }
 
-export async function acceptTask(sessionId: string, taskId: string, opts: { force?: boolean } = {}): Promise<{ recoveryPending: boolean }> {
-  const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId)
+export async function acceptTask(
+  sessionId: string,
+  taskId: string,
+  opts: { force?: boolean; workspaceRoot?: string } = {},
+): Promise<{ recoveryPending: boolean }> {
+  const { task, review, workspaceRoot, paths } = await loadTask(sessionId, taskId, opts.workspaceRoot)
   const projectDir = await assertWorkspaceMatchesProject(sessionId, workspaceRoot)
   assertNoPendingOperation(sessionId, workspaceRoot)
   if (task.status !== 'completed') {
@@ -304,9 +326,16 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
     try {
       cherryPickCommitOrRange(paths.integration, review.commitSha!, review.baseSha, `task ${taskId}`, git)
     } catch {
-      try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* ignore */ }
-      try { git(['-C', paths.integration, 'reset', '--hard', metaBefore.acceptedSha]) } catch { /* ignore */ }
-      clearOperation(sessionId, workspaceRoot)
+      let resetOk = true
+      try {
+        try { git(['-C', paths.integration, 'cherry-pick', '--abort']) } catch { /* ignore */ }
+        git(['-C', paths.integration, 'reset', '--hard', metaBefore.acceptedSha])
+      } catch {
+        resetOk = false
+      }
+      if (resetOk) {
+        clearOperation(sessionId, workspaceRoot)
+      }
       throw new ReviewActionError('MERGE_CONFLICT', 'cherry-pick conflict')
     }
   }
@@ -318,12 +347,11 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
     for (const rel of diff.files) {
       assertAcceptPathSafe(rel, projectDir)
       const target = join(projectDir, rel)
-      if (!commitHas(paths.integration, 'HEAD', rel)) {
+      if (!commitHasStrict(paths.integration, 'HEAD', rel)) {
         if (existsSync(target)) await retryFileOperation(rel, () => rmSync(target, { force: true }))
         continue
       }
-      const content = gitShow(paths.integration, 'HEAD', rel)
-      if (content === null) continue
+      const content = gitShowStrict(paths.integration, 'HEAD', rel)
       mkdirSync(dirname(target), { recursive: true })
       await retryFileOperation(rel, () => writeFileSync(target, content))
     }
@@ -356,10 +384,12 @@ export async function acceptTask(sessionId: string, taskId: string, opts: { forc
   })
   const removed = await removeWorktreeAndBranch(paths, taskId, workspaceRoot)
   let pathCleared = true
-  try {
-    await prisma.task.update({ where: { id: taskId }, data: { workspacePath: null } })
-  } catch {
-    pathCleared = false
+  if (removed) {
+    try {
+      await prisma.task.update({ where: { id: taskId }, data: { workspacePath: null } })
+    } catch {
+      pathCleared = false
+    }
   }
   // Keep the journal if cleanup is incomplete; startup recovery will retry it.
   if (removed && pathCleared) clearOperation(sessionId, workspaceRoot)
@@ -513,12 +543,10 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     for (const rel of allFiles) {
       assertAcceptPathSafe(rel, projectDir)
       const target = join(projectDir, rel)
-      const rebuilt = commitHas(paths.integration, 'HEAD', rel)
-        ? gitShow(paths.integration, 'HEAD', rel)
-        : null
-      if (rebuilt === null) {
+      if (!commitHasStrict(paths.integration, 'HEAD', rel)) {
         if (existsSync(target)) await retryFileOperation(rel, () => rmSync(target, { force: true }))
       } else {
+        const rebuilt = gitShowStrict(paths.integration, 'HEAD', rel)
         mkdirSync(dirname(target), { recursive: true })
         await retryFileOperation(rel, () => writeFileSync(target, rebuilt))
       }

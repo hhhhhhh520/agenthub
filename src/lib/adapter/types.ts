@@ -53,6 +53,8 @@ export interface StreamChunk {
     retry?: number
     quality?: string
     usage?: StreamUsageData
+    /** True when `usage.costUsd` comes from ACP cumulative `usage_update` (take max, do not sum). */
+    cumulativeCost?: boolean
   }
 }
 

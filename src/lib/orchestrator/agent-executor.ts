@@ -428,9 +428,8 @@ export async function executeTaskBatch(
           )) {
             if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
               result = ''
-              taskUsage = undefined
             } else if (chunk.type === 'status' && chunk.data?.usage) {
-              taskUsage = mergeUsage(taskUsage, chunk.data.usage)
+              taskUsage = mergeUsage(taskUsage, chunk.data.usage, { cumulativeCost: chunk.data.cumulativeCost })
             } else if (chunk.type === 'session') {
               capturedSessionId = chunk.content
             } else if (chunk.type === 'text') {
@@ -553,9 +552,8 @@ export async function executeSingleAgent(
       )) {
         if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
           result = ''
-          singleUsage = undefined
         } else if (chunk.type === 'status' && chunk.data?.usage) {
-          singleUsage = mergeUsage(singleUsage, chunk.data.usage)
+          singleUsage = mergeUsage(singleUsage, chunk.data.usage, { cumulativeCost: chunk.data.cumulativeCost })
         } else if (chunk.type === 'session') {
           capturedSessionId = chunk.content
         } else if (chunk.type === 'text') {

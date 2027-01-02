@@ -31,7 +31,7 @@ interface SSEEvent {
   messageId?: string
   seq?: number           // §3.1 持久化事件的重放游标（text/done 等成品帧无 seq）
   replay?: boolean       // §3.1 补发帧标记（permission_request 不重新弹窗）
-  data?: { requestId?: string; toolName?: string; toolInput?: Record<string, unknown> }
+  data?: { requestId?: string; toolName?: string; toolInput?: Record<string, unknown>; retry?: number }
 }
 
 interface ToolCall {
@@ -131,7 +131,15 @@ export function useChat(sessionId: string | null) {
     // 旧会话的 POST 流/节流定时器可能在切换后才把事件送达，不能写入新会话。
     if (sessionIdRef.current !== sessionId) return
     if (!seqGateRef.current.accept(event.seq)) return
-    if (event.seq !== undefined && sessionId) recordLastSeq(sessionId, event.seq)
+    if (event.seq !== undefined && sessionId) {
+      // Live thinking chunk #1 opens a coalescing DB row whose continuation chunks have no seq;
+      // defer advancing persisted lastSeq to seq until the row is replayed or a later seq lands,
+      // so refreshing mid-thinking replays the full coalesced block cleanly.
+      const persistSeq = event.type === 'thinking' && !event.replay
+        ? Math.max(0, event.seq - 1)
+        : event.seq
+      if (persistSeq > 0) recordLastSeq(sessionId, persistSeq)
+    }
 
     if (event.type === 'user_message' && event.messageId) {
       const realId = event.messageId
@@ -236,7 +244,25 @@ export function useChat(sessionId: string | null) {
       const nextAwaiting = event.content?.trim() ? event.content : null
       setAwaitingInput(nextAwaiting)
       if (nextAwaiting) {
+        if (streamTimerRef.current) {
+          clearTimeout(streamTimerRef.current)
+          streamTimerRef.current = null
+        }
+        const pendingSnapshot = { ...streamBufferRef.current }
         streamBufferRef.current = {}
+        const flushedEntries = Object.entries(pendingSnapshot).filter(([, text]) => text.trim().length > 0)
+        if (flushedEntries.length > 0) {
+          setMessages(prev => [
+            ...prev,
+            ...flushedEntries.map(([agentId, text]) => ({
+              id: crypto.randomUUID(),
+              role: (agentId === 'orchestrator' ? 'orchestrator' : 'agent') as 'orchestrator' | 'agent',
+              rawContent: text,
+              agentId: agentId === 'orchestrator' ? undefined : agentId,
+              createdAt: new Date().toISOString(),
+            })),
+          ])
+        }
         setStreaming({})
         setLoading(false)
       }
@@ -246,6 +272,27 @@ export function useChat(sessionId: string | null) {
       scheduleTasksRefresh()
     } else if (event.type === 'task_status') {
       scheduleTasksRefresh()
+      try {
+        const parsed = JSON.parse(event.content) as { taskId?: string; status?: string }
+        if (parsed.taskId && (parsed.status === 'completed' || parsed.status === 'failed')) {
+          const tid = parsed.taskId
+          delete streamBufferRef.current[tid]
+          setStreaming(prev => { if (!(tid in prev)) return prev; const next = { ...prev }; delete next[tid]; return next })
+          setThinking(prev => { if (!(tid in prev)) return prev; const next = { ...prev }; delete next[tid]; return next })
+        }
+      } catch { /* ignore non-JSON task_status */ }
+    } else if (event.type === 'status') {
+      // Never leak raw ACP telemetry (`usage`, `completed:end_turn`, `mode:*`, `plugin_notice`)
+      // into streaming chat bubbles. On ACP pre-side-effect retry, clear discarded partial output.
+      if (typeof event.data?.retry === 'number') {
+        delete streamBufferRef.current[event.agentId]
+        setStreaming(prev => {
+          if (!(event.agentId in prev)) return prev
+          const next = { ...prev }
+          delete next[event.agentId]
+          return next
+        })
+      }
     } else if (event.type === 'session') {
       // CLI session ID - don't display, just ignore
     } else if (event.type === 'members_changed') {
