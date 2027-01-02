@@ -133,6 +133,7 @@ export class AcpAdapter implements AgentAdapter {
       env: buildSanitizedChildEnv(this.launch.env),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
+      ...(process.platform !== 'win32' ? { detached: true } : {}),
     })
     this.child = child
     child.stderr?.on('data', chunk => {

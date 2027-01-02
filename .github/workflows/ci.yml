@@ -84,3 +84,42 @@ jobs:
         # 元字符时直接展开会 bash 语法错误（2026-10-03 master 红，exit 2）。
         # -r：空输入不跑（eslint 无参会报错）。
         run: xargs -d '\n' -r npx eslint < changed.txt
+
+  linux-compat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: |
+          git config --global user.email "ci@agenthub.local"
+          git config --global user.name "agenthub-ci"
+
+      - name: Verify Unix & Docker shell script syntax
+        run: bash -n scripts/unix/*.sh scripts/docker-entrypoint.sh
+
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma db push
+        env:
+          DATABASE_URL: file:./dev.db
+
+      - name: Run POSIX, concurrency, architecture, and git-worktree tests on Linux
+        run: >-
+          npx vitest run
+          tests/posix-process-tree.test.ts
+          tests/u14-concurrent-pool.test.ts
+          tests/architecture-cohesion-coupling.test.ts
+          tests/architecture-phase-guard.test.ts
+          tests/phase211-fast-git-worktree.test.ts
+        env:
+          DATABASE_URL: file:./dev.db
+
+      - name: Verify Next.js production build on Linux
+        run: npx next build
+        env:
+          DATABASE_URL: file:./dev.db

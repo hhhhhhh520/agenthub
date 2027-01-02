@@ -1,4 +1,8 @@
 import { execFile, spawn } from 'child_process'
+import {
+  terminatePosixProcessTreeConfirmed,
+  terminatePosixProcessesForTask,
+} from './posix-process-tree'
 
 interface WindowsProcess {
   ProcessId: number
@@ -100,8 +104,7 @@ export async function terminateProcessTreeConfirmed(
 ): Promise<boolean> {
   if (!Number.isInteger(rootPid) || rootPid <= 0) return true
   if (process.platform !== 'win32') {
-    try { process.kill(-rootPid, 'SIGKILL') } catch { /* group already gone */ }
-    return true
+    return terminatePosixProcessTreeConfirmed(rootPid)
   }
 
   const { ok, processes } = await listWindowsProcessesDetailed()
@@ -349,8 +352,12 @@ export function findWindowsProcessesByCwd(worktreePath: string): Promise<number[
 }
 
 export async function terminateProcessesForTask(worktreePath: string, taskId: string): Promise<void> {
-  if (process.platform !== 'win32' || !taskId) return
+  if (!taskId) return
   const needles = buildTaskProcessNeedles(worktreePath, taskId)
+  if (process.platform !== 'win32') {
+    await terminatePosixProcessesForTask(worktreePath, needles)
+    return
+  }
   if (needles.length === 0) return
 
   const [processes, cwdMatchedPids] = await Promise.all([

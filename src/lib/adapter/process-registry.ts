@@ -405,7 +405,7 @@ class ProcessRegistry {
 
   private async confirmOrphanDescendantsExited(entry: ProcessEntry): Promise<boolean> {
     const pid = entry.process.pid
-    if (!pid || process.platform !== 'win32') return true
+    if (!pid) return true
     return terminateProcessTreeConfirmed(pid, {
       spawnedAt: entry.spawnedAt,
       exitedAt: entry.exitedAt,

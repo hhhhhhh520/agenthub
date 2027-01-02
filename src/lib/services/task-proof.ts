@@ -354,6 +354,7 @@ export async function runContractAcceptanceCommand(
       cwd: cwdPath,
       shell: false,
       windowsHide: true,
+      ...(process.platform !== 'win32' ? { detached: true } : {}),
       ...(useCmdShim ? { windowsVerbatimArguments: true } : {}),
       env: buildSanitizedChildEnv({
         CI: 'true',
@@ -405,6 +406,9 @@ export async function runContractAcceptanceCommand(
             child.once('exit', () => resolveExit())
             child.once('close', () => resolveExit())
           })
+      if (process.platform !== 'win32' && child.pid) {
+        try { process.kill(-child.pid, 'SIGKILL') } catch { /* group already gone */ }
+      }
       try { child.kill('SIGKILL') } catch { /* ignore */ }
       void Promise.all([waitChildExit, killTreeOnce()]).finally(() => {
         forceResolve()

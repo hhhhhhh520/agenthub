@@ -56,8 +56,14 @@ function which(name: string): string | null {
 }
 
 function acpHome(): string {
-  return process.env.AGENTHUB_ACP_HOME
-    || (IS_WIN ? 'D:\\agenthub-acp' : join(homedir(), '.agenthub-acp'))
+  if (process.env.AGENTHUB_ACP_HOME) return process.env.AGENTHUB_ACP_HOME
+  const homeDefault = join(homedir(), '.agenthub-acp')
+  if (!IS_WIN) return homeDefault
+  // Preserve D:\agenthub-acp on Windows setups that already use it; otherwise
+  // fall back cleanly to ~/.agenthub-acp when it exists on single-drive Windows hosts.
+  const legacyWinDefault = 'D:\\agenthub-acp'
+  if (existsSync(legacyWinDefault) || !existsSync(homeDefault)) return legacyWinDefault
+  return homeDefault
 }
 
 export function acpAgentEntryPath(platform: 'claude-code' | 'codex'): string {
@@ -77,10 +83,18 @@ export function resolveOpenCodeExecutable(): string | null {
 export function resolveClaudeExecutable(): string | null {
   const configured = process.env.AGENTHUB_CLAUDE_EXECUTABLE || process.env.CLAUDE_CODE_EXECUTABLE
   if (configured && existsSync(configured)) return configured
-  const candidates = [
-    join(process.env.APPDATA || '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', IS_WIN ? 'claude.exe' : 'claude'),
-    join(homedir(), '.npm-global', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', IS_WIN ? 'claude.exe' : 'claude'),
-  ]
+  const candidates = IS_WIN
+    ? [
+        join(process.env.APPDATA || '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'),
+        join(homedir(), '.npm-global', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'),
+      ]
+    : [
+        join(homedir(), '.local', 'bin', 'claude'),
+        join(homedir(), '.npm-global', 'bin', 'claude'),
+        '/opt/homebrew/bin/claude',
+        '/usr/local/bin/claude',
+        join(homedir(), '.npm-global', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude'),
+      ]
   for (const candidate of candidates) {
     if (candidate && existsSync(candidate)) return candidate
   }
@@ -88,6 +102,16 @@ export function resolveClaudeExecutable(): string | null {
 }
 
 function newestCodexDesktop(): string | null {
+  if (!IS_WIN) {
+    const macCandidates = [
+      '/Applications/Codex.app/Contents/Resources/codex',
+      join(homedir(), 'Applications', 'Codex.app', 'Contents', 'Resources', 'codex'),
+    ]
+    for (const candidate of macCandidates) {
+      if (existsSync(candidate)) return candidate
+    }
+    return null
+  }
   const roots = [
     join(process.env.LOCALAPPDATA || '', 'OpenAI', 'Codex', 'bin'),
   ].filter(Boolean)

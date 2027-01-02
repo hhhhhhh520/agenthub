@@ -1,0 +1,28 @@
+services:
+  agenthub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: agenthub
+    restart: unless-stopped
+    ports:
+      - "${AGENTHUB_PORT:-3000}:3000"
+    environment:
+      DATABASE_URL: "file:/data/agenthub.db"
+      AGENTHUB_WORKSPACE_ROOT: "/workspaces"
+      AGENTHUB_ACP_HOME: "/acp-home"
+      # Recommended when exposing on a LAN:
+      AGENTHUB_ACCESS_TOKEN: "${AGENTHUB_ACCESS_TOKEN:-}"
+      AGENTHUB_READONLY_TOKEN: "${AGENTHUB_READONLY_TOKEN:-}"
+      AGENTHUB_MAX_PARALLEL_TASKS: "${AGENTHUB_MAX_PARALLEL_TASKS:-3}"
+    volumes:
+      - agenthub_data:/data
+      - agenthub_workspaces:/workspaces
+      - agenthub_acp_home:/acp-home
+      # Mount your local repositories into the container as needed:
+      # - /path/to/your/projects:/projects
+
+volumes:
+  agenthub_data:
+  agenthub_workspaces:
+  agenthub_acp_home:
