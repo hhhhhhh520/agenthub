@@ -653,6 +653,7 @@ export async function processBatchReviewAndCompletion(
           diff: diff.diff,
           staticReport: proof.reviewAudit,
           workDir: info.path,
+          commitSha,
         })
         const refreshed = await prisma.task.findUnique({ where: { id: taskId }, select: { trace: true } })
         if (refreshed?.trace) task.trace = refreshed.trace

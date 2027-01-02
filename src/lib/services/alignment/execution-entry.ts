@@ -93,7 +93,11 @@ export async function ensureExecutableState(
     return { ok: false, needsPlan: true, reason: '计划尚未获得用户确认，拒绝自动执行' }
   }
   const approvalIndex = findApprovalRecordIndex(messageRows, planId)
-  if (approvalIndex < 0 || approvalIndex <= planIndex || approvalIndex < latestUserIndex) {
+  // In `align_qa`, if the user already explicitly approved THIS planId before Q&A ran,
+  // a follow-up clarifying answer to the agent's Q&A question satisfies execution without
+  // bouncing back to `align_arch` (refusals/revisions are routed to `align_decompose` instead).
+  const qaAlreadyApprovedPlan = state === 'align_qa' && approvalIndex > planIndex
+  if (approvalIndex < 0 || approvalIndex <= planIndex || (!qaAlreadyApprovedPlan && approvalIndex < latestUserIndex)) {
     return { ok: false, needsPlan: true, reason: '计划尚未获得用户明确批准，拒绝自动执行' }
   }
 

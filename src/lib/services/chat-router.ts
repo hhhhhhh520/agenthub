@@ -14,6 +14,7 @@ import { stateFromSession, canonicalCorrect, transitionPhase, idleExecuteGate, a
 import { appendDecisionTrace, type DecisionTraceEntry } from '@/lib/orchestrator/decision-trace'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
+import { appendSteerNote } from '@/lib/contracts/session-steer'
 import { classifyTransientRuntimeFailure, lastTraceErrorMessage } from '@/lib/execution/transient-failure'
 import { classifyExplicitIntent, resolveExplicitIntentAction } from './explicit-intent'
 
@@ -178,7 +179,7 @@ export async function handleOrchestratorDecision(
       }
       // appendDecisionTrace 契约：写库异常/重试超限返回 null 不抛——失败即回退无 trace，不阻断直连
       await appendDecisionTrace(sessionId, sessionPhase.decisionTrace, fallbackEntry)
-      await handleOrchestratorChat(message, sessionId, sendEvent, agents)
+      await handleOrchestratorChat(message, sessionId, sendEvent, agents, undefined, attachments)
       return
     }
   }
@@ -316,7 +317,7 @@ export async function handleOrchestratorDecision(
         sendEvent({ agentId: 'orchestrator', type: 'text', content: directReply })
         sendEvent({ agentId: 'orchestrator', type: 'done', content: directReply, messageId: savedMsg?.id })
       } else {
-        await handleOrchestratorChat(message, sessionId, sendEvent, agents, orchSessionId)
+        await handleOrchestratorChat(message, sessionId, sendEvent, agents, orchSessionId, attachments)
       }
       break
     case 'delegate':
@@ -356,6 +357,14 @@ export async function handleOrchestratorDecision(
       // P2-04 F2: 只有明确肯定文本才落结构化批准记录；记录绑定当前 plan ID。
       // 拒绝/澄清/修改不会生成记录，ensureExecutableState 的 gate 会拒绝执行并重呈计划。
       await recordPlanApproval(sessionId, message)
+      // P1-10: 在 align_qa 态用户回复澄清答案时写入 steer 队列，确保后续任务执行真正拿到补充说明。
+      if (state === 'align_qa' && message.trim() && !isExplicitPlanApproval(message)) {
+        try {
+          appendSteerNote({ sessionId, content: `[对齐问答补充] ${message.trim()}` })
+        } catch {
+          // Best-effort clarification capture; never block execution transition.
+        }
+      }
       // P4 T1: recordExecuteTrace 传 !(decisionRecorded && decisionApplied)——决策点已记同一条转移(applied:true)则抑制,no-op 或 append 失败则不抑制兜底补记
       await transitionToExecution(sessionId, agents, sendEvent, message, orchSessionId, globalDeadline, { recordExecuteTrace: !(decisionRecorded && decisionApplied) })
       break
@@ -366,7 +375,7 @@ export async function handleOrchestratorDecision(
       if (decision.target) {
         await delegateToAgent(decision.target, decision.message || message, sessionId, agents, sendEvent, attachments)
       } else {
-        await handleOrchestratorChat(decision.message || message, sessionId, sendEvent, agents, orchSessionId)
+        await handleOrchestratorChat(decision.message || message, sessionId, sendEvent, agents, orchSessionId, attachments)
       }
       break
     case 'done': {
@@ -383,7 +392,7 @@ export async function handleOrchestratorDecision(
       break
     }
     default:
-      await handleOrchestratorChat(message, sessionId, sendEvent, agents, orchSessionId)
+      await handleOrchestratorChat(message, sessionId, sendEvent, agents, orchSessionId, attachments)
       break
   }
 }
@@ -393,7 +402,8 @@ export async function handleOrchestratorChat(
   sessionId: string,
   sendEvent: SendEvent,
   agents?: Array<{ name: string; expertise: string; platform: string }>,
-  orchSessionId?: string
+  orchSessionId?: string,
+  attachments?: TaskAttachment[],
 ) {
   if (isSessionCancelled(sessionId)) {
     sendStopped(sendEvent)
@@ -452,7 +462,8 @@ ${agentList || '（无）'}
       }
     },
     sessionId,
-    workDir
+    workDir,
+    attachments,
   )
 
   const savedMsg = await prisma.message.create({

@@ -119,26 +119,34 @@ export function canonicalCorrect(
   if (state === 'exec' && action.startsWith('align_')) {
     return { redirect: 'execute' }
   }
-  // 规则3：对齐中提议 align_qa 但 Q&A 已答 -> 执行（限定对齐态，避免跨态误纠正成假 escalate）
-  if (action === 'align_qa' && (state === 'align_qa' || state === 'align_arch') && history && qaAlreadyAnswered(history)) {
+  // 规则3：对齐中提议 align_qa 但 Q&A 已答 -> 执行（align_arch 仅认真实发问，避免 @某人闲聊误触发）
+  if (
+    action === 'align_qa'
+    && (state === 'align_qa' || state === 'align_arch')
+    && history
+    && qaAlreadyAnswered(history, state === 'align_arch')
+  ) {
     return { redirect: 'execute' }
   }
   return null
 }
 
 /** 规则3 判定：在最新架构师方案之后，是否有 Agent 提问且用户在最后一条提问后回答过 */
-function qaAlreadyAnswered(history: HistoryEntry[]): boolean {
+function qaAlreadyAnswered(history: HistoryEntry[], requireQuestionMark = false): boolean {
   const lastArchitectIdx = history.reduce(
     (last, m, i) => (m.role === 'agent' && m.agentId === '架构师') ? i : last,
     -1,
   )
   const scope = lastArchitectIdx >= 0 ? history.slice(lastArchitectIdx + 1) : history
-  const agentQuestions = scope.filter(
-    m => m.role === 'agent' && m.agentId && m.agentId !== '产品经理' && m.agentId !== '架构师'
-  )
+  const isAgentQuestion = (m: HistoryEntry) =>
+    m.role === 'agent'
+    && Boolean(m.agentId)
+    && m.agentId !== '产品经理'
+    && m.agentId !== '架构师'
+    && (!requireQuestionMark || /[？?]/.test(m.rawContent || ''))
+  const agentQuestions = scope.filter(isAgentQuestion)
   if (agentQuestions.length === 0) return false
-  const lastAgentQuestionIdx = scope.reduce((last, m, i) =>
-    (m.role === 'agent' && m.agentId && m.agentId !== '产品经理' && m.agentId !== '架构师') ? i : last, -1)
+  const lastAgentQuestionIdx = scope.reduce((last, m, i) => (isAgentQuestion(m) ? i : last), -1)
   const userAnswersAfter = scope.slice(lastAgentQuestionIdx + 1).filter(m => m.role === 'user')
   return userAnswersAfter.length > 0
 }

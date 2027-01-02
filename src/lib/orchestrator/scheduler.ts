@@ -77,7 +77,12 @@ function normalizeOverlapPath(file: string): string {
   return file.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase()
 }
 
-export function enforceFileOverlap(tasks: ScheduledTask[]): ScheduledTask[] {
+export interface EnforceFileOverlapOptions {
+  /** Task IDs that are already completed/fixed and must never receive newly injected dependencies. */
+  fixedTaskIds?: ReadonlySet<string>
+}
+
+export function enforceFileOverlap(tasks: ScheduledTask[], opts?: EnforceFileOverlapOptions): ScheduledTask[] {
   if (tasks.length <= 1) return tasks
 
   // Compute real topological batches first so overlap ordering follows existing DAG order
@@ -97,20 +102,29 @@ export function enforceFileOverlap(tasks: ScheduledTask[]): ScheduledTask[] {
   }
 
   const taskMap = new Map(tasks.map(t => [t.id, t]))
+  const fixed = opts?.fixedTaskIds
 
   // For each file with overlapping tasks, inject serial dependencies
   let changed = false
   for (const [, taskIds] of fileToTasks) {
     if (taskIds.length <= 1) continue
 
-    // Sort by batch number
+    // Fixed (already completed) tasks always precede pending tasks so multi-round
+    // reuse never wires an earlier completed task to depend backwards on a new task.
     const sorted = taskIds
       .map(id => taskMap.get(id)!)
-      .sort((a, b) => a.batch - b.batch)
+      .sort((a, b) => {
+        const af = fixed?.has(a.id) ? 0 : 1
+        const bf = fixed?.has(b.id) ? 0 : 1
+        if (af !== bf) return af - bf
+        return a.batch - b.batch
+      })
 
     for (let i = 1; i < sorted.length; i++) {
       const prev = sorted[i - 1]
       const curr = sorted[i]
+
+      if (fixed?.has(curr.id)) continue
 
       // Skip if already depends (directly or transitively)
       if (dependsOn(curr.id, prev.id, taskMap)) continue

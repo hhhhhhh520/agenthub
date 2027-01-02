@@ -55,15 +55,32 @@ export function computePostFileLineCounts(
   return counts
 }
 
-/** Extract the latest persisted `code_review` result from `Task.trace`, if present. */
-export function parseLatestCodeReview(traceRaw: string | null | undefined): IndependentReviewResult | null {
+/**
+ * Extract the latest persisted `code_review` result from `Task.trace` for the
+ * current attempt/commit. Stops at attempt-reset boundaries (`redo`/`correction`/`start`)
+ * and rejects mismatched `commitSha` so stale verdicts from prior attempts never leak.
+ */
+export function parseLatestCodeReview(
+  traceRaw: string | null | undefined,
+  expectedCommitSha?: string | null,
+): IndependentReviewResult | null {
   if (!traceRaw) return null
   try {
     const entries = JSON.parse(traceRaw) as Array<Record<string, unknown>>
     if (!Array.isArray(entries)) return null
     for (let i = entries.length - 1; i >= 0; i--) {
       const entry = entries[i]
-      if (entry?.event !== 'code_review') continue
+      const ev = entry?.event
+      if (ev === 'redo' || ev === 'correction' || ev === 'start') {
+        return null
+      }
+      if (ev === 'review' && expectedCommitSha && typeof entry.commitSha === 'string' && entry.commitSha !== expectedCommitSha) {
+        return null
+      }
+      if (ev !== 'code_review') continue
+      if (expectedCommitSha && typeof entry.commitSha === 'string' && entry.commitSha !== expectedCommitSha) {
+        return null
+      }
       const review = entry.codeReview as Partial<IndependentReviewResult> | undefined
       if (!review || typeof review.summary !== 'string') continue
       const verdict = review.verdict === 'approve' || review.verdict === 'request_changes' || review.verdict === 'comment'
@@ -192,6 +209,8 @@ export interface RunIndependentCodeReviewInput {
   diff: string
   staticReport: DiffReviewReport
   workDir: string
+  /** Optional commit SHA bound to this review verdict so Redo/Correction invalidates stale caches. */
+  commitSha?: string
   /** Optional custom runner for deterministic tests (skips real ACP spawn). */
   agentRunner?: (prompt: string) => Promise<{ result: string; reviewerName?: string }>
 }
@@ -266,6 +285,7 @@ export async function runIndependentCodeReview(
         ts: parsed.reviewedAt,
         event: 'code_review',
         message: `[独立审阅:${parsed.verdict}] ${parsed.summary}`,
+        ...(input.commitSha ? { commitSha: input.commitSha } : {}),
         codeReview: parsed,
       })
       await prisma.task.updateMany({

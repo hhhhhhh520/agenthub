@@ -150,11 +150,41 @@ export function findLastUserIndex(messages: PlanMessageLike[]): number {
 }
 
 /**
+ * Scope message history to the current planning round by slicing after the most
+ * recent `[PLAN_APPROVED]` marker whenever a subsequent substantive user message
+ * exists (prevents Round 1 requirements / PM summaries from polluting Round 2).
+ */
+export function sliceHistorySinceLastApproval(
+  history: PlanMessageLike[],
+  currentMessage?: string,
+): PlanMessageLike[] {
+  let lastApprovalIdx = -1
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i]
+    if (m.role === 'system' && m.rawContent.startsWith(PLAN_APPROVAL_PREFIX)) {
+      lastApprovalIdx = i
+      break
+    }
+  }
+  if (lastApprovalIdx < 0) return history
+  const tail = history.slice(lastApprovalIdx + 1)
+  const hasSubstantiveUserInTail = tail.some(
+    m => m.role === 'user' && !isSteerMessage(m.rawContent) && !isExplicitPlanApproval(m.rawContent) && m.rawContent.trim().length > 0,
+  )
+  const trimmedCurrent = (currentMessage || '').trim()
+  const hasSubstantiveCurrent = Boolean(
+    trimmedCurrent && !isSteerMessage(trimmedCurrent) && !isExplicitPlanApproval(trimmedCurrent),
+  )
+  return hasSubstantiveUserInTail || hasSubstantiveCurrent ? tail : history
+}
+
+/**
  * Build the structured requirement text passed to the architect planner so that:
  * - Single-turn initial plans pass the original user message unchanged.
  * - `align_pm -> align_decompose` includes the original requirement, PM's summary, and user's answers.
  * - `align_arch -> align_decompose` includes revision feedback from the user's latest message.
  * - `done -> align_decompose` focuses on the new requirement in `currentMessage` instead of turn 1.
+ * - Multi-round sessions scope after the last `[PLAN_APPROVED]` boundary so Round 1 never pollutes Round 2.
  * - Mid-flight steer notes (`[运行中插话]`) are never confused with requirement messages.
  */
 export function buildArchitectRequestContext(params: {
@@ -165,7 +195,8 @@ export function buildArchitectRequestContext(params: {
 }): string {
   const { history, currentMessage, isReplan, sourcePhase } = params
   const trimmedCurrent = currentMessage.trim()
-  const userMsgs = history.filter(m => m.role === 'user' && !isSteerMessage(m.rawContent) && m.rawContent.trim().length > 0)
+  const scopedHistory = sliceHistorySinceLastApproval(history, trimmedCurrent)
+  const userMsgs = scopedHistory.filter(m => m.role === 'user' && !isSteerMessage(m.rawContent) && m.rawContent.trim().length > 0)
 
   if (sourcePhase === 'done' && trimmedCurrent) {
     return trimmedCurrent
@@ -184,8 +215,8 @@ export function buildArchitectRequestContext(params: {
   const firstUser = userMsgs[0]?.rawContent.trim() || trimmedCurrent
   if (!firstUser) return trimmedCurrent
 
-  // Find latest PM confirmation message (if any)
-  const latestPm = [...history]
+  // Find latest PM confirmation message within this round (if any)
+  const latestPm = [...scopedHistory]
     .reverse()
     .find(m => m.role === 'agent' && m.agentId === '产品经理' && m.rawContent.trim().length > 0)
 
@@ -257,17 +288,38 @@ export const MAX_REPLAN_ROUNDS = 3
 
 export interface ReplanHistoryEntry {
   role: string
+  agentId?: string | null
   rawContent: unknown
 }
 
-/** 数连续 [REPLAN] 轮数：倒序走历史，首个非 [REPLAN] 的 orchestrator 消息即停。 */
+/**
+ * 数连续 [REPLAN] 轮数：倒序走历史，遇到成功产出的架构师计划消息、计划审批记录
+ * 或首个非 [REPLAN] 的 orchestrator 消息即停并归零，避免跨轮永久累计。
+ */
 export function countConsecutiveReplans(history: ReplanHistoryEntry[]): number {
   let n = 0
   for (let i = history.length - 1; i >= 0; i--) {
     const m = history[i]
+    const raw = typeof m.rawContent === 'string' ? m.rawContent : ''
+    if (m.role === 'agent' && m.agentId === '架构师') break
+    if (m.role === 'system' && raw.startsWith(PLAN_APPROVAL_PREFIX)) break
     if (m.role !== 'orchestrator') continue
-    if (typeof m.rawContent === 'string' && m.rawContent.startsWith('[REPLAN]')) n++
+    if (raw.startsWith('[REPLAN]')) n++
     else break
   }
   return n
+}
+
+/** 判断上一次规划结果是否为失败重拆（成功产出的架构师方案或计划审批会将其重置为 false）。 */
+export function isLastPlanningOutcomeReplan(history: ReplanHistoryEntry[]): boolean {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i]
+    const raw = typeof m.rawContent === 'string' ? m.rawContent : ''
+    if (m.role === 'agent' && m.agentId === '架构师') return false
+    if (m.role === 'system' && raw.startsWith(PLAN_APPROVAL_PREFIX)) return false
+    if (m.role === 'orchestrator') {
+      return raw.startsWith('[REPLAN]') || raw.startsWith('[REPLAN-EXHAUSTED]')
+    }
+  }
+  return false
 }

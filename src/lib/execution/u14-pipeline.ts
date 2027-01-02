@@ -20,8 +20,9 @@ import {
   readMeta,
   writeMeta,
 } from '@/lib/u14/workspace'
+import { syncIntegrationWithProjectDir } from '@/lib/u14/workspace-sync'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
-import { parseReviewState } from '@/lib/u14/review'
+import { isDependencySatisfied, parseReviewState } from '@/lib/u14/review'
 import {
   getExecutionDeadlineMs,
   getWorkspaceRoot,
@@ -92,7 +93,37 @@ export async function handleExecutionU14(
     return
   }
 
-  const scheduled = tasks.map(t => ({
+  // Multi-round reuse (P0-7): when starting a fresh round with no unaccepted
+  // completed reviews or active batch, sync integration/accepted with live projectDir
+  // so Round 2 sees manual edits / branch switches without false ACCEPT_CONFLICT.
+  const hasUnacceptedCompleted = tasks.some(
+    t => t.status === 'completed'
+      && !isDependencySatisfied(parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })),
+  )
+  if (!hasUnacceptedCompleted && !initialMeta.activeBatch && tasks.some(t => t.status === 'pending')) {
+    try {
+      syncIntegrationWithProjectDir({ sessionId, projectDir, workspaceRoot })
+    } catch (syncErr) {
+      console.warn('[u14] 多轮工作区基线同步失败（沿用现有快照继续）:', syncErr instanceof Error ? syncErr.message : String(syncErr))
+    }
+  }
+
+  // Multi-round overlap serialization (P0-8):
+  // - Exclude failed/blocked historical tasks (never deadlock Round 2 on a rejected Round 1 task)
+  // - Exclude already accepted/not_applicable completed tasks (already merged into integration/accepted)
+  // - Keep unaccepted completed tasks as `fixedTaskIds` so new pending tasks serialize AFTER them,
+  //   never mutating an earlier completed task's dependencies backwards.
+  const fixedCompletedIds = new Set<string>()
+  const overlapCandidates = tasks.filter(t => {
+    if (t.status === 'failed' || t.status === 'blocked') return false
+    if (t.status === 'completed') {
+      const review = parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })
+      if (isDependencySatisfied(review)) return false
+      fixedCompletedIds.add(t.id)
+    }
+    return true
+  })
+  const scheduled = overlapCandidates.map(t => ({
     id: t.id,
     description: t.description,
     assignedAgent: agents.find(a => a.id === t.assignedAgentId)?.name || '',
@@ -100,8 +131,9 @@ export async function handleExecutionU14(
     declaredFiles: parseList(t.declaredFiles),
     batch: 0,
   }))
-  enforceFileOverlap(scheduled)
+  enforceFileOverlap(scheduled, { fixedTaskIds: fixedCompletedIds })
   for (const st of scheduled) {
+    if (fixedCompletedIds.has(st.id)) continue
     const task = tasks.find(t => t.id === st.id)
     const next = JSON.stringify(st.dependencies)
     if (task && task.dependencies !== next) {

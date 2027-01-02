@@ -43,8 +43,11 @@ import {
   buildPlanId,
   buildVerifyDescription,
   countConsecutiveReplans,
+  findApprovalRecordIndex,
+  findPlanMessageIndex,
   formatPlanMessage,
   isCodeTask,
+  isLastPlanningOutcomeReplan,
   sendStopped,
   toScheduledTask,
   type RecoveryTask,
@@ -65,9 +68,7 @@ export async function handleArchitectPlan(
     return false
   }
   const history = await prisma.message.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' } })
-  const lastOrch = [...history].reverse().find(m => m.role === 'orchestrator')
-  const lastOrchText = String(lastOrch?.rawContent ?? '')
-  const isReplan = lastOrch?.role === 'orchestrator' && (lastOrchText.startsWith('[REPLAN]') || lastOrchText.startsWith('[REPLAN-EXHAUSTED]'))
+  const isReplan = isLastPlanningOutcomeReplan(history)
 
   if (countConsecutiveReplans(history) >= MAX_REPLAN_ROUNDS) {
     await prisma.message.create({ data: { role: 'orchestrator', rawContent: `[REPLAN-EXHAUSTED]连续 ${MAX_REPLAN_ROUNDS} 次未能生成有效任务方案（需求可能超出当前能力或模型不稳定），请手动指定任务分工，或换个说法/模型后重试`, sessionId } })
@@ -380,19 +381,27 @@ export async function handleArchitectPlan(
     }
 
     await prisma.$transaction(async (tx) => {
-      // When replanning during alignment (before any task has executed), clear stale
-      // unapproved pending tasks so old draft tasks don't accumulate alongside the new plan.
+      // When replanning during alignment (Round 1 OR Round 2+ before approval), clear
+      // stale unapproved pending draft tasks so old drafts don't accumulate alongside
+      // the new plan, while preserving completed/failed tasks from prior rounds.
       if (typeof tx.task.findMany === 'function' && typeof tx.task.deleteMany === 'function') {
         const existingInSession = await tx.task.findMany({
           where: { sessionId },
           select: { id: true, status: true },
         })
-        if (
-          Array.isArray(existingInSession)
-          && existingInSession.length > 0
-          && existingInSession.every(t => t.status === 'pending')
-        ) {
-          await tx.task.deleteMany({ where: { sessionId, status: 'pending' } })
+        if (Array.isArray(existingInSession) && existingInSession.length > 0) {
+          const hasPending = existingInSession.some(t => t.status === 'pending')
+          const hasActive = existingInSession.some(t => t.status === 'in_progress' || t.status === 'reviewing')
+          if (hasPending && !hasActive) {
+            const allPending = existingInSession.every(t => t.status === 'pending')
+            const existingPlanId = buildPlanId(existingInSession.map(t => t.id))
+            const planIdx = findPlanMessageIndex(history, existingPlanId)
+            const approvalIdx = findApprovalRecordIndex(history, existingPlanId)
+            const isUnapprovedDraft = allPending || approvalIdx < 0 || (planIdx >= 0 && approvalIdx < planIdx)
+            if (isUnapprovedDraft) {
+              await tx.task.deleteMany({ where: { sessionId, status: 'pending' } })
+            }
+          }
         }
       }
 
@@ -414,7 +423,14 @@ export async function handleArchitectPlan(
       }
 
       if (codeTasks.length > 0) {
-        const existingVerify = await tx.task.findFirst({ where: { sessionId, id: { startsWith: 'verify-' } } })
+        const existingVerify = await tx.task.findFirst({
+          where: {
+            sessionId,
+            id: { startsWith: 'verify-' },
+            status: { in: ['pending', 'failed', 'blocked'] },
+          },
+          orderBy: { createdAt: 'desc' },
+        })
         const createVerify = (tasks: ScheduledTask[]) =>
           tx.task.create({
             data: {

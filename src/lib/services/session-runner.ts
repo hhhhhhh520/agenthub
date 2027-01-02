@@ -9,12 +9,30 @@
  *   `releaseLock()` in `finally` even if the client disconnects, times out, or
  *   reloads mid-run.
  */
-import { clearSessionCancel, isSessionCancelled, pruneIdleCancelSignal } from '@/lib/cancellation'
+import * as cancellation from '@/lib/cancellation'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
-import { isSessionLocked } from '@/lib/session-lock'
+import * as sessionLock from '@/lib/session-lock'
 import { processRegistry } from '@/lib/adapter/process-registry'
 import { createEventLogger, type EventLogger } from './event-log'
 import { sessionEventBus, type SessionBusEvent } from './session-event-bus'
+
+function safeIsSessionLocked(sessionId: string): boolean {
+  try {
+    const fn = (sessionLock as { isSessionLocked?: (id: string) => boolean }).isSessionLocked
+    return typeof fn === 'function' ? fn(sessionId) : false
+  } catch {
+    return false
+  }
+}
+
+function safePruneIdleCancelSignal(sessionId: string): void {
+  try {
+    const fn = (cancellation as { pruneIdleCancelSignal?: (id: string) => void }).pruneIdleCancelSignal
+    if (typeof fn === 'function') fn(sessionId)
+  } catch {
+    // Partial test mocks may omit pruneIdleCancelSignal
+  }
+}
 
 export type SessionRunStatus = 'running' | 'completed' | 'failed' | 'cancelled'
 
@@ -100,9 +118,9 @@ export function startSessionRun(params: StartSessionRunParams): SessionRunHandle
         },
       })
       await execute(eventLogger.sendEvent)
-      status = isSessionCancelled(sessionId) ? 'cancelled' : 'completed'
+      status = cancellation.isSessionCancelled(sessionId) ? 'cancelled' : 'completed'
     } catch (error) {
-      if (isSessionCancelled(sessionId)) {
+      if (cancellation.isSessionCancelled(sessionId)) {
         status = 'cancelled'
         const stopped = '执行已停止'
         if (eventLogger) {
@@ -138,14 +156,14 @@ export function startSessionRun(params: StartSessionRunParams): SessionRunHandle
       // If a /stop returned 202 while an acceptance command or long cleanup was finishing,
       // clear the sticky cancel flag ONLY once the session lock is genuinely idle (no queued
       // waiter took ownership via releaseLock handoff), no processes linger, and no DELETE is active.
-      const fullyIdle = !isSessionLocked(sessionId)
+      const fullyIdle = !safeIsSessionLocked(sessionId)
         && !isSessionDeleting(sessionId)
         && !processRegistry?.hasTrackedProcessByOwnerSession?.(sessionId)
       if (fullyIdle) {
-        if (isSessionCancelled(sessionId)) {
-          clearSessionCancel(sessionId)
+        if (cancellation.isSessionCancelled(sessionId)) {
+          cancellation.clearSessionCancel(sessionId)
         } else {
-          pruneIdleCancelSignal(sessionId)
+          safePruneIdleCancelSignal(sessionId)
         }
       }
     }

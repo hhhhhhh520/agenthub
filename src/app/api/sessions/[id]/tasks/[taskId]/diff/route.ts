@@ -56,7 +56,7 @@ export async function GET(
     files: diff.files,
     postFileLineCounts,
   })
-  const aiReview = parseLatestCodeReview(task.trace)
+  const aiReview = parseLatestCodeReview(task.trace, review.commitSha)
   return NextResponse.json({
     ...diff,
     review,

@@ -10,7 +10,7 @@ import { transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
 import type { AgentConfig } from '@/lib/adapter/types'
 import type { SendEvent } from '../review'
-import { sendStopped } from './plan-protocol'
+import { sendStopped, sliceHistorySinceLastApproval } from './plan-protocol'
 import { resolveAlignmentWorkDir } from './work-dir'
 import { transitionToExecution } from './execution-entry'
 
@@ -70,16 +70,17 @@ export async function handleAgentQA(
   }
 
   const history = await prisma.message.findMany({ where: { sessionId }, orderBy: { createdAt: 'asc' } })
-  const originalRequest = history.find(m => m.role === 'user')?.rawContent || ''
-  const architectPlan = [...history].reverse().find(m => m.agentId === '架构师')?.rawContent || ''
+  const scopedHistory = sliceHistorySinceLastApproval(history)
+  const originalRequest = scopedHistory.find(m => m.role === 'user')?.rawContent || ''
+  const architectPlan = [...scopedHistory].reverse().find(m => m.agentId === '架构师')?.rawContent || ''
 
-  // Only ask agents that actually have tasks assigned in this session; avoids
-  // cold-starting idle members (e.g. UI 设计师 / 产品经理) for zero value.
+  // Only ask agents that actually have pending tasks in this round; avoids
+  // cold-starting idle members or Round 1 completed-task agents for zero value.
   let qaAgents = agents
   if (typeof prisma.task?.findMany === 'function') {
     try {
       const assignedTasks = await prisma.task.findMany({
-        where: { sessionId },
+        where: { sessionId, status: 'pending' },
         select: { assignedAgentId: true },
       })
       const assignedIds = new Set(
@@ -110,7 +111,7 @@ export async function handleAgentQA(
         const member = await prisma.sessionMember.findUnique({
           where: { sessionId_agentId: { sessionId, agentId: agent.id } },
         })
-        const { result } = await executeSingleAgent(
+        const { result, sessionId: cliSessionId } = await executeSingleAgent(
           { name: agent.name, systemPrompt: agent.systemPrompt, platform: agent.platform, model: agent.model, baseUrl: agent.baseUrl, apiKey: agent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: agent.id, tools: agent.tools, sessionId: member?.cliSessionId || undefined },
           prompt,
           '',
@@ -118,6 +119,16 @@ export async function handleAgentQA(
           sessionId,
           workDir,
         )
+        if (cliSessionId && member && cliSessionId !== member.cliSessionId && typeof prisma.sessionMember?.update === 'function') {
+          try {
+            await prisma.sessionMember.update({
+              where: { sessionId_agentId: { sessionId, agentId: agent.id } },
+              data: { cliSessionId },
+            })
+          } catch {
+            // Best-effort CLI session persistence
+          }
+        }
         return { agent, response: result }
       } catch (err) {
         if (isSessionCancelled(sessionId)) {
@@ -154,8 +165,8 @@ export async function handleAgentQA(
 
   if (questions.length > 0) {
     for (const q of questions) {
-      await prisma.message.create({ data: { role: 'agent', rawContent: q.content, sessionId, agentId: q.agentName } })
-      sendEvent({ agentId: q.agentName, type: 'done', content: q.content })
+      const savedMsg = await prisma.message.create({ data: { role: 'agent', rawContent: q.content, sessionId, agentId: q.agentName } })
+      sendEvent({ agentId: q.agentName, type: 'done', content: q.content, messageId: savedMsg?.id })
     }
     sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'agent_qa' })
   } else {

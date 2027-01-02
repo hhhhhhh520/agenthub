@@ -482,6 +482,13 @@ export async function rollbackTask(sessionId: string, taskId: string, opts: { ca
     git(['-C', paths.integration, 'checkout', '-B', 'accepted', meta.baselineSha])
     const remaining = meta.acceptedOrder.filter(id => !affectedIds.includes(id))
     for (const id of remaining) {
+      if (id.startsWith('sync:')) {
+        const syncSha = id.slice('sync:'.length)
+        if (/^[0-9a-f]{7,64}$/i.test(syncSha)) {
+          cherryPickCommitOrRange(paths.integration, syncSha, undefined, 'project sync', git)
+        }
+        continue
+      }
       const row = all.find(t => t.id === id)
       const r = row ? parseReviewState(row.trace, { hasWorkspace: !!row.workspacePath }) : null
       if (r?.commitSha && (!r.baseSha || r.commitSha.toLowerCase() !== r.baseSha.toLowerCase())) {

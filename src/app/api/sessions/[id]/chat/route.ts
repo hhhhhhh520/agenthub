@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db'
-import { executeSingleAgent } from '@/lib/orchestrator'
+import { executeSingleAgent, getOrchestratorAgent } from '@/lib/orchestrator'
 import { acquireSessionLock } from '@/lib/session-lock'
 import { handleOrchestratorDecision, handleMentionAllDiscussion, handleDirectAgentChat } from '@/lib/services/chat-router'
 import { sessionEventBus } from '@/lib/services/session-event-bus'
@@ -273,6 +273,7 @@ export async function POST(
                 })
               } else {
                 const agent = original.agentId ? existingAgents.find(a => a.name === original.agentId) : null
+                const orchFallback = !agent ? await getOrchestratorAgent() : null
                 const agentName = agent?.name || 'orchestrator'
                 sendEvent({ agentId: agentName, type: 'status', content: '重新生成中...' })
 
@@ -292,7 +293,18 @@ export async function POST(
                   : original.attachments) as TaskAttachment[]
 
                 const { result } = await executeSingleAgent(
-                  { id: agent?.id, name: agentName, systemPrompt: agent?.systemPrompt || '', platform: agent?.platform || 'claude-code', model: agent?.model || undefined, baseUrl: agent?.baseUrl, apiKey: agent?.apiKey, tools: agent?.tools, workDir: directWorkDir, permissionMode },
+                  {
+                    id: agent?.id ?? orchFallback?.id,
+                    name: agentName,
+                    systemPrompt: agent?.systemPrompt || '',
+                    platform: agent?.platform || orchFallback?.platform || 'claude-code',
+                    model: agent?.model || orchFallback?.model || undefined,
+                    baseUrl: agent?.baseUrl || orchFallback?.baseUrl || undefined,
+                    apiKey: agent?.apiKey || orchFallback?.apiKey || undefined,
+                    tools: agent?.tools,
+                    workDir: directWorkDir,
+                    permissionMode,
+                  },
                   resolvedInput.prompt,
                   resolvedInput.context,
                   (agentId, chunk) => sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data }),
