@@ -243,8 +243,10 @@ describe('Zero-Mock Chaos Matrix & Global Invariants (S1–S12)', () => {
       expect(remaining, 'INV-2b tasksDir empty when all tasks settled').toEqual([])
     }
 
-    const activeCount = processRegistry.getActiveCountForSession?.(sessionId) ?? 0
-    expect(activeCount, 'INV-2c 0 lingering ProcessRegistry entries').toBe(0)
+    expect(
+      processRegistry.hasTrackedProcessByOwnerSession(sessionId),
+      'INV-2c 0 lingering ProcessRegistry entries',
+    ).toBe(false)
   }
 
   beforeAll(async () => {
