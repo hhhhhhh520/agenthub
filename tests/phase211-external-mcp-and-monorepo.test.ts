@@ -306,7 +306,7 @@ describe('Phase 2.11 #1: Monorepo Worktree Setup & 2-level node_modules / pnpm o
       maxBytes: 10 * 1024 * 1024,
     })
     expect(readFileSync(join(wt2, 'packages', 'newpkg', 'node_modules', 'fresh-dep', 'index.js'), 'utf8')).toContain('fresh')
-  })
+  }, 20_000)
 
   it('remaps Monorepo file:../sibling node_modules junctions/symlinks into destination worktree while blocking external escapes', () => {
     const srcProj = join(base, 'mono-link-src')

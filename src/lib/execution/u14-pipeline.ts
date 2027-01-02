@@ -8,6 +8,8 @@
  * - `verification-rollback.ts`: targeted cross-stack verification & 2B blocked rollback
  */
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { prisma } from '@/lib/db'
 import type { PriorTaskMeta } from '@/lib/orchestrator'
 import { enforceFileOverlap } from '@/lib/orchestrator/scheduler'
@@ -20,6 +22,7 @@ import {
   readMeta,
   writeMeta,
 } from '@/lib/u14/workspace'
+import { getWorkspacePaths } from '@/lib/u14/paths'
 import { syncIntegrationWithProjectDir } from '@/lib/u14/workspace-sync'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
 import { isDependencySatisfied, parseReviewState } from '@/lib/u14/review'
@@ -34,7 +37,7 @@ import {
   type QueueRunStatus,
 } from '@/lib/contracts/execution-queue'
 import { expirePendingSteerNotes } from '@/lib/contracts/session-steer'
-import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
+import { evaluateSystemVerification, isVerificationTaskId } from '@/lib/contracts/verification-spec'
 import { enforceSystemVerification } from '@/lib/execution/verification-gate'
 import { notifySessionExecutionOutcome } from '@/lib/services/webhook-dispatch'
 import { invalidateCliSession } from '@/lib/services/cli-session'
@@ -95,13 +98,36 @@ export async function handleExecutionU14(
   }
 
   // Multi-round reuse (P0-7): when starting a fresh round with no unaccepted
-  // completed reviews or active batch, sync integration/accepted with live projectDir
-  // so Round 2 sees manual edits / branch switches without false ACCEPT_CONFLICT.
+  // completed reviews or active batch, sweep any leftover worktrees of already-
+  // settled tasks (e.g. legacy verify-* / not_applicable) and sync
+  // integration/accepted with live projectDir so Round 2 sees manual edits /
+  // branch switches without false ACCEPT_CONFLICT.
   const hasUnacceptedCompleted = tasks.some(
     t => t.status === 'completed'
       && !isDependencySatisfied(parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })),
   )
   if (!hasUnacceptedCompleted && !initialMeta.activeBatch && tasks.some(t => t.status === 'pending')) {
+    const tasksDir = (() => {
+      try { return getWorkspacePaths(sessionId, workspaceRoot)?.tasksDir ?? null } catch { return null }
+    })()
+    for (const t of tasks) {
+      const rev = parseReviewState(t.trace, { hasWorkspace: !!t.workspacePath })
+      const isSettled = rev?.status === 'accepted'
+        || rev?.status === 'rejected'
+        || rev?.status === 'rolled_back'
+        || rev?.status === 'not_applicable'
+        || (t.status === 'failed' && isVerificationTaskId(t.id))
+      if (!isSettled) continue
+      const dirExists = tasksDir ? existsSync(join(tasksDir, t.id)) : false
+      if (!t.workspacePath && !dirExists) continue
+      try {
+        const cleanup = await destroyTaskWorkspace({ sessionId, taskId: t.id, workspaceRoot, retryDelaysMs: [100, 300] })
+        if (cleanup.ok || cleanup.slotFreed) {
+          await prisma.task.updateMany({ where: { id: t.id }, data: { workspacePath: null } })
+          t.workspacePath = null
+        }
+      } catch { /* best effort before sync */ }
+    }
     try {
       syncIntegrationWithProjectDir({ sessionId, projectDir, workspaceRoot })
     } catch (syncErr) {
@@ -114,6 +140,8 @@ export async function handleExecutionU14(
   // - Exclude already accepted/not_applicable completed tasks (already merged into integration/accepted)
   // - Keep unaccepted completed tasks as `fixedTaskIds` so new pending tasks serialize AFTER them,
   //   never mutating an earlier completed task's dependencies backwards.
+  // - Strip dependencies outside `overlapCandidates` before `enforceFileOverlap` (topologicalSort)
+  //   so Redo/Resume of tasks depending on already-accepted upstreams never crashes, then restore them.
   const fixedCompletedIds = new Set<string>()
   const overlapCandidates = tasks.filter(t => {
     if (t.status === 'failed' || t.status === 'blocked') return false
@@ -124,19 +152,30 @@ export async function handleExecutionU14(
     }
     return true
   })
-  const scheduled = overlapCandidates.map(t => ({
-    id: t.id,
-    description: t.description,
-    assignedAgent: agents.find(a => a.id === t.assignedAgentId)?.name || '',
-    dependencies: parseList(t.dependencies),
-    declaredFiles: parseList(t.declaredFiles),
-    batch: 0,
-  }))
+  const candidateIds = new Set(overlapCandidates.map(t => t.id))
+  const externalDepsByTaskId = new Map<string, string[]>()
+  const scheduled = overlapCandidates.map(t => {
+    const allDeps = parseList(t.dependencies)
+    const externalDeps = allDeps.filter(dep => !candidateIds.has(dep))
+    if (externalDeps.length > 0) externalDepsByTaskId.set(t.id, externalDeps)
+    return {
+      id: t.id,
+      description: t.description,
+      assignedAgent: agents.find(a => a.id === t.assignedAgentId)?.name || '',
+      dependencies: allDeps.filter(dep => candidateIds.has(dep)),
+      declaredFiles: parseList(t.declaredFiles),
+      batch: 0,
+    }
+  })
   enforceFileOverlap(scheduled, { fixedTaskIds: fixedCompletedIds })
   for (const st of scheduled) {
     if (fixedCompletedIds.has(st.id)) continue
     const task = tasks.find(t => t.id === st.id)
-    const next = JSON.stringify(st.dependencies)
+    const externalDeps = externalDepsByTaskId.get(st.id) ?? []
+    const mergedDeps = externalDeps.length > 0
+      ? Array.from(new Set([...externalDeps, ...st.dependencies]))
+      : st.dependencies
+    const next = JSON.stringify(mergedDeps)
     if (task && task.dependencies !== next) {
       await prisma.task.update({ where: { id: task.id }, data: { dependencies: next } })
       task.dependencies = next
@@ -186,7 +225,9 @@ export async function handleExecutionU14(
         lastError,
         workspaceRoot,
       })
-      expirePendingSteerNotes(sessionId, workspaceRoot)
+      if (status === 'completed') {
+        expirePendingSteerNotes(sessionId, workspaceRoot)
+      }
     } catch { /* best effort */ }
     const duplicateBudgetAlert = status === 'budget_exceeded' && priorQueueStatus === 'budget_exceeded'
     if (status !== 'cancelled' && status !== 'interrupted' && !duplicateBudgetAlert) {

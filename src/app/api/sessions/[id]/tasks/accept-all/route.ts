@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { isSessionCancelled } from '@/lib/cancellation'
 import { acquireSessionLock } from '@/lib/session-lock'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
 import { ReviewActionError } from '@/lib/u14/actions'
@@ -16,6 +17,7 @@ function mapReviewErrorStatus(code: string): number {
     || code === 'BRANCH_EXISTS'
     || code === 'NOT_A_GIT_REPO'
     || code === 'NOTHING_TO_ACCEPT'
+    || code === 'REVIEW_NOT_READY'
   ) {
     return 409
   }
@@ -53,6 +55,9 @@ export async function POST(
   if (isSessionDeleting(sessionId)) {
     return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能合入任务' }, { status: 409 })
   }
+  if (isSessionCancelled(sessionId)) {
+    return NextResponse.json({ error: 'SESSION_STOPPING', message: '会话正在停止，请稍后再合入' }, { status: 409 })
+  }
 
   let body: Record<string, unknown> = {}
   try {
@@ -73,6 +78,7 @@ export async function POST(
   const commitMessage = typeof body.commitMessage === 'string' ? body.commitMessage : undefined
   const prTitle = typeof body.prTitle === 'string' ? body.prTitle : undefined
   const force = body.force === true
+  const allowEarlyAccept = body.allowEarlyAccept === true
   const createPr = body.createPr === true
 
   for (const field of [branchName, commitMessage, prTitle]) {
@@ -95,11 +101,15 @@ export async function POST(
     if (isSessionDeleting(sessionId)) {
       return NextResponse.json({ error: 'SESSION_DELETING', message: '会话正在删除，不能合入任务' }, { status: 409 })
     }
+    if (isSessionCancelled(sessionId)) {
+      return NextResponse.json({ error: 'SESSION_STOPPING', message: '会话正在停止，请稍后再合入' }, { status: 409 })
+    }
     const result = await acceptAllTasks(sessionId, {
       branchMode,
       branchName,
       commitMessage,
       force,
+      allowEarlyAccept,
       createPr,
       prTitle,
     })

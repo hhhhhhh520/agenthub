@@ -8,10 +8,13 @@
  * Resets only the mismatched upstream task subset (+ downstream closure), keeping
  * healthy upstream tasks untouched.
  */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { prisma } from '@/lib/db'
 import * as cliSession from '@/lib/services/cli-session'
 import type { SendEvent } from '@/lib/services/review'
 import { destroyTaskWorkspace } from '@/lib/u14/lifecycle'
+import { getWorkspacePaths } from '@/lib/u14/paths'
 import { parseReviewState, withReviewStatus, type ReviewEvent } from '@/lib/u14/review'
 import { MAX_CORRECTION_RETRIES } from '@/lib/contracts/state-machine-spec'
 import { appendTrace } from '@/lib/contracts/task-trace'
@@ -183,7 +186,27 @@ async function finalizeWorktreeCleanupForRollback(reset: PendingDbReset): Promis
     sendEvent,
   } = input
 
-  const cleanup = await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot })
+  const alreadyCleanedNotApplicable =
+    parseReviewState(task.trace, { hasWorkspace: !!task.workspacePath })?.status === 'not_applicable'
+    && !task.workspacePath
+    && !cleanupDeferredTaskIds.has(task.id)
+    && !(() => {
+      try {
+        const p = getWorkspacePaths(sessionId, workspaceRoot)
+        return p?.tasksDir ? existsSync(join(p.tasksDir, task.id)) : false
+      } catch {
+        return false
+      }
+    })()
+  const cleanup = alreadyCleanedNotApplicable
+    ? {
+        ok: true,
+        status: 'clean' as const,
+        attempts: 0,
+        slotFreed: true,
+        error: undefined as string | undefined,
+      }
+    : await destroyTaskWorkspace({ sessionId, taskId: task.id, workspaceRoot })
   clearStructuredTaskResult(sessionId, task.id, workspaceRoot)
   clearTaskBaseSha?.(task.id)
   let finalTaskTrace = correctionTrace

@@ -140,6 +140,7 @@ export function AcceptAllDialog({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           branchMode,
+          ...(needsEarlyAcceptConfirm && confirmEarlyAccept ? { allowEarlyAccept: true } : {}),
           ...(branchMode === 'new_branch'
             ? {
                 branchName: branchName.trim(),

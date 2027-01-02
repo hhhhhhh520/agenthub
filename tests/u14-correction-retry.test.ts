@@ -208,7 +208,8 @@ describe('U14 correction retry transaction', () => {
     await handleExecutionU14('', 's1', [], event => state.events.push(event))
 
     expect(state.correctionCalls).toEqual(['code', 'code', 'code'])
-    expect(state.cleanupCalls).toEqual([])
+    // `code` keeps its worktree across incremental corrections; `verify-1` (not_applicable) RAII-cleans on completion.
+    expect(state.cleanupCalls).toEqual(['verify-1'])
     expect(state.invalidations).toEqual([])
     const codeAttempts = state.attemptDescriptions.filter(a => a.id === 'code')
     expect(codeAttempts).toHaveLength(4)

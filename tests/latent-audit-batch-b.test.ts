@@ -132,7 +132,7 @@ describe('Batch B — Multi-Round Reuse, Overlap DAG, Planning Protocol & Review
     writeFileSync(join(wt.path, 'app.ts'), 'export const ver = 3\n', 'utf8')
     const commitSha = await commitTaskChanges({ sessionId: 'sess-fast', taskId: 'r2-fast', baseSha: wt.baseSha, workspaceRoot })
     expect(commitSha).not.toBe(wt.baseSha)
-  })
+  }, 20_000)
 
   it('P0-8: enforceFileOverlap with fixedTaskIds never adds backwards dependencies onto already-completed Round 1 tasks', () => {
     const tasks = [

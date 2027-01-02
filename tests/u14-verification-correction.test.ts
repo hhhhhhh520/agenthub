@@ -196,7 +196,8 @@ describe('U14 verification-failure upstream correction', () => {
 
     expect(state.codeRuns).toBe(2)
     expect(state.verifyRuns).toBe(2)
-    expect(state.cleanupCalls).toEqual(['code', 'verify-1'])
+    // verify-1 (not_applicable) RAII-cleans on each completion; rollback cleans code without redundant verify-1 cleanup.
+    expect(state.cleanupCalls).toEqual(['verify-1', 'code', 'verify-1'])
 
     const codeAttempts = state.attemptDescriptions.filter(a => a.id === 'code')
     expect(codeAttempts).toHaveLength(2)
@@ -249,7 +250,7 @@ describe('U14 verification-failure upstream correction', () => {
     expect(runsByTask.get('e2e')).toBe(2)
     expect(runsByTask.get('verify-1')).toBe(2)
 
-    expect(state.cleanupCalls).toEqual(['fe-ui', 'e2e', 'verify-1'])
+    expect(state.cleanupCalls).toEqual(['verify-1', 'fe-ui', 'e2e', 'verify-1'])
 
     const feAttempts = state.attemptDescriptions.filter(a => a.id === 'fe-ui')
     expect(feAttempts[1].description).toContain('前端 CompareResponse 改为读取 rows 与 best_index')
@@ -287,7 +288,7 @@ describe('U14 verification-failure upstream correction', () => {
     expect(runsByTask.get('fe-ui')).toBe(2)
     expect(runsByTask.get('e2e')).toBe(2)
     expect(runsByTask.get('verify-1')).toBe(2)
-    expect(state.cleanupCalls).toEqual(['fe-ui', 'e2e', 'verify-1'])
+    expect(state.cleanupCalls).toEqual(['verify-1', 'fe-ui', 'e2e', 'verify-1'])
     expect(state.transitions).toContain('done')
   }, 15_000)
 })

@@ -632,6 +632,19 @@ export async function processBatchReviewAndCompletion(
       allResults.delete(taskId)
       task.status = 'failed'
       task.trace = failedTrace
+      if (isVerificationTaskId(taskId)) {
+        try {
+          const cleanup = await destroyTaskWorkspace({ sessionId, taskId, workspaceRoot, retryDelaysMs: [100, 300] })
+          if (cleanup.ok || cleanup.slotFreed) {
+            await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
+            task.workspacePath = null
+          } else {
+            cleanupDeferredTaskIds.add(taskId)
+          }
+        } catch {
+          cleanupDeferredTaskIds.add(taskId)
+        }
+      }
       sendEvent({ agentId: 'orchestrator', type: 'error', content: `任务 ${taskId} ${failNote}` })
       const stopReason = unroutedExternalBlocker && !repeatedSameCause
         ? 'unrouted_external_blocker'
@@ -730,6 +743,22 @@ export async function processBatchReviewAndCompletion(
       // Best-effort lesson recording
     }
     clearTaskBaseSha?.(taskId)
+    // RAII lifecycle cleanup: `not_applicable` tasks (verify-* and 0-file tasks)
+    // are never Accepted or Rejected, so release their ephemeral worktrees right away
+    // to avoid permanent disk leaks and unblocking multi-round `workspace-sync.ts`.
+    if (review.status === 'not_applicable') {
+      try {
+        const cleanup = await destroyTaskWorkspace({ sessionId, taskId, workspaceRoot, retryDelaysMs: [100, 300] })
+        if (cleanup.ok || cleanup.slotFreed) {
+          await prisma.task.updateMany({ where: { id: taskId }, data: { workspacePath: null } })
+          task.workspacePath = null
+        } else {
+          cleanupDeferredTaskIds.add(taskId)
+        }
+      } catch {
+        cleanupDeferredTaskIds.add(taskId)
+      }
+    }
     sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'completed' }) })
     } catch (err) {
       if (isSessionCancelled(sessionId)) break

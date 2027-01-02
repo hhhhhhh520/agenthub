@@ -56,6 +56,8 @@ export interface AcceptAllOptions {
   branchName?: string
   commitMessage?: string
   force?: boolean
+  /** Explicitly opt in to accepting tasks before full session/verify-* readiness passes (without bypassing file conflict checks). */
+  allowEarlyAccept?: boolean
   createPr?: boolean
   prTitle?: string
   workspaceRoot?: string
@@ -487,6 +489,17 @@ export async function acceptAllTasks(
       result: true,
     },
   }) as SessionTaskRecord[]
+
+  const readiness = evaluateSessionReviewReadiness({
+    phase: session.phase,
+    tasks: rows.map(r => ({ id: r.id, status: r.status, result: r.result })),
+  })
+  if (!readiness.isReadyToAccept && !opts.allowEarlyAccept && !opts.force) {
+    throw new ReviewActionError(
+      'REVIEW_NOT_READY',
+      readiness.warningMessage || '当前会话尚未通过全部任务与系统校验，拒绝一键合入（如确认提前合入请显式确认）',
+    )
+  }
 
   const { inputs, filesByTaskId, verificationPassed } = toPlanInputs(rows)
   const plan = planTopologicalAcceptOrder(inputs)

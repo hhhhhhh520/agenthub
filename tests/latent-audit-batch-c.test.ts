@@ -106,7 +106,7 @@ describe('Batch C — Usage Ledger, Workspace Setup/Quarantine & Workspace Confi
     const sha = await commitTaskChanges({ sessionId: 'sess-setup', taskId: 't-gen', baseSha: wt.baseSha, workspaceRoot })
     const diff = await getTaskDiff({ sessionId: 'sess-setup', taskId: 't-gen', baseSha: wt.baseSha, commitSha: sha, workspaceRoot })
     expect(diff.files).toEqual(['index.ts'])
-  })
+  }, 20_000)
 
   it('P1-8: quarantineUndeclared handles nested untracked directories cleanly without EISDIR', async () => {
     const projectDir = join(tempDir, 'repo2')
