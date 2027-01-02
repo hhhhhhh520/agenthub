@@ -698,7 +698,9 @@ describe('Zero-Mock Chaos Matrix & Global Invariants (S1–S12)', () => {
         [tb]: {
           attempts: [
             {
-              delayMs: 300,
+              // Wait long enough for sibling `ts` to spawn & enter its delay on slower CI runners
+              // so 2B rollback reliably exercises killing an active in-flight sibling.
+              delayMs: 1500,
               structuredResult: {
                 sessionId: sid,
                 payload: {
@@ -715,7 +717,7 @@ describe('Zero-Mock Chaos Matrix & Global Invariants (S1–S12)', () => {
         },
         [ts]: {
           attempts: [
-            { delayMs: 8000, writeFiles: [{ path: 'src/frontend.ts', append: true, content: 'export const S_STALE = 1\n' }] },
+            { inspectFiles: ['src/shared.ts'], delayMs: 8000, writeFiles: [{ path: 'src/frontend.ts', append: true, content: 'export const S_STALE = 1\n' }] },
             { inspectFiles: ['src/shared.ts'], writeFiles: [{ path: 'src/frontend.ts', append: true, content: 'export const S_OK = true\n' }] },
           ],
         },
