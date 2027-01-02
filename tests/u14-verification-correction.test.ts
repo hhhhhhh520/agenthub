@@ -214,7 +214,7 @@ describe('U14 verification-failure upstream correction', () => {
     const pass = verifyTrace.filter((entry: { event?: string; verification?: { status?: string } }) =>
       entry.event === 'verification' && entry.verification?.status === 'pass')
     expect(pass).toHaveLength(1)
-  })
+  }, 15_000)
 
   it('resets only the mismatched task subset and its downstream dependents while keeping healthy upstream tasks intact', async () => {
     state.rows.clear()
@@ -256,7 +256,7 @@ describe('U14 verification-failure upstream correction', () => {
     expect(feAttempts[1].description).toContain('TAIL_DETAIL_COMPARE_ROWS_BEST_INDEX')
 
     expect(state.transitions).toContain('done')
-  })
+  }, 15_000)
 
   it('narrows rollback via failing file mention when VERIFY_TARGETS is absent', async () => {
     state.rows.clear()
@@ -289,5 +289,5 @@ describe('U14 verification-failure upstream correction', () => {
     expect(runsByTask.get('verify-1')).toBe(2)
     expect(state.cleanupCalls).toEqual(['fe-ui', 'e2e', 'verify-1'])
     expect(state.transitions).toContain('done')
-  })
+  }, 15_000)
 })

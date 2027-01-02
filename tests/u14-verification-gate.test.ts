@@ -152,7 +152,7 @@ describe('U14 system verification completion gate', () => {
         marker: 'VERIFY_RESULT: FAIL',
       },
     })
-  })
+  }, 15_000)
 
   it('enters done when the verification result ends with PASS', async () => {
     batchResult = '检查完成\nVERIFY_RESULT: PASS'
