@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2027-01-01）：**195 个测试文件（193 passed / 2 skipped）/ 1,681 passed / 2 skipped**（覆盖率 Lines 86.02% / Branches 72.4% / Funcs 88.98% / Stmts 83.2%）。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2027-01-01，v0.2.0）：**197 个测试文件（195 passed / 2 skipped）/ 1,691 passed / 2 skipped**（覆盖率 Lines 85.80% / Branches 72.25% / Funcs 88.81% / Stmts 82.97%）。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -65,7 +65,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 
 - `adapter.test.ts`
 - `acp-adapter.test.ts`、`acp-agents.test.ts`、`acp-batch-wiring.test.ts`、`acp-platform.test.ts`、`child-env-sanitization.test.ts`
-- `acp-process-registry.test.ts`、`acp-close-process-tree.test.ts`、`process-tree.test.ts`
+- `acp-process-registry.test.ts`、`acp-close-process-tree.test.ts`、`process-tree.test.ts`、`posix-process-tree.test.ts`
 - `process-registry-cancel.test.ts`、`process-registry-tree-races.test.ts`
 - `permission-mode.test.ts`、`opencode-permissions.test.ts`、`opencode-provider-config.test.ts`
 - `claude-code-env.test.ts`
@@ -122,6 +122,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 U14 为唯一执行架构（原 `AGENTHUB_U14_ISOLATION=off` 已于 Wave 3 退役）；这些测试用临时目录 + 真实 git，不启动真实 CLI。
 
 - `u14-config.test.ts` — workspace 根目录、并发上限/超时钳制与 `git-shared` 模式配置
+- `u14-concurrent-pool.test.ts` — U14 事件驱动并发池（P1-3）：快任务先完成立即释放槽位启动下游/增量重试（无锁步屏障）、动态补槽守并发上限、单任务异常隔离
 - `task-contract.test.ts` — Phase 2.9 计划编译器：后端覆盖、能力匹配、文件重叠、验收命令、严格 JSON repair 与 `PLAN_INVALID`
 - `task-proof.test.ts` — Phase 2.9 Proof of Done：`reviewing → completed`、无文件/`blocked_reason` 拦截、三态 diff、隔离临时目录运行验收命令、`proof.json` 落盘
 - `u14-cleanup.test.ts` — Phase 2.9 资源生命周期：先杀进程后删 worktree、`cleanup_pending` 重试与解耦、Claude 编码路径匹配、禁止外部直调 `removeTaskWorktree*` 架构守卫
@@ -153,7 +154,7 @@ U14 为唯一执行架构（原 `AGENTHUB_U14_ISOLATION=off` 已于 Wave 3 退�
 - `acp-agents.test.ts` — ACP 启动配置、缺失转接程序显式报错、OpenCode 默认 `XDG_CONFIG_HOME`/禁用 Claude 开关隔离与 `AGENTHUB_OPENCODE_INHERIT_USER_CONFIG=on` 逃生门
 - `acp-process-registry.test.ts` — 未确认停止记录不被 `unregisterExternal` 删除，二次 stop 可发现
 - `acp-close-process-tree.test.ts` — ACP 根进程退出后仍清理 Windows 后代进程
-- `process-tree.test.ts` — Windows 父树遍历、task 级残留清理、短通用 taskId 不误匹配、保护当前进程及祖先进程链
+- `process-tree.test.ts` / `posix-process-tree.test.ts` — Windows 父树遍历与 PID 复用防护、Linux `/proc` 与 macOS `ps`/`lsof` 进程树及 CWD 清理、短通用 taskId 防误杀、祖先进程链保护与非 Windows `detached` 接线守卫
 - `acp-real-smoke.test.ts` / `acp-real-mcp.test.ts` — 可选真实助手冒烟（默认 skip，需 `AGENTHUB_ACP_REAL=1`）
 
 ### e2e（独立 Playwright）

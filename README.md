@@ -8,8 +8,8 @@
 
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1681%20passing-brightgreen)](tests/)
+[![Version](https://img.shields.io/badge/version-0.2.0-blue)](package.json)
+[![Tests](https://img.shields.io/badge/tests-1691%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -86,6 +86,18 @@ powershell -ExecutionPolicy Bypass -File scripts/windows/start-agenthub.ps1
 powershell -ExecutionPolicy Bypass -File scripts/windows/stop-agenthub.ps1
 ```
 
+### macOS / Linux 一键启停与 Docker 分发
+
+```bash
+# macOS / Linux（默认安装外部 ACP 转接包至 ~/.agenthub-acp）
+bash scripts/unix/install-acp-adapters.sh
+bash scripts/unix/start-agenthub.sh          # 支持 --port 3000 / --lan / --rebuild / --no-browser
+bash scripts/unix/stop-agenthub.sh
+
+# Docker（持久化 /data、/workspaces、/acp-home，局域网建议设置 AGENTHUB_ACCESS_TOKEN）
+docker compose up -d --build
+```
+
 ## 安全模型
 
 - **默认本机免登，支持可选局域网门禁。** `npm run dev` 绑定 `127.0.0.1`；如需在局域网或内网开发机给队友共用，请先设置 `AGENTHUB_ACCESS_TOKEN`（及可选只读 `AGENTHUB_READONLY_TOKEN`）启用 Cookie/Bearer 拦截，再监听 `0.0.0.0`；仍不建议裸暴露公网。
@@ -114,14 +126,14 @@ npm test          # Vitest 全量 + 覆盖率
 npm run test:e2e  # Playwright UI E2E
 ```
 
-基线（2027-01-01）：**195 个测试文件（193 passed / 2 skipped），1,681 passed / 2 skipped**，Playwright E2E 13/13。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫（`master` push 与 PR 触发）。
+基线（2027-01-01）：**197 个测试文件（195 passed / 2 skipped），1,691 passed / 2 skipped**，Playwright E2E 13/13。CI 在 `windows-latest` 上跑全量测试、`next build`、改动文件 ESLint 0-error 和架构守卫，并在 `ubuntu-latest` 同步校验 Linux 兼容门禁与构建（`master` push 与 PR 触发）。
 
 ## 路线
 
-- [x] 多 Agent 编排、Contract v1、文件边界审计、ACP 三助手统一接入、U14 任务级隔离与共享对象大仓快速模式、一键拓扑建分支合入、Phase 2.9/2.10/2.11 交付证明（外部 MCP 透传、Monorepo Worktree Setup、项目自带 Lint 硬门禁与合入前独立只读审阅）、B4-Go 全 OpenCode Go 全栈全绿实证、百文件老库跨层改造实证及小团队局域网门禁/模板共享/Webhook
-- [ ] macOS / Linux 跨平台适配与一键启动 / Docker 分发
+- [x] 多 Agent 编排、Contract v1、文件边界审计、ACP 三助手统一接入、U14 任务级隔离与事件驱动并发池（P1-3）、共享对象大仓快速模式、一键拓扑建分支合入、Phase 2.9/2.10/2.11 交付证明（外部 MCP 透传、Monorepo Worktree Setup、项目自带 Lint 硬门禁与合入前独立只读审阅）、B4-Go 全栈 / 百文件老库 / HomeRail 6 包 Monorepo 实战全绿及小团队局域网门禁/模板共享/Webhook
+- [x] macOS / Linux 跨平台进程树隔离与清理、一键启停脚本、Docker 分发与 Linux CI 门禁
 - [ ] 三平台混编（Claude Code + OpenCode + Codex）终验
-- [ ] 发布 v0.2.0 GitHub Release 与升级说明
+- [ ] 发布 v0.2.0 GitHub Release 与升级说明（见 [v0.2.0 发布说明](docs/releases/v0.2.0.md)）
 
 ## 文档
 

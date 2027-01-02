@@ -8,8 +8,8 @@ English | [简体中文](README.md)
 
 [![CI](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml/badge.svg)](https://github.com/hhhhhhh520/agenthub/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![Tests](https://img.shields.io/badge/tests-1681%20passing-brightgreen)](tests/)
+[![Version](https://img.shields.io/badge/version-0.2.0-blue)](package.json)
+[![Tests](https://img.shields.io/badge/tests-1691%20passing-brightgreen)](tests/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org)
 
@@ -82,6 +82,18 @@ powershell -ExecutionPolicy Bypass -File scripts/windows/start-agenthub.ps1
 powershell -ExecutionPolicy Bypass -File scripts/windows/stop-agenthub.ps1
 ```
 
+### macOS / Linux one-click scripts & Docker
+
+```bash
+# macOS / Linux (installs Claude Code & Codex ACP adapters into ~/.agenthub-acp)
+bash scripts/unix/install-acp-adapters.sh
+bash scripts/unix/start-agenthub.sh          # flags: --port 3000 --lan --rebuild --no-browser
+bash scripts/unix/stop-agenthub.sh
+
+# Docker (persists /data, /workspaces, /acp-home; set AGENTHUB_ACCESS_TOKEN on LAN)
+docker compose up -d --build
+```
+
 ## Security model
 
 - **Local passwordless by default; optional LAN access gate.** `npm run dev` binds to `127.0.0.1`; before binding `0.0.0.0` on a LAN, set `AGENTHUB_ACCESS_TOKEN` (and optional `AGENTHUB_READONLY_TOKEN`) to enforce signed HttpOnly Cookie / Bearer auth and 403 write blocks for read-only viewers. Do not expose directly to the public internet.
@@ -110,14 +122,14 @@ npm test          # Vitest + coverage
 npm run test:e2e  # Playwright UI E2E
 ```
 
-Baseline (2027-01-01): **195 test files (193 passed / 2 skipped), 1,681 passed / 2 skipped**, Playwright E2E 13/13. CI runs on `windows-latest`: full Vitest, `next build`, ESLint 0-error on changed files, and architecture guards on pushes to `master` and pull requests.
+Baseline (2027-01-01): **197 test files (195 passed / 2 skipped), 1,691 passed / 2 skipped**, Playwright E2E 13/13. CI runs full Vitest + `next build` on `windows-latest`, ESLint 0-error + Linux compatibility & build gates on `ubuntu-latest` on pushes to `master` and pull requests.
 
 ## Status and roadmap
 
-- [x] Multi-agent orchestration, Contract v1, file-boundary audits, unified ACP three-assistant transport, U14 isolation + shared-object large-repo fast mode + topological branch Accept All, Mid-flight Steer, Phase 2.9/2.10/2.11 Proof of Done (external MCP passthrough, Monorepo worktree setup, project-native lint gate & independent read-only pre-accept reviewer), B4-Go greenfield & brownfield E2E passes, and small-team LAN gate / template sharing / Webhooks
-- [ ] macOS and Linux validation + one-command / Docker packaging
+- [x] Multi-agent orchestration, Contract v1, file-boundary audits, unified ACP three-assistant transport, U14 isolation + event-driven concurrency pool + shared-object large-repo fast mode + topological branch Accept All, Mid-flight Steer, Phase 2.9/2.10/2.11 Proof of Done (external MCP passthrough, Monorepo worktree setup, project-native lint gate & independent read-only pre-accept reviewer), B4-Go greenfield / brownfield / 6-package Monorepo E2E passes, and small-team LAN gate / template sharing / Webhooks
+- [x] macOS / Linux POSIX process-tree cleanup, one-click shell launchers, Docker packaging & Linux CI gate
 - [ ] 3-platform mixed eval (Claude Code + OpenCode + Codex)
-- [ ] v0.2.0 GitHub Release with install and upgrade notes
+- [ ] v0.2.0 GitHub Release with install and upgrade notes (see [v0.2.0 release notes](docs/releases/v0.2.0.md))
 
 ## Docs
 

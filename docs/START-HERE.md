@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2027-01-01）：**195 个测试文件（193 passed / 2 skipped）/ 1,681 passed / 2 skipped**，`npm run build` ✓（30/30 路由 + Proxy），Playwright E2E 13/13 ✓；PR #2 已合入 `master`（`97a3f0c`）且主线 CI 全绿。U1–U13 已完成，**U14 已成为唯一执行架构**（原 `AGENTHUB_U14_ISOLATION=off` 旧路径已退役）；ACP 三助手唯一接法；Phase 2.9/2.10/2.11 #1/#2/#3（#4 已搁置）、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、23 项跨层接缝审计清零（`926f2ad..0f87b02`）、首轮老库压测 5/5 闭环（`8fba4e0`/`26f67f7`）、HomeRail 6 包 TS Monorepo 实战 4/4 闭环（`383db45`）、三包 Monorepo 压测 Batch 1 + P1-1~2 + P2-1~4 修复（`559903e`/`f84b1a4`）及 **全仓代码考古 Wave 0–3 清理瘦身** 均已落地；仍不宣称三平台工具限制等价或超大型存量库全自动交付。
+> 当前基线（2027-01-01，v0.2.0）：**197 个测试文件（195 passed / 2 skipped）/ 1,691 passed / 2 skipped**，`npm run build` ✓（30/30 路由 + Proxy），Playwright E2E 13/13 ✓；PR #2 已合入 `master`（`97a3f0c`）且主线 CI 全绿。U1–U13 已完成，**U14 已成为唯一执行架构并升级事件驱动并发池（`concurrent-pool.ts`）**；ACP 三助手唯一接法；Mac/Linux POSIX 进程树、Unix 一键启停、`Dockerfile`/`docker-compose.yml` 与 Linux CI 门禁均已落地；Phase 2.9/2.10/2.11 #1/#2/#3（#4 已搁置）、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、23 项跨层接缝审计清零（`926f2ad..0f87b02`）、首轮老库压测 5/5 闭环（`8fba4e0`/`26f67f7`）、HomeRail 6 包 TS Monorepo 实战 4/4 闭环（`383db45`）、三包 Monorepo 压测 Batch 1 + P1-1~2 + P2-1~4 修复（`559903e`/`f84b1a4`）及 **全仓代码考古 Wave 0–3 清理瘦身** 均已落地；仍不宣称三平台工具限制等价或超大型存量库全自动交付。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -110,7 +110,7 @@ handleExecution（统一 U14：src/lib/execution/u14-pipeline.ts）
 | [`src/lib/u14/workspace.ts`](../src/lib/u14/workspace.ts) | 会话私有 git / 共享对象大仓快速模式（`fast-workspace.ts`）、task worktree、`worktree-setup.ts`、`node-modules.ts`、diff、quarantine、meta/operation |
 | [`src/lib/u14/actions.ts`](../src/lib/u14/actions.ts) | 任务级 Accept / Reject / Rollback |
 | [`src/lib/u14/reconcile.ts`](../src/lib/u14/reconcile.ts) | 启动恢复、孤儿工作区、缩短目录识别 |
-| [`src/lib/execution/u14-pipeline.ts`](../src/lib/execution/u14-pipeline.ts) | U14 主循环编排（子职责在 `execution/u14/{graph-helpers,task-review-stage,verification-rollback}.ts`） |
+| [`src/lib/execution/u14-pipeline.ts`](../src/lib/execution/u14-pipeline.ts) | U14 主循环编排（子职责在 `execution/u14/{graph-helpers,concurrent-pool,task-review-stage,verification-rollback}.ts`；`concurrent-pool.ts` 事件驱动无锁步并发池） |
 | [`src/components/task-diff-dialog.tsx`](../src/components/task-diff-dialog.tsx) | 宽屏按文件切分 + 合并/左右分栏高亮 Diff / Accept / Reject / Rollback UI（解析见 [`diff-parser.ts`](../src/lib/diff-parser.ts)，批量拓扑合入见 `accept-all-dialog.tsx`） |
 | [`src/components/session-runs-drawer.tsx`](../src/components/session-runs-drawer.tsx) | 运行账本、队列断点续跑、耗时/Token/成本遥测抽屉（`/api/sessions/[id]/runs`） |
 | [`src/components/project-memory-drawer.tsx`](../src/components/project-memory-drawer.tsx) | 项目记忆（`.agenthub/MEMORY.md`）编辑、仓库技能与跨会话排坑经验抽屉（`/api/sessions/[id]/memory`） |
@@ -196,13 +196,14 @@ npm run dev          # http://localhost:3000（绑定 127.0.0.1）
 npm test             # Vitest 全量；根配置只收 tests/**/*.test.ts
 npm run build
 node scripts/check-doc-links.mjs   # 文档相对链接检查
-# Windows 日常一键静默启动（Edge 独立应用窗口）与生成桌面图标：
-# powershell -ExecutionPolicy Bypass -File scripts/windows/start-agenthub.ps1
-# powershell -ExecutionPolicy Bypass -File scripts/windows/create-desktop-shortcut.ps1
+# Windows / macOS / Linux 一键启停与 Docker 分发：
+# Windows: powershell -ExecutionPolicy Bypass -File scripts/windows/start-agenthub.ps1
+# macOS / Linux: bash scripts/unix/start-agenthub.sh
+# Docker: docker compose up -d --build
 ```
 
 - 默认本机免登（绑定 `127.0.0.1`）；局域网共用请设置 `AGENTHUB_ACCESS_TOKEN`（及可选 `AGENTHUB_READONLY_TOKEN`）再监听 `0.0.0.0`。
-- 测试在 Windows 上有平台假设（进程信号、路径、opencode 虚拟路径）；CI 跑 `windows-latest`。
+- 完整测试套件跑在 CI `windows-latest`，Linux 兼容门禁（`linux-compat`）同步校验 shell 语法、POSIX 进程树/并发池/架构/大仓 git-worktree 测试与 `next build`。
 
 ---
 

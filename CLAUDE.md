@@ -29,7 +29,7 @@ src/
 │   ├── u14/               # lifecycle / workspace / fast-workspace / worktree-setup / exclusions / node-modules / git / actions / accept-all / review / reconcile / config
 │   └── hooks/             # use-chat / use-sessions / use-mounted
 └── mcp-server/            # stdio MCP（read_artifact / list_files / list_tasks / post_message / read_messages / submit_task_result）
-scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.ps1 须 UTF-8 BOM）与品牌 .ico
+scripts/{windows,unix}/    # Win（.ps1 UTF-8 BOM）/ Mac / Linux 一键启停；根目录含 Docker 配置
 ```
 
 ## CI 与平台门禁
@@ -63,7 +63,7 @@ scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.p
 - **闸门与防重跑**：`idle → execute` 过 `idleExecuteGate`（显式意图不绕过）；0 任务回退规划停待审批；U14 `allDone` 须全员 `completed`（不含 `blocked`）且代码任务过 `verify-*` `VERIFY_RESULT: PASS`；`handleExecution` 保 `preloadedIds`；`redo` 过状态机经 `startSessionRun`。
 - **U14 与可信交付**：
   - **隔离与大仓**：U14 为唯一执行架构（无 `off` 回退）；干净大 Git 仓（≥500/`_WORKSPACE_MODE=fast`）走 `git-shared`（零改 `projectDir/.git`、`git ls-tree` 索引），否则 `copy`；支持 `.agenthub/workspace.json`（`copyFiles`/白名单 `worktreeSetup`）、`pnpm --offline`、2 级 `node_modules` 及同仓 `file:../` Junction 重映射（阻断仓外逃逸）；`pending→in_progress→reviewing→completed` 经 `verifyTaskProof`（含项目 lint/typecheck、共享包消费方 typecheck 与静态审阅）落盘 `proof.json`，失败指纹按目标路径/命令锚点归一止损。
-  - **跨栈与并发**：跨栈失败按 `VERIFY_TARGETS`/`blocked_reason` 定向重置失配上游（拒触已 `accepted`、2B 按 trace 计预算）；并行前后端须共享前置契约（`MISSING_CROSS_STACK_CONTRACT`）并注代码骨架；`SessionRunner`+`SessionEventBus` 解耦 SSE（`?live=1` 30s 重放、`cancel()` 清轮询），并发上限 `AGENTHUB_MAX_PARALLEL_TASKS`（默认 3）。
+  - **跨栈与并发**：跨栈失败按 `VERIFY_TARGETS`/`blocked_reason` 定向重置失配上游（拒触已 `accepted`、2B 按 trace 计预算）；并行前后端须共享前置契约并注代码骨架；`SessionRunner`+`SessionEventBus` 解耦 SSE（`?live=1` 30s 重放）；U14 `concurrent-pool.ts` 事件驱动并发池（上限 `AGENTHUB_MAX_PARALLEL_TASKS`，默认 3）无锁步屏障。
   - **计划与验收**：Plan Compiler 派生 `###`/编号 `##`（`spec-1..N`，跳纯只读验收节）、校可满足性（感知存量文件）与路径、并行 `allowedScopes`↔`declaredFiles` 互斥、`>16` 报 `TASK_TOO_LARGE`；默认 `schemaMode=soft`；CommonMark 落盘 `architecture.md`；依赖骨架优先（12k）；`.agenthub/{MEMORY.md,skills/*.md}`+`lessons.jsonl` 按预算注入（禁读 `~/.claude`）；非 verify 禁自启服务，前端 `verify-*` 注 `browser-smoke.mjs`；`exclusions.ts` 排 `.env*` 保模板。
   - **通道、账本与插话**：MCP `submit_task_result` 落盘 `proofs/<sid>/<tid>.result.json`（2B 优先读 `blocked_targets`）；`attempts.jsonl` 记用量/熔断；`queue-state.json` 30s 续租/90m 上限；无锁 `/steer` 注 `<mid_flight_steer>`；终态异步 Webhook（8s）。
   - **事务与清理**：`acceptTask`/`rejectTask`/`acceptedTaskIds` 强检 `status==='completed'`，回退/重做/阻塞置 `invalidated`；`git-shared` Accept/Rollback 预检走 `buffersEqualForConflictCheck`（非二进制 CRLF↔LF 归一，二进制逐字节）；未过 `verify-*` 经 `review-readiness.ts` 门禁；Accept 从合并 `HEAD` 写盘+备份，`acceptAllTasks` 复用 `acceptTask`（`new_branch` 预检干净、失败删空分支）；Rollback 重建 `accepted`；Proof 失败增量修、同指纹两连败止损；`commitTaskChanges` 必传 `baseSha`；销毁走 `u14/lifecycle.ts`；5m 重置受锁+运行态保护。
@@ -83,7 +83,7 @@ scripts/windows/           # Windows 一键启停、Edge --app 桌面图标（.p
 | `AGENTHUB_U14_WORKSPACE_MODE` / `_FAST_THRESHOLD` | U14 工作区模式（`auto`/`fast`/`copy`）与大仓阈值（默认 `500`） |
 | `AGENTHUB_WORKSPACE_ROOT` | worktree / contracts / proofs / runs / memory 根 |
 | `AGENTHUB_MAX_PARALLEL_TASKS` | 同批并发上限（默认 `3`，范围 `1–32`） |
-| `AGENTHUB_ACP_HOME` | 外部 ACP 转接包目录（默认 `D:\agenthub-acp`） |
+| `AGENTHUB_ACP_HOME` | 外部 ACP 转接包目录（默认 `D:\agenthub-acp` 或 `~/.agenthub-acp`） |
 | `AGENTHUB_DECISION_MODEL` | `decision-llm.ts` 快通道模型（配套 `_BASE_URL`/`_API_KEY`） |
 | `AGENTHUB_AGENT_TASK_TIMEOUT_MS` / `_EXECUTION_DEADLINE_MS` / `_ACP_IDLE_TIMEOUT_MS` | 单批 15m / 单轮 90m（1m–12h）/ ACP 空闲 6m |
 | `AGENTHUB_SESSION_MAX_TOKENS` / `_COST_USD` / `_ATTEMPTS` | 会话级批前预算熔断上限 |

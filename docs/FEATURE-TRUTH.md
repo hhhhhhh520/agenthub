@@ -1,6 +1,6 @@
 # 功能真相对齐（Phase 0.2）
 
-> 日期：2027-01-01 | 基线：`master`（PR #2 已合入 `97a3f0c`）— ACP 三助手唯一接法 + U14 唯一执行架构 + Phase 2.9/2.10/2.11 #1/#2/#3（#4 已搁置）+ 30 项底盘审查清零 + 23 项跨层接缝清零 + 首轮老库压测 5/5 闭环 + HomeRail 6 包 TS Monorepo 实战 4/4 闭环 + 三包 Monorepo 压测 Batch 1 / P1-1~2 / P2-1~4 修复（`559903e`/`f84b1a4`）+ 全仓代码考古 Wave 0–3 清理瘦身（195 files：193 passed / 2 skipped，1,681 passed / 2 skipped，覆盖率 Lines 86.02% / Branches 72.4%；`npm run build` 30/30 路由 + Proxy；Playwright E2E 13/13） | 方法：代码阅读、确定性单测/集成测试、真实 CLI 验收、真实无头浏览器布局/交互与 E2E 验收、Windows 启动器实测、百文件存量老库迁移 E2E 及 506 文件 6 包 Monorepo 跨 4 包实战与独立 HTTP/CLI 联调实测。
+> 日期：2027-01-01 | 基线：`master` v0.2.0（PR #2 已合入 `97a3f0c`）— ACP 三助手唯一接法 + U14 唯一执行架构（含事件驱动并发池 P1-3）+ Mac/Linux POSIX 进程树/Unix 脚本/Docker 分发/Linux CI + Phase 2.9/2.10/2.11 #1/#2/#3（#4 已搁置）+ 30 项底盘审查清零 + 23 项跨层接缝清零 + 首轮老库压测 5/5 闭环 + HomeRail 6 包 TS Monorepo 实战 4/4 闭环 + 三包 Monorepo 压测修复 + 全仓代码考古 Wave 0–3 清理瘦身（197 files：195 passed / 2 skipped，1,691 passed / 2 skipped，覆盖率 Lines 85.80% / Branches 72.25%；`npm run build` 30/30 路由 + Proxy；Playwright E2E 13/13） | 方法：代码阅读、确定性单测/集成测试、真实 CLI 验收、真实无头浏览器布局/交互与 E2E 验收、Windows 启动器实测、百文件存量老库迁移 E2E 及 506 文件 6 包 Monorepo 跨 4 包实战与独立 HTTP/CLI 联调实测。
 >
 > 目的：README 不再包含“代码里没有、demo 里也没发生”的功能。以后新增功能声明，先在这里补证据。
 
