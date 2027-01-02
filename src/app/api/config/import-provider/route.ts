@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { detectCLIPlatform } from '@/lib/cli-detect'
 import { ensureOrchestratorAgent } from '@/lib/app-config'
 import { resolveProvider } from '@/lib/provider-resolve'
+import { invalidateAgentCliSessions } from '@/lib/services/cli-session'
 
 export async function POST(request: Request) {
   try {
@@ -35,6 +36,11 @@ export async function POST(request: Request) {
           platform,
         },
       })
+      try {
+        await invalidateAgentCliSessions(orchAgent.id)
+      } catch {
+        // Best-effort CLI session invalidation after provider/platform change
+      }
     }
 
     return NextResponse.json({ success: true, model, baseUrl: baseUrl ? `${baseUrl.slice(0, 10)}***` : '' })

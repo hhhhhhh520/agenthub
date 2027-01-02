@@ -192,12 +192,13 @@ export async function processBatchReviewAndCompletion(
           .map(f => normalizePath(f)),
       )
       const undeclaredForQuarantine = undeclared.filter(f => !inScopeUndeclared.has(normalizePath(f)))
+      const quarantineRoot = join(getWorkspacePaths(sessionId, workspaceRoot).backupsDir, 'undeclared', taskId)
       quarantineUndeclared(
         info.path,
         ownDeclared,
         otherDeclared,
         projectDir,
-        join(workspaceRoot, sessionId, 'backups', 'undeclared', taskId),
+        quarantineRoot,
         undeclaredForQuarantine,
         undefined,
         info.baseSha,

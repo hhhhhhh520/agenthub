@@ -208,7 +208,10 @@ export async function ensureSessionWorkspace({
       } catch (fastErr) {
         console.warn('[u14] git-shared 快速模式初始化失败，自动回退 copy 模式:', fastErr instanceof Error ? fastErr.message : String(fastErr))
         if (existsSync(paths.integration)) {
-          try { rmSync(paths.integration, { recursive: true, force: true }) } catch { /* ignore */ }
+          rmSync(paths.integration, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 })
+          if (existsSync(paths.integration)) {
+            throw new Error(`git-shared 回退清理失败，目录仍存在: ${paths.integration}`)
+          }
         }
       }
     }

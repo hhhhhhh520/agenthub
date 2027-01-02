@@ -57,3 +57,13 @@ export function loadSessionArchitecture(sessionId: string, workspaceRoot?: strin
     return null
   }
 }
+
+export function clearSessionArchitecture(sessionId: string, workspaceRoot?: string): void {
+  const path = getSessionArchitecturePath(sessionId, workspaceRoot)
+  if (!existsSync(path)) return
+  try {
+    unlinkSync(path)
+  } catch {
+    // Best-effort stale artifact cleanup
+  }
+}

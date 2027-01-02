@@ -90,7 +90,7 @@ export async function handlePMConfirm(
     })
 
     try {
-      const { result } = await executeSingleAgent(
+      const { result, sessionId: cliSessionId } = await executeSingleAgent(
         { name: pmAgent.name, systemPrompt: pmAgent.systemPrompt, platform: pmAgent.platform, model: pmAgent.model, baseUrl: pmAgent.baseUrl, apiKey: pmAgent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: pmAgent.id, tools: pmAgent.tools, sessionId: member?.cliSessionId || undefined },
         pmPrompt,
         '',
@@ -98,6 +98,18 @@ export async function handlePMConfirm(
         sessionId,
         workDir,
       )
+      if (isSessionCancelled(sessionId)) {
+        sendStopped(sendEvent)
+        return
+      }
+      if (cliSessionId && member && cliSessionId !== member.cliSessionId && typeof prisma.sessionMember?.update === 'function') {
+        try {
+          await prisma.sessionMember.update({
+            where: { sessionId_agentId: { sessionId, agentId: pmAgent.id } },
+            data: { cliSessionId },
+          })
+        } catch { /* best effort */ }
+      }
       const savedPmMsg = await prisma.message.create({ data: { role: 'agent', rawContent: result, sessionId, agentId: '产品经理' } })
       sendEvent({ agentId: '产品经理', type: 'done', content: result, messageId: savedPmMsg?.id })
       sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'pm_confirm' })
@@ -114,6 +126,10 @@ export async function handlePMConfirm(
       const systemContext = '你是一位经验丰富的产品经理，擅长需求分析和产品设计。请根据用户描述，整理出清晰的需求文档。'
       const enhancedPrompt = `${systemContext}\n\n---\n\n${pmPrompt}`
       const result = await callLLMForAnalysis(enhancedPrompt, sessionId)
+      if (isSessionCancelled(sessionId)) {
+        sendStopped(sendEvent)
+        return
+      }
       const savedPmMsg = await prisma.message.create({ data: { role: 'agent', rawContent: result, sessionId, agentId: '产品经理' } })
       sendEvent({ agentId: '产品经理', type: 'done', content: result, messageId: savedPmMsg?.id })
       sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'pm_confirm' })

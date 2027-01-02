@@ -14,7 +14,7 @@ import {
   saveTaskContract,
   type TaskContract,
 } from '@/lib/contracts/task-contract'
-import { saveSessionArchitecture } from '@/lib/contracts/session-artifacts'
+import { clearSessionArchitecture, saveSessionArchitecture } from '@/lib/contracts/session-artifacts'
 import { buildProjectMemoryPromptBlock } from '@/lib/contracts/project-memory'
 import { expirePendingSteerNotes } from '@/lib/contracts/session-steer'
 import {
@@ -303,7 +303,8 @@ export async function handleArchitectPlan(
           console.warn('[alignment] 架构方案落盘失败（不阻断计划派发）:', archErr instanceof Error ? archErr.message : String(archErr))
         }
       } else {
-        console.warn(`[alignment] 架构方案提取为空，跳过 architecture.md 落盘（candidateOutput=${candidateOutput.length} 字符，plan.json 已编译通过）`)
+        clearSessionArchitecture(sessionId)
+        console.warn(`[alignment] 架构方案提取为空，已清理旧 architecture.md（candidateOutput=${candidateOutput.length} 字符，plan.json 已编译通过）`)
       }
     } else {
       const reasonText = lastDiagnostics.join('；') || '架构师未输出有效 plan.json'

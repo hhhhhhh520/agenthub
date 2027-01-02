@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { prisma } from '@/lib/db'
+import { invalidateCliSession } from '@/lib/services/cli-session'
 import { MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
 import type { SendEvent } from '@/lib/services/review'
 import { readMeta, writeMeta } from '@/lib/u14/workspace'
@@ -43,10 +44,11 @@ export function clearActiveBatchMeta(sessionId: string, workspaceRoot: string): 
  * (mirrors legacy `pipeline.ts` revival loop so downstream tasks/verify-* never stay stuck).
  */
 export async function reviveBlockedTasksU14(params: {
+  sessionId: string
   tasks: U14TaskRow[]
   sendEvent: SendEvent
 }): Promise<number> {
-  const { tasks, sendEvent } = params
+  const { sessionId, tasks, sendEvent } = params
   let revivedCount = 0
   for (const task of tasks) {
     if (task.status !== 'blocked') continue
@@ -60,7 +62,19 @@ export async function reviveBlockedTasksU14(params: {
       data: { status: 'pending' },
     })
     if (res.count !== 1) continue
+    // Best-effort clear stale CLI session on revived tasks (e.g. invalidated by crash recovery).
+    if (typeof prisma.$transaction === 'function') {
+      try {
+        await invalidateCliSession({
+          taskId: task.id,
+          sessionId,
+          agentId: task.assignedAgentId,
+          expectedFrom: 'pending',
+        })
+      } catch { /* best effort */ }
+    }
     task.status = 'pending'
+    task.cliSessionId = null
     revivedCount += 1
     sendEvent({
       agentId: 'orchestrator',

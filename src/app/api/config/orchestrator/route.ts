@@ -16,7 +16,8 @@ async function findOrEnsureOrchestratorAgent() {
 
 export async function GET() {
   try {
-    const orchAgent = await findOrEnsureOrchestratorAgent()
+    // Read-only GET: never mutate DB on a read probe.
+    const orchAgent = await prisma.agent.findFirst({ where: { isOrchestrator: true } })
     return NextResponse.json({
       apiKey: orchAgent?.apiKey ? maskApiKey(orchAgent.apiKey) : '',
       model: orchAgent?.model || '',
@@ -31,7 +32,11 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json() as { apiKey?: string; model?: string; baseUrl?: string; platform?: string }
+    const raw: unknown = await request.json().catch(() => null)
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+    const body = raw as { apiKey?: string; clearApiKey?: boolean; model?: string; baseUrl?: string; platform?: string }
 
     if (body.platform !== undefined && !isAgentPlatform(body.platform)) {
       return NextResponse.json({ error: 'platform must be claude-code, opencode or codex' }, { status: 400 })
@@ -40,7 +45,12 @@ export async function POST(request: Request) {
     const orchAgent = await findOrEnsureOrchestratorAgent()
     if (orchAgent) {
       const updateData: Record<string, string> = {}
-      if (body.apiKey !== undefined) updateData.apiKey = body.apiKey
+      // Preserve saved apiKey when empty string is sent unless caller explicitly sets clearApiKey: true.
+      if (body.clearApiKey === true) {
+        updateData.apiKey = ''
+      } else if (typeof body.apiKey === 'string' && body.apiKey.trim().length > 0) {
+        updateData.apiKey = body.apiKey.trim()
+      }
       if (body.model !== undefined) updateData.model = body.model
       if (body.baseUrl !== undefined) updateData.baseUrl = body.baseUrl
       if (body.platform !== undefined) updateData.platform = body.platform

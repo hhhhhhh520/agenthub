@@ -115,7 +115,6 @@ export function parseIndependentReviewOutput(
     (v): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v),
   )
   const chosen = [...candidates].reverse().find(obj => 'verdict' in obj || 'findings' in obj || 'summary' in obj)
-    ?? candidates[candidates.length - 1]
 
   if (!chosen) {
     return {
@@ -143,7 +142,9 @@ export function parseIndependentReviewOutput(
       const title = typeof rec.title === 'string' && rec.title.trim() ? rec.title.trim() : '代码审阅建议'
       const detail = typeof rec.detail === 'string' && rec.detail.trim()
         ? rec.detail.trim()
-        : (typeof rec.message === 'string' ? rec.message.trim() : '')
+        : typeof rec.message === 'string' && rec.message.trim()
+          ? rec.message.trim()
+          : (typeof rec.description === 'string' ? rec.description.trim() : '')
       if (!detail) continue
       findings.push({
         severity: normalizeSeverity(rec.severity),
@@ -159,7 +160,11 @@ export function parseIndependentReviewOutput(
 
   const summary = typeof chosen.summary === 'string' && chosen.summary.trim()
     ? chosen.summary.trim().slice(0, 400)
-    : (findings.length > 0 ? `共发现 ${findings.length} 条独立审阅意见` : '独立审阅未发现明显缺陷')
+    : findings.length > 0
+      ? `共发现 ${findings.length} 条独立审阅意见`
+      : verdict === 'request_changes'
+        ? '独立审阅建议修改（详见审阅详情）'
+        : '独立审阅未发现明显缺陷'
 
   return {
     verdict,

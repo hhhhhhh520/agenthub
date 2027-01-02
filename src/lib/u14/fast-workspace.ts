@@ -143,8 +143,10 @@ export function initFastSharedIntegrationRepo(
   }
 
   const baselineSha = git(['rev-parse', 'HEAD'], paths.integration).trim()
-  git(['branch', '-f', 'base', baselineSha], paths.integration)
+  // Checkout `accepted` BEFORE updating `base` so repos whose current branch is
+  // already named `base` do not fail `git branch -f base`.
   git(['checkout', '-B', 'accepted', baselineSha], paths.integration)
+  git(['branch', '-f', 'base', baselineSha], paths.integration)
   const manifest = buildGitTreeManifest(paths.integration, baselineSha)
   return { baselineSha, manifest }
 }

@@ -62,7 +62,7 @@ async function finalizeReview(sessionId: string, paths: ReturnType<typeof getWor
       if (task) {
         await prisma.task.updateMany({
           where: { id },
-          data: { status: 'blocked', trace: withReviewStatus(task.trace, 'invalidated'), workspacePath: null },
+          data: { status: 'blocked', trace: withReviewStatus(task.trace, 'invalidated') },
         })
       }
       if (!(await cleanupWorktree(paths, id))) ok = false
@@ -140,7 +140,7 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
           if (rootTask) {
             await prisma.task.updateMany({
               where: { id: op.taskId },
-              data: { status: 'failed', trace: withReviewStatus(rootTask.trace, 'rejected'), workspacePath: null },
+              data: { status: 'failed', trace: withReviewStatus(rootTask.trace, 'rejected') },
             })
           }
           if (!(await cleanupWorktree(paths, op.taskId))) ok = false
@@ -150,7 +150,7 @@ export async function reconcileU14Workspaces(validSessionIds: Set<string>): Prom
           if (depTask) {
             await prisma.task.updateMany({
               where: { id, status: { not: 'failed' } },
-              data: { status: 'blocked', trace: withReviewStatus(depTask.trace, 'invalidated'), workspacePath: null },
+              data: { status: 'blocked', trace: withReviewStatus(depTask.trace, 'invalidated') },
             })
           }
           if (!(await cleanupWorktree(paths, id))) ok = false

@@ -211,10 +211,15 @@ export async function handleOrchestratorDecision(
     // P2 idle→execute 确定性闸门（决定 3）：idle 态跳步执行需过 idleExecuteGate（有任务且全非代码），
     // 否则回对齐拆解——跳步不是"LLM 说简单就简单"。非 idle 态保留 0-task 守卫（补拆，T5）。
     if (decision!.action === 'execute') {
-      const tasks = await prisma.task.findMany({ where: { sessionId }, select: { description: true, declaredFiles: true } })
+      const tasks = await prisma.task.findMany({ where: { sessionId }, select: { description: true, declaredFiles: true, status: true } })
       const hasCodeTask = tasks.some(t => isCodeTask({ description: t.description, declaredFiles: parseDeclaredFiles(t.declaredFiles) }))
-      if (state === 'idle' ? !idleExecuteGate(tasks.length, hasCodeTask) : tasks.length === 0) {
-        const reason = state === 'idle' ? '确定性闸门：需先对齐拆解' : '尚无任务，需架构师先拆解'
+      const hasUnfinished = tasks.some(t => t.status !== 'completed')
+      if (state === 'idle' ? !idleExecuteGate(tasks.length, hasCodeTask) : (tasks.length === 0 || (state === 'done' && !hasUnfinished))) {
+        const reason = state === 'idle'
+          ? '确定性闸门：需先对齐拆解'
+          : state === 'done' && tasks.length > 0
+            ? '上轮任务已全部完成，需架构师为新需求拆解任务'
+            : '尚无任务，需架构师先拆解'
         corrections.push({ from: 'execute', to: 'align_decompose', reason })
         decision = { ...decision!, action: 'align_decompose', reason }
       }

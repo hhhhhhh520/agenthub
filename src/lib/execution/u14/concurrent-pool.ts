@@ -222,7 +222,7 @@ export async function runEventDrivenExecutionRound(
       }
 
       let tasks = getTasks()
-      await reviveBlockedTasksU14({ tasks, sendEvent })
+      await reviveBlockedTasksU14({ sessionId, tasks, sendEvent })
 
       const maxParallel = getMaxParallelTasks()
       const slotsAvailable = stopLaunching ? 0 : Math.max(0, maxParallel - inFlight.size)

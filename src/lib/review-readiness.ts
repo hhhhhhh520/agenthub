@@ -3,6 +3,8 @@
  * 防止在执行中途或 verify-* 尚未通过时误点 Accept，导致已合入上游锁死后续自动回退。
  */
 
+import { evaluateSystemVerification, isVerificationTaskId } from '@/lib/contracts/verification-spec'
+
 export interface ReviewReadinessTaskInput {
   id: string
   status: string
@@ -18,26 +20,25 @@ export interface SessionReviewReadiness {
   warningMessage: string | null
 }
 
-function isVerifyTaskPassed(task: ReviewReadinessTaskInput): boolean {
-  if (task.status !== 'completed') return false
-  const lastLine = (task.result || '')
-    .split(/\r?\n/)
-    .map(l => l.trim())
-    .filter(Boolean)
-    .pop()
-  return lastLine === 'VERIFY_RESULT: PASS'
-}
-
 export function evaluateSessionReviewReadiness(input: {
   phase?: string | null
   tasks: ReviewReadinessTaskInput[]
 }): SessionReviewReadiness {
   const phase = input.phase || 'idle'
   const tasks = input.tasks || []
-  const unfinishedTaskCount = tasks.filter(t => t.status !== 'completed' && t.status !== 'blocked').length
-  const verifyTasks = tasks.filter(t => t.id.startsWith('verify-'))
+  const unfinishedTaskCount = tasks.filter(t => t.status !== 'completed').length
+  const verifyTasks = tasks.filter(t => isVerificationTaskId(t.id))
   const hasVerifyTask = verifyTasks.length > 0
-  const verificationPassed = hasVerifyTask ? verifyTasks.every(isVerifyTaskPassed) : null
+  const verificationPassed = hasVerifyTask
+    ? evaluateSystemVerification(
+      verifyTasks.map(t => ({
+        id: t.id,
+        description: '',
+        status: t.status,
+        result: t.result ?? null,
+      })),
+    ).ok
+    : null
 
   const isReadyToAccept = phase === 'done' && unfinishedTaskCount === 0 && verificationPassed !== false
 

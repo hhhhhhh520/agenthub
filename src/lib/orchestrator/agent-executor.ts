@@ -120,21 +120,28 @@ const workingSyncPromises =
   globalForAgentStatus.__agenthubWorkingSyncPromises
   ?? (globalForAgentStatus.__agenthubWorkingSyncPromises = new Map<string, Promise<void>>())
 
+const statusWriteChains = new Map<string, Promise<void>>()
+
 async function updateAgentSessionStatus(
-  sessionId: string | undefined,
+  chatSessionId: string | undefined,
   agentId: string | undefined,
   agentName: string,
   status: string,
 ) {
-  if (!sessionId) return
-  const key = `${sessionId}:${agentId || agentName}`
+  if (!chatSessionId) return
+  let resolvedAgentId = agentId
+  if (!resolvedAgentId) {
+    try {
+      const agent = await prisma.agent.findFirst({ where: { name: agentName }, select: { id: true } })
+      resolvedAgentId = agent?.id
+    } catch { /* best effort */ }
+  }
+  const key = `${chatSessionId}:${resolvedAgentId || agentName}`
   if (status === 'working') {
     const next = (activeAgentRuns.get(key) ?? 0) + 1
     activeAgentRuns.set(key, next)
     if (next > 1) {
-      // Wait for the first concurrent task's DB 'working' transition to land
-      // so sibling tasks observe consistent status and deterministic dispatch ordering.
-      await workingSyncPromises.get(key)
+      await (statusWriteChains.get(key) ?? workingSyncPromises.get(key))
       return
     }
   } else if (status === 'idle') {
@@ -146,24 +153,24 @@ async function updateAgentSessionStatus(
     activeAgentRuns.delete(key)
     workingSyncPromises.delete(key)
   }
-  const writePromise = (async () => {
+  const prevChain = statusWriteChains.get(key) ?? Promise.resolve()
+  const writePromise = prevChain.catch(() => {}).then(async () => {
     try {
-      if (agentId) {
-        await prisma.sessionMember.updateMany({ where: { sessionId, agentId }, data: { status } })
-      } else {
-        const agent = await prisma.agent.findFirst({ where: { name: agentName }, select: { id: true } })
-        if (agent) {
-          await prisma.sessionMember.updateMany({ where: { sessionId, agentId: agent.id }, data: { status } })
-        }
+      if (resolvedAgentId) {
+        await prisma.sessionMember.updateMany({ where: { sessionId: chatSessionId, agentId: resolvedAgentId }, data: { status } })
       }
     } catch (err) {
       console.warn(`[updateAgentSessionStatus] Failed to update status for ${agentName}: ${err}`)
     }
-  })()
+  })
+  statusWriteChains.set(key, writePromise)
   if (status === 'working') {
     workingSyncPromises.set(key, writePromise)
   }
   await writePromise
+  if (status === 'idle' && statusWriteChains.get(key) === writePromise && !activeAgentRuns.has(key)) {
+    statusWriteChains.delete(key)
+  }
 }
 
 function parseAgentTools(tools?: string): string[] {

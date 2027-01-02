@@ -37,6 +37,7 @@ import { expirePendingSteerNotes } from '@/lib/contracts/session-steer'
 import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
 import { enforceSystemVerification } from '@/lib/execution/verification-gate'
 import { notifySessionExecutionOutcome } from '@/lib/services/webhook-dispatch'
+import { invalidateCliSession } from '@/lib/services/cli-session'
 import { clearActiveBatchMeta } from './u14/pipeline-helpers'
 import {
   changedPaths,
@@ -257,6 +258,12 @@ export async function handleExecutionU14(
       if (row) {
         row.status = 'pending'
         row.workspacePath = null
+        row.cliSessionId = null
+      }
+      if (typeof prisma.$transaction === 'function') {
+        try {
+          await invalidateCliSession({ taskId: id, sessionId, agentId: row?.assignedAgentId })
+        } catch { /* best effort */ }
       }
       sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId: id, status: 'pending' }) })
       try { await destroyTaskWorkspace({ sessionId, taskId: id, workspaceRoot }) } catch { /* best effort */ }
@@ -324,7 +331,7 @@ export async function handleExecutionU14(
         sendEvent({ agentId: 'orchestrator', type: 'done', content: '执行结束' })
         return
       }
-      if (evaluation.status === 'fail' && verificationRound < MAX_VERIFICATION_ROUNDS - 1) {
+      if (!pausedByDeadline && evaluation.status === 'fail' && verificationRound < MAX_VERIFICATION_ROUNDS - 1) {
         const reset = await resetUpstreamForVerificationFailure({
           sessionId,
           workspaceRoot,

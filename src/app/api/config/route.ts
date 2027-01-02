@@ -41,9 +41,30 @@ export async function GET(request: Request) {
   }
 }
 
+const RESERVED_PROTECTED_CONFIG_KEYS = new Set([
+  'team_webhook_url',
+  'team_webhook_secret',
+  'team_webhook_format',
+  'team_webhook_events',
+  'team_webhook_enabled',
+])
+
 export async function POST(request: Request) {
   try {
-    const body = await request.json() as Record<string, string>
+    const parsed: unknown = await request.json()
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+    const body = parsed as Record<string, unknown>
+
+    for (const key of Object.keys(body)) {
+      if (RESERVED_PROTECTED_CONFIG_KEYS.has(key)) {
+        return NextResponse.json(
+          { error: `配置项 ${key} 受专用接口保护，请通过 /api/team/webhook 修改` },
+          { status: 400 },
+        )
+      }
+    }
 
     for (const [key, value] of Object.entries(body)) {
       if (typeof key !== 'string' || typeof value !== 'string') continue

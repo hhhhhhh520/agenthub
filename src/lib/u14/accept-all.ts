@@ -20,7 +20,7 @@ import {
   type ProofSummaryCommand,
   type ProofSummaryEntry,
 } from '@/lib/contracts/accept-all-plan'
-import { isVerificationTaskId } from '@/lib/contracts/verification-spec'
+import { evaluateSystemVerification, isVerificationTaskId } from '@/lib/contracts/verification-spec'
 import { acceptTask, ReviewActionError } from '@/lib/u14/actions'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { git } from '@/lib/u14/git'
@@ -279,19 +279,14 @@ function toPlanInputs(rows: SessionTaskRecord[]): {
   verificationPassed: boolean | undefined
 } {
   const filesByTaskId = new Map<string, string[]>()
-  let verificationPassed: boolean | undefined
+  const verifyRows = rows.filter(r => isVerificationTaskId(r.id))
+  const verificationPassed = verifyRows.length > 0
+    ? evaluateSystemVerification(verifyRows).ok
+    : undefined
   const inputs: AcceptPlanTaskInput[] = rows.map(row => {
     const review = parseReviewState(row.trace, { hasWorkspace: !!row.workspacePath })
     const files = Array.isArray(review?.files) ? review.files : []
     filesByTaskId.set(row.id, files)
-    if (isVerificationTaskId(row.id) && row.status === 'completed') {
-      const lastLine = (row.result || '')
-        .split(/\r?\n/)
-        .map(l => l.trim())
-        .filter(Boolean)
-        .pop()
-      verificationPassed = lastLine === 'VERIFY_RESULT: PASS'
-    }
     return {
       id: row.id,
       description: row.description,

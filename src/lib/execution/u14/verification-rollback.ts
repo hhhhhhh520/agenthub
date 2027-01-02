@@ -382,7 +382,7 @@ export async function resetUpstreamForBlockedTask(
     t =>
       t.id !== blockedTask.id
       && !isVerificationTaskId(t.id)
-      && (t.status === 'completed' || t.status === 'in_progress' || t.status === 'pending'),
+      && (t.status === 'completed' || t.status === 'in_progress' || (t.status === 'pending' && Boolean(t.workspacePath))),
   )
 
   const selection = selectCrossTaskBlockedResetTargets({

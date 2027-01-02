@@ -73,7 +73,7 @@ export function resolveExplicitIntentAction(
       reason: '显式确认需求意图：进入架构师方案拆解',
     }
   }
-  const isAlignmentApprovalState = ctx.state === 'align_arch' || ctx.state === 'align_qa'
+  const isAlignmentApprovalState = ctx.state === 'align_arch' || ctx.state === 'align_qa' || ctx.state === 'done'
   const matchesPlanApproval = Boolean(ctx.message && isExplicitPlanApproval(ctx.message))
   const eligible = intent === 'confirm_execution'
     || (intent === 'resume_execution' && (!isAlignmentApprovalState || matchesPlanApproval))
