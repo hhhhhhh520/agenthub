@@ -4,16 +4,9 @@ export interface CodeBlock {
   lineStart: number
 }
 
-export interface Artifact {
-  type: string
-  content: string
-  meta: Record<string, string>
-}
-
 export interface ParsedMessage {
   text: string
   codeBlocks: CodeBlock[]
-  artifacts: Artifact[]
 }
 
 /**
@@ -68,11 +61,10 @@ export function stripProtocolMarkers(rawContent: string): string {
 
 export function parseMessage(rawContent: string): ParsedMessage {
   if (!rawContent) {
-    return { text: '', codeBlocks: [], artifacts: [] }
+    return { text: '', codeBlocks: [] }
   }
 
   const codeBlocks: CodeBlock[] = []
-  const artifacts: Artifact[] = []
   let remaining = rawContent
 
   // Extract code blocks: ```lang\ncode\n``` (also CRLF)
@@ -85,26 +77,9 @@ export function parseMessage(rawContent: string): ParsedMessage {
     return `\n__CODE_BLOCK_${codeBlocks.length - 1}__\n`
   })
 
-  // Extract artifacts: <!-- artifact:type key=value -->...<!-- /artifact -->
-  remaining = remaining.replace(
-    /<!-- artifact:(\w+)\s*(.*?)-->([\s\S]*?)<!-- \/artifact -->/g,
-    (_match, type, metaStr, content) => {
-      const meta: Record<string, string> = {}
-      metaStr.trim().split(/\s+/).forEach((pair: string) => {
-        const separator = pair.indexOf('=')
-        if (separator <= 0) return
-        const k = pair.slice(0, separator)
-        const v = pair.slice(separator + 1)
-        if (k && v) meta[k] = v
-      })
-      artifacts.push({ type, content: content.trim(), meta })
-      return `\n__ARTIFACT_${artifacts.length - 1}__\n`
-    }
-  )
-
-  // 代码块/工件先抽出来，再清理协议前缀：这样 lineStart 仍按 rawContent 计算，
+  // 代码块先抽出来，再清理协议前缀：这样 lineStart 仍按 rawContent 计算，
   // 且代码块内部的同名字符串不会被误删。
   const text = stripProtocolMarkers(remaining).trim()
 
-  return { text, codeBlocks, artifacts }
+  return { text, codeBlocks }
 }

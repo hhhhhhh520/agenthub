@@ -2,7 +2,7 @@
  * Public facade for the Orchestrator package.
  * Internal responsibilities are split into single-purpose modules:
  * - `llm-gateway.ts`: Orchestrator credential resolution & structured LLM calls
- * - `planner.ts`: decision making, task decomposition, plan formatting
+ * - `planner.ts`: decision making and plan formatting
  * - `agent-executor.ts`: batched DAG task execution, single-agent execution, multi-round discussion
  */
 export { reasonToString } from './reason'
@@ -11,7 +11,6 @@ export { findBestAgent } from '@/lib/contracts/agent-capabilities'
 export { getOrchestratorAgent, callLLMForAnalysis } from './llm-gateway'
 export {
   getOrchestratorDecision,
-  decomposeTasks,
   formatArchitectPlan,
   type OrchestratorDecision,
 } from './planner'

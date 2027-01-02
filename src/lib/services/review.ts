@@ -115,15 +115,10 @@ export async function runMultiAgentDiscussion(
   }
 
   const summary = opinions.join('\n\n')
-  // 判断讨论是否成功：至少有一个 Agent 给出了有效内容（非超时/出错）
-  const hasValidContent = opinions.some(
-    op => !op.includes('讨论超时') && !op.includes('讨论出错') && !op.includes('未返回有效内容')
-  )
-  const statusTag = hasValidContent ? '[STATUS:success]' : '[STATUS:failed]'
   const savedSummary = await prisma.message.create({
     data: {
       role: 'orchestrator',
-      rawContent: `[DISCUSSION_SUMMARY]${statusTag}${summary}`,
+      rawContent: summary,
       sessionId,
     },
   })

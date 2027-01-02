@@ -84,37 +84,23 @@ describe('ProcessRegistry external entries', () => {
     expect(processRegistry.respondPermissionByRequestId('req-owner', { behavior: 'allow' }, 's1')).toBe(false)
   })
 
-  it('gracefulKillEntry invokes cancelHandler, removes entry after grace window, and warns on key miss', async () => {
+  it('terminateByKey invokes cancelHandler, removes entry after confirmation, and is idempotent on key miss', async () => {
     const child = fakeChild(0)
     const cancel = vi.fn()
     const key = processRegistry.registerExternal(
-      `graceful-test-${Date.now()}-${Math.random()}`,
+      `terminate-test-${Date.now()}-${Math.random()}`,
       child,
       { workDir: 'C:\\tmp\\g', chatSessionId: 's-g' },
       { cancel },
     )
     keys.push(key)
 
-    await processRegistry.gracefulKillEntry(key, 10)
+    const ok = await processRegistry.terminateByKey(key, { graceMs: 10, forceMs: 10 })
+    expect(ok).toBe(true)
     expect(cancel).toHaveBeenCalledTimes(1)
     expect((processRegistry as unknown as { registry: Map<string, unknown> }).registry.has(key)).toBe(false)
 
-    await processRegistry.gracefulKillEntry('nonexistent-acp-key', 10)
-    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('key miss'))
-  })
-
-  it('killEntry kills matching key and is idempotent on missing keys', () => {
-    const child = fakeChild(0)
-    const key = processRegistry.registerExternal(
-      `kill-test-${Date.now()}-${Math.random()}`,
-      child,
-      { workDir: 'C:\\tmp\\k', chatSessionId: 's-k' },
-    )
-    keys.push(key)
-
-    processRegistry.killEntry(key)
-    expect((processRegistry as unknown as { registry: Map<string, unknown> }).registry.has(key)).toBe(false)
-    expect(() => processRegistry.killEntry('nonexistent-key')).not.toThrow()
+    await expect(processRegistry.terminateByKey('nonexistent-acp-key', { graceMs: 10, forceMs: 10 })).resolves.toBe(true)
   })
 
   it('cancelByTaskWorkDir only terminates processes in the target session and worktree', async () => {

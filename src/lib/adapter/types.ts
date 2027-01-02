@@ -1,3 +1,5 @@
+import type { McpServer } from '@agentclientprotocol/sdk'
+
 export type AgentPlatform = 'claude-code' | 'opencode' | 'codex'
 
 export interface AdapterConfig {
@@ -8,7 +10,7 @@ export interface AdapterConfig {
   baseUrl?: string
   sessionId?: string
   permissionMode?: 'default' | 'auto'
-  mcpConfig?: string  // --mcp-config JSON string for MCP tool support
+  mcpServers?: McpServer[]  // Structured ACP MCP server entries
   agentId?: string      // For ProcessRegistry key
   chatSessionId?: string // For ProcessRegistry key
   allowedTools?: string[]   // CLI tool whitelist (e.g. ["Read", "Write", "Edit"])

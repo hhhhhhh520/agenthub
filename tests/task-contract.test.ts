@@ -342,10 +342,9 @@ describe('TaskContract & Plan Compiler', () => {
   })
 })
 
-describe('handleArchitectPlan — no lossy decomposeTasks fallback', () => {
-  it('uses strict JSON repair with full architect context and fails with PLAN_INVALID instead of calling decomposeTasks', async () => {
+describe('handleArchitectPlan — strict JSON repair fails closed with PLAN_INVALID', () => {
+  it('uses strict JSON repair with full architect context and fails with PLAN_INVALID', async () => {
     vi.resetModules()
-    const mockDecomposeTasks = vi.fn()
     const mockExecuteSingleAgent = vi.fn()
       .mockResolvedValueOnce({ result: '## 架构方案\n后端 FastAPI + 前端 React（未附 JSON 块）' })
       .mockResolvedValueOnce({ result: '仍然不是有效 JSON' })
@@ -385,7 +384,6 @@ describe('handleArchitectPlan — no lossy decomposeTasks fallback', () => {
       return {
         ...actual,
         executeSingleAgent: mockExecuteSingleAgent,
-        decomposeTasks: mockDecomposeTasks,
       }
     })
 
@@ -398,7 +396,6 @@ describe('handleArchitectPlan — no lossy decomposeTasks fallback', () => {
     )
 
     expect(ok).toBe(false)
-    expect(mockDecomposeTasks).not.toHaveBeenCalled()
     expect(mockExecuteSingleAgent.mock.calls.length).toBeGreaterThanOrEqual(2)
     // Repair prompt must preserve the architect's initial design text.
     const repairPrompt = String(mockExecuteSingleAgent.mock.calls[1][1])

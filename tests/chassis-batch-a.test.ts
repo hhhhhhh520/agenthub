@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { isSensitivePath, pickSensitive } from '@/lib/services/sensitive-paths'
-import { buildMCPConfig, pickWindowsExecutable, toAcpMcpServers } from '@/lib/mcp-config'
+import { buildMCPConfig, pickWindowsExecutable, toAcpMcpServer } from '@/lib/mcp-config'
 import { compilePlan } from '@/lib/services/plan-compiler'
 import { runContractAcceptanceCommand } from '@/lib/services/task-proof'
 import { AcpAdapter } from '@/lib/adapter/acp-adapter'
@@ -71,21 +71,19 @@ describe('Chassis Batch A — P0-3 Windows MCP Server & where.exe executable pri
     expect(pickWindowsExecutable([])).toBeNull()
   })
 
-  it.skipIf(process.platform !== 'win32')('toAcpMcpServers still wraps absolute .cmd paths with cmd.exe on Windows', () => {
-    const servers = toAcpMcpServers(JSON.stringify({
-      mcpServers: {
-        custom: { command: 'C:\\tools\\my-mcp.cmd', args: ['--flag'] },
-      },
-    }))
-    expect(servers).toHaveLength(1)
-    const server = servers[0] as { command: string; args: string[] }
-    expect(server.command.toLowerCase()).toContain('cmd.exe')
-    expect(server.args.slice(0, 3)).toEqual(['/d', '/s', '/c'])
+  it.skipIf(process.platform !== 'win32')('toAcpMcpServer still wraps absolute .cmd paths with cmd.exe on Windows', () => {
+    const server = toAcpMcpServer('custom', {
+      command: 'C:\\tools\\my-mcp.cmd',
+      args: ['--flag'],
+    }) as { command: string; args: string[] } | null
+    expect(server).not.toBeNull()
+    expect(server!.command.toLowerCase()).toContain('cmd.exe')
+    expect(server!.args.slice(0, 3)).toEqual(['/d', '/s', '/c'])
   })
 
   it('buildMCPConfig uses node + bundled tsx/dist/cli.mjs directly (no npx)', () => {
-    const parsed = JSON.parse(buildMCPConfig('s-p03', '后端工程师', 'D:\\work'))
-    const server = parsed.mcpServers.agenthub
+    const servers = buildMCPConfig('s-p03', '后端工程师', 'D:\\work', { includeExternalMcp: false })
+    const server = servers.find(s => s.name === 'agenthub') as { command: string; args: string[] }
     expect(server.command).toBe(process.execPath)
     expect(server.args[0]).toBe(resolve(process.cwd(), 'node_modules/tsx/dist/cli.mjs'))
     expect(server.args[1]).toBe(resolve(process.cwd(), 'src/mcp-server/index.ts'))

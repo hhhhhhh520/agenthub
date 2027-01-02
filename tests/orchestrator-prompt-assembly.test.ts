@@ -50,7 +50,7 @@ vi.mock('@/lib/adapter', () => ({
 }))
 
 vi.mock('@/lib/mcp-config', () => ({
-  buildMCPConfig: vi.fn().mockReturnValue('mcp-config'),
+  buildMCPConfig: vi.fn().mockReturnValue([]),
 }))
 
 // 关键 mock：buildDiscussionSummary 在新实现里不应被调用，但即使被调用也返回非空，

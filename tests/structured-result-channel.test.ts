@@ -84,15 +84,14 @@ describe('Phase 2.10 (2.2) — MCP submit_task_result structured side-channel', 
   })
 
   it('forwards AGENTHUB_TASK_ID and AGENTHUB_WORKSPACE_ROOT in buildMCPConfig', () => {
-    const parsed = JSON.parse(
-      buildMCPConfig('sess-2', '前端工程师', worktree, {
-        taskId: 'task-fe-1',
-        workspaceRoot: tempRoot,
-      }),
-    )
-    const env = parsed.mcpServers.agenthub.env
-    expect(env.AGENTHUB_TASK_ID).toBe('task-fe-1')
-    expect(env.AGENTHUB_WORKSPACE_ROOT).toBe(tempRoot)
+    const servers = buildMCPConfig('sess-2', '前端工程师', worktree, {
+      taskId: 'task-fe-1',
+      workspaceRoot: tempRoot,
+      includeExternalMcp: false,
+    })
+    const agenthub = servers.find(s => s.name === 'agenthub') as { env: Array<{ name: string; value: string }> }
+    expect(agenthub.env).toContainEqual({ name: 'AGENTHUB_TASK_ID', value: 'task-fe-1' })
+    expect(agenthub.env).toContainEqual({ name: 'AGENTHUB_WORKSPACE_ROOT', value: tempRoot })
   })
 
   it('treats MCP structured result as authoritative over noisy prose in verifyTaskProof', async () => {

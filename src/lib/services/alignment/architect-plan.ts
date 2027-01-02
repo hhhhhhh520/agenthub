@@ -4,21 +4,19 @@
  */
 import { randomUUID } from 'node:crypto'
 import { prisma } from '@/lib/db'
-import { executeSingleAgent, decomposeTasks, parseJSON, formatArchitectPlan } from '@/lib/orchestrator'
+import { executeSingleAgent, getOrchestratorAgent, parseJSON, formatArchitectPlan } from '@/lib/orchestrator'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
 import { topologicalSort, type ScheduledTask } from '@/lib/orchestrator/scheduler'
 import { transitionPhase } from '@/lib/orchestrator/state-machine'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import {
-  deriveTaskContractFromTask,
   saveTaskContract,
   type TaskContract,
 } from '@/lib/contracts/task-contract'
 import { saveSessionArchitecture } from '@/lib/contracts/session-artifacts'
 import { buildProjectMemoryPromptBlock } from '@/lib/contracts/project-memory'
 import { expirePendingSteerNotes } from '@/lib/contracts/session-steer'
-import { validateTaskAssignment } from '@/lib/contracts/agent-capabilities'
 import {
   appendTaskAttempt,
   mergeUsage,
@@ -84,81 +82,188 @@ export async function handleArchitectPlan(
     sourcePhase: opts?.sourcePhase,
   })
 
-  const archAgent = agents.find(a => a.name === '架构师')
+  const foundArch = agents.find(a => a.name === '架构师')
+  const orch = foundArch ? null : await getOrchestratorAgent()
+  const archAgent: AgentConfig = foundArch ?? {
+    id: orch?.id || 'orchestrator',
+    name: '架构师',
+    systemPrompt: '你是资深软件架构师，负责输出清晰的技术方案与可执行任务计划。',
+    platform: orch?.platform || 'claude-code',
+    expertise: '架构设计',
+    model: orch?.model || '',
+    baseUrl: orch?.baseUrl || '',
+    apiKey: orch?.apiKey || '',
+    tools: JSON.stringify(['Read', 'Glob', 'Grep']),
+  }
   let scheduledTasks: ScheduledTask[] = []
   const contractsByTaskId = new Map<string, TaskContract>()
   let architectureSummary = ''
 
-  if (archAgent) {
-    const session = await prisma.session.findUnique({ where: { id: sessionId } })
-    const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
-    const specInfo = readProjectSpecIfPresent(session?.projectDir, originalRequest)
-    const existingFiles = listExistingProjectFiles(session?.projectDir)
-    const largeExistingFiles = detectLargeSourceFiles(session?.projectDir, existingFiles)
-    const specText = specInfo?.text
-    const specPath = specInfo?.relativePath
-    const projectMemory = buildProjectMemoryPromptBlock({
-      projectDir: session?.projectDir,
-      taskDescription: originalRequest,
-    })
-    const archPrompt = buildArchitectPlanPrompt({
-      requestText: originalRequest,
-      specText,
-      specPath,
-      projectMemory,
-      largeExistingFiles,
-      agents,
-    })
+  const session = await prisma.session.findUnique({ where: { id: sessionId } })
+  const workDir = resolveAlignmentWorkDir(sessionId, session?.projectDir)
+  const specInfo = readProjectSpecIfPresent(session?.projectDir, originalRequest)
+  const existingFiles = listExistingProjectFiles(session?.projectDir)
+  const largeExistingFiles = detectLargeSourceFiles(session?.projectDir, existingFiles)
+  const specText = specInfo?.text
+  const specPath = specInfo?.relativePath
+  const projectMemory = buildProjectMemoryPromptBlock({
+    projectDir: session?.projectDir,
+    taskDescription: originalRequest,
+  })
+  const archPrompt = buildArchitectPlanPrompt({
+    requestText: originalRequest,
+    specText,
+    specPath,
+    projectMemory,
+    largeExistingFiles,
+    agents,
+  })
 
-    const member = await prisma.sessionMember.findUnique({
-      where: { sessionId_agentId: { sessionId, agentId: archAgent.id } },
-    })
+  const member = foundArch
+    ? await prisma.sessionMember.findUnique({
+        where: { sessionId_agentId: { sessionId, agentId: archAgent.id } },
+      })
+    : null
 
-    const alignRunId = `align-${randomUUID().slice(0, 8)}`
-    const recordAlignmentAttempt = (params: {
-      attemptNumber: number
-      startedAtMs: number
-      finishedAtMs: number
-      outcome: TaskAttemptOutcome
-      usage?: TaskAttemptUsage
-      error?: string
-    }) => {
-      try {
-        appendTaskAttempt({
-          version: 1,
-          attemptId: randomUUID(),
-          runId: alignRunId,
-          sessionId,
-          taskId: 'align-architect',
-          stage: 'alignment',
-          taskDescription: params.attemptNumber === 1
-            ? '架构师规划与计划编译'
-            : `架构师修复 plan.json（第 ${params.attemptNumber - 1} 次）`,
-          agentName: archAgent.name,
-          platform: archAgent.platform || 'claude-code',
-          ...(archAgent.model ? { model: archAgent.model } : {}),
-          attemptNumber: params.attemptNumber,
-          startedAt: new Date(params.startedAtMs).toISOString(),
-          finishedAt: new Date(params.finishedAtMs).toISOString(),
-          durationMs: Math.max(0, params.finishedAtMs - params.startedAtMs),
-          outcome: params.outcome,
-          proofOk: params.outcome === 'completed',
-          ...(params.usage ? { usage: params.usage } : {}),
-          ...(params.error ? { error: params.error } : {}),
-        })
-      } catch {
-        // Best-effort telemetry ledger; never block plan compilation.
-      }
-    }
-
-    sendEvent({ agentId: archAgent.name, type: 'status', content: '正在拆解任务与编译契约...' })
-    let activeAttemptNumber = 1
-    let activeAttemptStartMs = Date.now()
-    let activeAttemptUsage: TaskAttemptUsage | undefined
+  const alignRunId = `align-${randomUUID().slice(0, 8)}`
+  const recordAlignmentAttempt = (params: {
+    attemptNumber: number
+    startedAtMs: number
+    finishedAtMs: number
+    outcome: TaskAttemptOutcome
+    usage?: TaskAttemptUsage
+    error?: string
+  }) => {
     try {
-      const firstResponse = await executeSingleAgent(
-        { name: archAgent.name, systemPrompt: archAgent.systemPrompt, platform: archAgent.platform, model: archAgent.model, baseUrl: archAgent.baseUrl, apiKey: archAgent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: archAgent.id, tools: archAgent.tools, sessionId: member?.cliSessionId || undefined },
-        archPrompt,
+      appendTaskAttempt({
+        version: 1,
+        attemptId: randomUUID(),
+        runId: alignRunId,
+        sessionId,
+        taskId: 'align-architect',
+        stage: 'alignment',
+        taskDescription: params.attemptNumber === 1
+          ? '架构师规划与计划编译'
+          : `架构师修复 plan.json（第 ${params.attemptNumber - 1} 次）`,
+        agentName: archAgent.name,
+        platform: archAgent.platform || 'claude-code',
+        ...(archAgent.model ? { model: archAgent.model } : {}),
+        attemptNumber: params.attemptNumber,
+        startedAt: new Date(params.startedAtMs).toISOString(),
+        finishedAt: new Date(params.finishedAtMs).toISOString(),
+        durationMs: Math.max(0, params.finishedAtMs - params.startedAtMs),
+        outcome: params.outcome,
+        proofOk: params.outcome === 'completed',
+        ...(params.usage ? { usage: params.usage } : {}),
+        ...(params.error ? { error: params.error } : {}),
+      })
+    } catch {
+      // Best-effort telemetry ledger; never block plan compilation.
+    }
+  }
+
+  sendEvent({ agentId: archAgent.name, type: 'status', content: '正在拆解任务与编译契约...' })
+  let activeAttemptNumber = 1
+  let activeAttemptStartMs = Date.now()
+  let activeAttemptUsage: TaskAttemptUsage | undefined
+  try {
+    const firstResponse = await executeSingleAgent(
+      { name: archAgent.name, systemPrompt: archAgent.systemPrompt, platform: archAgent.platform, model: archAgent.model, baseUrl: archAgent.baseUrl, apiKey: archAgent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: archAgent.id, tools: archAgent.tools, sessionId: member?.cliSessionId || undefined },
+      archPrompt,
+      '',
+      (agentId, chunk) => {
+        if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
+          activeAttemptUsage = undefined
+        } else if (chunk.type === 'status' && chunk.data?.usage) {
+          activeAttemptUsage = mergeUsage(activeAttemptUsage, chunk.data.usage)
+        }
+        sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data })
+      },
+      sessionId,
+      workDir,
+    )
+    const { result: firstResult, sessionId: archCliSessionId } = firstResponse
+    activeAttemptUsage = activeAttemptUsage ?? firstResponse.usage
+    let activeAttemptEndMs = Date.now()
+
+    let currentSessionId = archCliSessionId || member?.cliSessionId || undefined
+    let candidateOutput = firstResult
+    // Never initialize preservedArchText with raw `firstResult` (which may hold broken
+    // or rejected plan.json); extract clean non-JSON prose only.
+    let preservedArchText = ''
+    let compiledOk = false
+    let lastDiagnostics: string[] = []
+
+    for (let attempt = 0; attempt <= MAX_PLAN_REPAIR_ATTEMPTS; attempt++) {
+      try {
+        const { architectureMd, rawPlan } = parseArchitectPlanOutput(candidateOutput, parseJSON)
+        if (architectureMd) preservedArchText = architectureMd
+        const compiled = compilePlan({
+          rawPlan,
+          requestText: originalRequest,
+          specText,
+          agents,
+          existingFiles,
+        })
+        if (compiled.ok) {
+          architectureSummary = architectureMd || preservedArchText
+          scheduledTasks = compiled.plan.tasks.map(t => t.scheduled)
+          for (const item of compiled.plan.tasks) {
+            contractsByTaskId.set(item.scheduled.id, item.contract)
+          }
+          compiledOk = true
+          recordAlignmentAttempt({
+            attemptNumber: activeAttemptNumber,
+            startedAtMs: activeAttemptStartMs,
+            finishedAtMs: activeAttemptEndMs,
+            outcome: 'completed',
+            usage: activeAttemptUsage,
+          })
+          break
+        }
+        lastDiagnostics = compiled.errors.map(e => `[${e.code}] ${e.message}`)
+      } catch (parseErr) {
+        if (!preservedArchText) {
+          const stripped = stripBrokenJsonFences(candidateOutput)
+          if (stripped) preservedArchText = stripped
+        }
+        lastDiagnostics = [`[JSON_PARSE_ERROR] ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`]
+      }
+
+      recordAlignmentAttempt({
+        attemptNumber: activeAttemptNumber,
+        startedAtMs: activeAttemptStartMs,
+        finishedAtMs: activeAttemptEndMs,
+        outcome: 'proof_failed',
+        usage: activeAttemptUsage,
+        error: lastDiagnostics.join('；'),
+      })
+
+      if (attempt >= MAX_PLAN_REPAIR_ATTEMPTS) break
+      if (isSessionCancelled(sessionId)) {
+        sendStopped(sendEvent)
+        return false
+      }
+
+      sendEvent({
+        agentId: archAgent.name,
+        type: 'status',
+        content: `任务计划未通过校验，正在由架构师修复 plan.json（${attempt + 1}/${MAX_PLAN_REPAIR_ATTEMPTS}）...`,
+      })
+      const repairPrompt = buildArchitectRepairPrompt({
+        requestText: originalRequest,
+        specText,
+        specPath,
+        architectureText: preservedArchText,
+        agents,
+        diagnosticErrors: lastDiagnostics,
+      })
+      activeAttemptNumber = attempt + 2
+      activeAttemptStartMs = Date.now()
+      activeAttemptUsage = undefined
+      const repaired = await executeSingleAgent(
+        { name: archAgent.name, systemPrompt: archAgent.systemPrompt, platform: archAgent.platform, model: archAgent.model, baseUrl: archAgent.baseUrl, apiKey: archAgent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: archAgent.id, tools: archAgent.tools, sessionId: currentSessionId },
+        repairPrompt,
         '',
         (agentId, chunk) => {
           if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
@@ -171,186 +276,68 @@ export async function handleArchitectPlan(
         sessionId,
         workDir,
       )
-      const { result: firstResult, sessionId: archCliSessionId } = firstResponse
-      activeAttemptUsage = activeAttemptUsage ?? firstResponse.usage
-      let activeAttemptEndMs = Date.now()
+      activeAttemptUsage = activeAttemptUsage ?? repaired.usage
+      activeAttemptEndMs = Date.now()
+      if (repaired.sessionId) currentSessionId = repaired.sessionId
+      candidateOutput = repaired.result
+    }
 
-      let currentSessionId = archCliSessionId || member?.cliSessionId || undefined
-      let candidateOutput = firstResult
-      // Never initialize preservedArchText with raw `firstResult` (which may hold broken
-      // or rejected plan.json); extract clean non-JSON prose only.
-      let preservedArchText = ''
-      let compiledOk = false
-      let lastDiagnostics: string[] = []
-
-      for (let attempt = 0; attempt <= MAX_PLAN_REPAIR_ATTEMPTS; attempt++) {
-        try {
-          const { architectureMd, rawPlan } = parseArchitectPlanOutput(candidateOutput, parseJSON)
-          if (architectureMd) preservedArchText = architectureMd
-          const compiled = compilePlan({
-            rawPlan,
-            requestText: originalRequest,
-            specText,
-            agents,
-            existingFiles,
-          })
-          if (compiled.ok) {
-            architectureSummary = architectureMd || preservedArchText
-            scheduledTasks = compiled.plan.tasks.map(t => t.scheduled)
-            for (const item of compiled.plan.tasks) {
-              contractsByTaskId.set(item.scheduled.id, item.contract)
-            }
-            compiledOk = true
-            recordAlignmentAttempt({
-              attemptNumber: activeAttemptNumber,
-              startedAtMs: activeAttemptStartMs,
-              finishedAtMs: activeAttemptEndMs,
-              outcome: 'completed',
-              usage: activeAttemptUsage,
-            })
-            break
-          }
-          lastDiagnostics = compiled.errors.map(e => `[${e.code}] ${e.message}`)
-        } catch (parseErr) {
-          if (!preservedArchText) {
-            const stripped = stripBrokenJsonFences(candidateOutput)
-            if (stripped) preservedArchText = stripped
-          }
-          lastDiagnostics = [`[JSON_PARSE_ERROR] ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`]
-        }
-
-        recordAlignmentAttempt({
-          attemptNumber: activeAttemptNumber,
-          startedAtMs: activeAttemptStartMs,
-          finishedAtMs: activeAttemptEndMs,
-          outcome: 'proof_failed',
-          usage: activeAttemptUsage,
-          error: lastDiagnostics.join('；'),
+    if (currentSessionId && member && currentSessionId !== member.cliSessionId && typeof prisma.sessionMember?.update === 'function') {
+      try {
+        await prisma.sessionMember.update({
+          where: { sessionId_agentId: { sessionId, agentId: archAgent.id } },
+          data: { cliSessionId: currentSessionId },
         })
-
-        if (attempt >= MAX_PLAN_REPAIR_ATTEMPTS) break
-        if (isSessionCancelled(sessionId)) {
-          sendStopped(sendEvent)
-          return false
-        }
-
-        sendEvent({
-          agentId: archAgent.name,
-          type: 'status',
-          content: `任务计划未通过校验，正在由架构师修复 plan.json（${attempt + 1}/${MAX_PLAN_REPAIR_ATTEMPTS}）...`,
-        })
-        const repairPrompt = buildArchitectRepairPrompt({
-          requestText: originalRequest,
-          specText,
-          specPath,
-          architectureText: preservedArchText,
-          agents,
-          diagnosticErrors: lastDiagnostics,
-        })
-        activeAttemptNumber = attempt + 2
-        activeAttemptStartMs = Date.now()
-        activeAttemptUsage = undefined
-        const repaired = await executeSingleAgent(
-          { name: archAgent.name, systemPrompt: archAgent.systemPrompt, platform: archAgent.platform, model: archAgent.model, baseUrl: archAgent.baseUrl, apiKey: archAgent.apiKey, workDir, permissionMode: session?.permissionMode || 'default', id: archAgent.id, tools: archAgent.tools, sessionId: currentSessionId },
-          repairPrompt,
-          '',
-          (agentId, chunk) => {
-            if (chunk.type === 'status' && typeof chunk.data?.retry === 'number') {
-              activeAttemptUsage = undefined
-            } else if (chunk.type === 'status' && chunk.data?.usage) {
-              activeAttemptUsage = mergeUsage(activeAttemptUsage, chunk.data.usage)
-            }
-            sendEvent({ agentId, type: chunk.type, content: chunk.content, data: chunk.data })
-          },
-          sessionId,
-          workDir,
-        )
-        activeAttemptUsage = activeAttemptUsage ?? repaired.usage
-        activeAttemptEndMs = Date.now()
-        if (repaired.sessionId) currentSessionId = repaired.sessionId
-        candidateOutput = repaired.result
+      } catch {
+        // Best-effort CLI session persistence; never block plan compilation.
       }
+    }
 
-      if (currentSessionId && member && currentSessionId !== member.cliSessionId && typeof prisma.sessionMember?.update === 'function') {
+    if (compiledOk) {
+      if (architectureSummary.trim()) {
         try {
-          await prisma.sessionMember.update({
-            where: { sessionId_agentId: { sessionId, agentId: archAgent.id } },
-            data: { cliSessionId: currentSessionId },
-          })
-        } catch {
-          // Best-effort CLI session persistence; never block plan compilation.
-        }
-      }
-
-      if (compiledOk) {
-        if (architectureSummary.trim()) {
-          try {
-            const savedArch = saveSessionArchitecture(sessionId, architectureSummary)
-            console.info(`[alignment] 架构方案已落盘共享事实源：${savedArch.path} (${savedArch.chars} chars)`)
-          } catch (archErr) {
-            console.warn('[alignment] 架构方案落盘失败（不阻断计划派发）:', archErr instanceof Error ? archErr.message : String(archErr))
-          }
-        } else {
-          console.warn(`[alignment] 架构方案提取为空，跳过 architecture.md 落盘（candidateOutput=${candidateOutput.length} 字符，plan.json 已编译通过）`)
+          const savedArch = saveSessionArchitecture(sessionId, architectureSummary)
+          console.info(`[alignment] 架构方案已落盘共享事实源：${savedArch.path} (${savedArch.chars} chars)`)
+        } catch (archErr) {
+          console.warn('[alignment] 架构方案落盘失败（不阻断计划派发）:', archErr instanceof Error ? archErr.message : String(archErr))
         }
       } else {
-        const reasonText = lastDiagnostics.join('；') || '架构师未输出有效 plan.json'
-        const planInvalidMsg = `PLAN_INVALID：任务计划校验未通过，已拒绝创建不完整计划（${reasonText}）`
-        await prisma.message.create({ data: { role: 'orchestrator', rawContent: `[REPLAN]${planInvalidMsg}`, sessionId } })
-        sendEvent({ agentId: 'orchestrator', type: 'error', content: planInvalidMsg })
-        sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
-        return false
+        console.warn(`[alignment] 架构方案提取为空，跳过 architecture.md 落盘（candidateOutput=${candidateOutput.length} 字符，plan.json 已编译通过）`)
       }
-    } catch (err) {
-      recordAlignmentAttempt({
-        attemptNumber: activeAttemptNumber,
-        startedAtMs: activeAttemptStartMs,
-        finishedAtMs: Date.now(),
-        outcome: isSessionCancelled(sessionId) ? 'cancelled' : 'runtime_failed',
-        usage: activeAttemptUsage,
-        error: err instanceof Error ? err.message : String(err),
-      })
-      if (isSessionCancelled(sessionId)) {
-        sendStopped(sendEvent)
-        return false
-      }
-      if (err instanceof TimeoutError) {
-        console.error('[TIMEOUT] handleArchitectPlan')
-        await prisma.message.create({ data: { role: 'orchestrator', rawContent: '[REPLAN]架构师任务拆解超时，请重试', sessionId } })
-        sendEvent({ agentId: 'orchestrator', type: 'error', content: '架构师任务拆解超时，请重试' })
-        sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
-        return false
-      }
-      const errReason = err instanceof Error ? err.message : String(err)
-      const planInvalidMsg = `PLAN_INVALID：架构师拆解失败（${errReason}）`
+    } else {
+      const reasonText = lastDiagnostics.join('；') || '架构师未输出有效 plan.json'
+      const planInvalidMsg = `PLAN_INVALID：任务计划校验未通过，已拒绝创建不完整计划（${reasonText}）`
       await prisma.message.create({ data: { role: 'orchestrator', rawContent: `[REPLAN]${planInvalidMsg}`, sessionId } })
       sendEvent({ agentId: 'orchestrator', type: 'error', content: planInvalidMsg })
       sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
       return false
     }
-  } else {
-    sendEvent({ agentId: '架构师', type: 'status', content: '正在拆解任务...' })
-    scheduledTasks = await decomposeTasks(originalRequest, agents.map(a => ({ name: a.name, expertise: a.expertise })), sessionId)
-    for (const task of scheduledTasks) {
-      const contract = deriveTaskContractFromTask({
-        id: task.id,
-        description: task.description,
-        declaredFiles: task.declaredFiles,
-        outputSchema: task.outputSchema ?? null,
-      })
-      const matchedAgent = agents.find(a => a.name === task.assignedAgent)
-      if (matchedAgent) {
-        const cap = validateTaskAssignment(contract, matchedAgent)
-        if (!cap.ok) {
-          const planInvalidMsg = `PLAN_INVALID：${cap.reason}`
-          await prisma.message.create({ data: { role: 'orchestrator', rawContent: `[REPLAN]${planInvalidMsg}`, sessionId } })
-          sendEvent({ agentId: 'orchestrator', type: 'error', content: planInvalidMsg })
-          sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
-          return false
-        }
-      }
-      contractsByTaskId.set(task.id, contract)
+  } catch (err) {
+    recordAlignmentAttempt({
+      attemptNumber: activeAttemptNumber,
+      startedAtMs: activeAttemptStartMs,
+      finishedAtMs: Date.now(),
+      outcome: isSessionCancelled(sessionId) ? 'cancelled' : 'runtime_failed',
+      usage: activeAttemptUsage,
+      error: err instanceof Error ? err.message : String(err),
+    })
+    if (isSessionCancelled(sessionId)) {
+      sendStopped(sendEvent)
+      return false
     }
+    if (err instanceof TimeoutError) {
+      console.error('[TIMEOUT] handleArchitectPlan')
+      await prisma.message.create({ data: { role: 'orchestrator', rawContent: '[REPLAN]架构师任务拆解超时，请重试', sessionId } })
+      sendEvent({ agentId: 'orchestrator', type: 'error', content: '架构师任务拆解超时，请重试' })
+      sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
+      return false
+    }
+    const errReason = err instanceof Error ? err.message : String(err)
+    const planInvalidMsg = `PLAN_INVALID：架构师拆解失败（${errReason}）`
+    await prisma.message.create({ data: { role: 'orchestrator', rawContent: `[REPLAN]${planInvalidMsg}`, sessionId } })
+    sendEvent({ agentId: 'orchestrator', type: 'error', content: planInvalidMsg })
+    sendEvent({ agentId: 'orchestrator', type: 'awaiting_user_input', content: 'replan' })
+    return false
   }
 
   if (scheduledTasks.length === 0) {

@@ -1,27 +1,27 @@
 // contract v1 §1.2 a (action 3): outputSchema 流转测试
 // 验证：
-//   1. 架构师 prompt 包含 output_schema 指令
+//   1. 架构师统一规划 prompt 包含 output_schema 与 declared_files 指令
 //   2. handleArchitectPlan 解析架构师的 output_schema 字段并写入 DB
-//   3. decomposeTasks fallback 也能产出带 outputSchema 的 ScheduledTask
+//   3. 无架构师成员时也走同一 compilePlan 编译链产出带 outputSchema 的 Task
 //   4. formatArchitectPlan 在 outputSchema 存在时展示
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { TASK_DECOMPOSITION_PROMPT } from '@/lib/orchestrator/prompts'
+import { buildArchitectPlanPrompt } from '@/lib/services/plan-compiler'
 
 // ───────── 1. Prompt 直接断言 ─────────
 describe('contract v1 §1.2 a: 架构师 prompt 包含 output_schema 指令', () => {
-  it('TASK_DECOMPOSITION_PROMPT 包含 output_schema 字段说明', () => {
-    expect(TASK_DECOMPOSITION_PROMPT).toContain('output_schema')
-    // 必须说明字段格式
-    expect(TASK_DECOMPOSITION_PROMPT).toMatch(/字段名.*类型/)
+  const samplePrompt = buildArchitectPlanPrompt({
+    requestText: '建一个登录页',
+    agents: [{ name: '前端', expertise: '前端开发', platform: 'opencode', tools: '[]' }],
   })
 
-  it('TASK_DECOMPOSITION_PROMPT 强化 declared_files 校验语义（不再是软提示）', () => {
-    // 关键词："硬校验" / "越界" 至少出现一次（提示 LLM 这次是认真的）
-    expect(TASK_DECOMPOSITION_PROMPT).toMatch(/校验|越界/)
+  it('buildArchitectPlanPrompt 包含 output_schema 字段说明', () => {
+    expect(samplePrompt).toContain('output_schema')
+    expect(samplePrompt).toMatch(/"output_schema"/)
   })
 
-  it('TASK_DECOMPOSITION_PROMPT 的 JSON 模板包含 output_schema 示例', () => {
-    expect(TASK_DECOMPOSITION_PROMPT).toMatch(/"output_schema"/)
+  it('buildArchitectPlanPrompt 强化 declared_files 校验语义（不再是软提示）', () => {
+    expect(samplePrompt).toContain('declared_files')
+    expect(samplePrompt).toMatch(/校验|硬校验|边界/)
   })
 })
 
@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => ({
   mockMessageCreate: vi.fn(),
   mockSessionMemberFindUnique: vi.fn(),
   mockExecuteSingleAgent: vi.fn(),
-  mockDecomposeTasks: vi.fn(),
+  mockGetOrchestratorAgent: vi.fn().mockResolvedValue({ id: 'orch-1', platform: 'claude-code', model: '', baseUrl: '', apiKey: '' }),
   mockParseJSON: vi.fn(),
   mockFormatArchitectPlan: vi.fn().mockReturnValue('plan summary'),
   mockSendEvent: vi.fn(),
@@ -60,7 +60,7 @@ vi.mock('@/lib/orchestrator', async () => {
   return {
     ...actual,
     executeSingleAgent: mocks.mockExecuteSingleAgent,
-    decomposeTasks: mocks.mockDecomposeTasks,
+    getOrchestratorAgent: mocks.mockGetOrchestratorAgent,
     parseJSON: mocks.mockParseJSON,
     formatArchitectPlan: mocks.mockFormatArchitectPlan,
   }
@@ -179,9 +179,7 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
     expect(schemas).toContainEqual(['y:number - y 含义'])
   })
 
-  it('ISSUE-011 F4: 主路径(有架构师 Agent)的 archPrompt 注入技术栈一致性约束', async () => {
-    // 漂移发生在有架构师 Agent 的主路径(alignment.ts:106-128)——TASK_DECOMPOSITION_PROMPT
-    // 只在兜底/无架构师路径生效,主路径必须靠 archPrompt 注入约束才能约束到架构师 LLM
+  it('ISSUE-011 F4: 主路径的 archPrompt 注入技术栈一致性约束', async () => {
     mocks.mockExecuteSingleAgent.mockResolvedValue({ result: 'mock-arch-output' })
     mocks.mockParseJSON.mockReturnValue({
       tasks: [
@@ -204,61 +202,35 @@ describe('contract v1 §1.2 a: handleArchitectPlan 持久化 outputSchema', () =
     expect(archPrompt).toContain('declared_files 的文件后缀一致')
     expect(archPrompt).toContain('不得写成其他技术栈（如 Python）')
   })
-})
 
-// ───────── 3. decomposeTasks fallback ─────────
-// fallback 通过单元测 parseJSON → ScheduledTask 的映射逻辑来验证（避免 callLLM 副作用）
-describe('contract v1 §1.2 a: decomposeTasks fallback 映射 output_schema', () => {
-  it('parseJSON 输出包含 output_schema 时，映射到 ScheduledTask.outputSchema 为 JSON 字符串', () => {
-    // 模拟 decomposeTasks 内部的映射逻辑（行 296-303）
-    const parsedTasks = [
-      {
-        id: 1,
-        description: 't1',
-        assignedAgent: 'A',
-        dependencies: [] as number[],
-        declared_files: ['a.ts'],
-        output_schema: ['key:string - some meaning'],
-      },
-    ]
-    const idMap = new Map<number, string>()
-    parsedTasks.forEach(t => idMap.set(t.id, `uuid-${t.id}`))
+  it('无架构师成员时复用 Orchestrator 配置走同一 compilePlan 链并持久化 outputSchema', async () => {
+    mocks.mockGetOrchestratorAgent.mockResolvedValue({ id: 'orch-1', platform: 'opencode', model: 'm1', baseUrl: '', apiKey: '' })
+    mocks.mockExecuteSingleAgent.mockResolvedValue({ result: 'mock-arch-output' })
+    mocks.mockParseJSON.mockReturnValue({
+      tasks: [
+        {
+          id: 1,
+          description: '写登录组件',
+          assignedAgent: '前端',
+          dependencies: [],
+          declared_files: ['src/login.tsx', 'src/login.test.tsx'],
+          output_schema: ['key:string - some meaning'],
+          acceptance_commands: ['npm test'],
+        },
+      ],
+    })
 
-    const mapped = parsedTasks.map(t => ({
-      id: idMap.get(t.id)!,
-      description: t.description,
-      assignedAgent: t.assignedAgent,
-      dependencies: t.dependencies.map((d: number) => idMap.get(d)!).filter(Boolean),
-      declaredFiles: t.declared_files || [],
-      outputSchema: t.output_schema ? JSON.stringify(t.output_schema) : undefined,
-      batch: 0,
-    }))
+    const ok = await handleArchitectPlan('建一个登录页', 's1', [feAgent, beAgent], mocks.mockSendEvent as any)
 
-    expect(mapped[0].outputSchema).toBe(JSON.stringify(['key:string - some meaning']))
-  })
-
-  it('parseJSON 没有 output_schema 时，outputSchema = undefined（向后兼容）', () => {
-    const parsedTasks = [
-      { id: 1, description: 't1', assignedAgent: 'A', dependencies: [] as number[], declared_files: ['a.ts'] },
-    ]
-    const idMap = new Map<number, string>()
-    parsedTasks.forEach(t => idMap.set(t.id, `uuid-${t.id}`))
-
-    const mapped = parsedTasks.map((t: any) => ({
-      id: idMap.get(t.id)!,
-      description: t.description,
-      assignedAgent: t.assignedAgent,
-      dependencies: t.dependencies.map((d: number) => idMap.get(d)!).filter(Boolean),
-      declaredFiles: t.declared_files || [],
-      outputSchema: t.output_schema ? JSON.stringify(t.output_schema) : undefined,
-      batch: 0,
-    }))
-
-    expect(mapped[0].outputSchema).toBeUndefined()
+    expect(ok).toBe(true)
+    expect(mocks.mockGetOrchestratorAgent).toHaveBeenCalledTimes(1)
+    expect(mocks.mockSessionMemberFindUnique).not.toHaveBeenCalled()
+    expect(archCreateCalls()).toHaveLength(1)
+    expect(JSON.parse(archCreateCalls()[0][0].data.outputSchema)).toEqual(['key:string - some meaning'])
   })
 })
 
-// ───────── 4. formatArchitectPlan 渲染 outputSchema ─────────
+// ───────── 3. formatArchitectPlan 渲染 outputSchema ─────────
 describe('contract v1 §1.2 a: formatArchitectPlan 展示 outputSchema', () => {
   it('outputSchema 存在时展示在任务行', async () => {
     const { formatArchitectPlan } = await vi.importActual<typeof import('@/lib/orchestrator')>('@/lib/orchestrator')

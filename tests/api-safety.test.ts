@@ -1,17 +1,4 @@
-import { describe, it, expect, vi, afterAll } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-
-// ISSUE-027：agents GET 全量视图会触发受管配置目录 sweep——测试环境必须把 sweep 根
-// 重定向到临时目录，否则（配合 prisma mock 返回空 active 集合之外的场景）会威胁真实
-// ~/.agenthub/claude-cfg。见设计审查 🔴1。
-const sweepRoot = mkdtempSync(join(tmpdir(), 'ah-api-safety-sweep-'))
-process.env.AGENTHUB_CLAUDE_CFG_ROOT = sweepRoot
-afterAll(() => {
-  delete process.env.AGENTHUB_CLAUDE_CFG_ROOT
-  try { rmSync(sweepRoot, { recursive: true, force: true }) } catch { /* best-effort */ }
-})
+import { describe, it, expect, vi } from 'vitest'
 
 // Mock prisma
 vi.mock('@/lib/db', () => ({

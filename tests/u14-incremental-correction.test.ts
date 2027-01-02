@@ -14,6 +14,7 @@ type ProofShape = {
   audit: 'pass' | 'violation' | 'audit_unavailable'
   blockedReasons: string[]
   failureReasons: string[]
+  reviewAudit?: { verdict: 'pass' | 'warn' | 'block'; summary: string; findings: unknown[]; scannedFiles: number; scannedAt: string }
   verifiedAt: string
 }
 
@@ -124,6 +125,10 @@ vi.mock('@/lib/db', () => ({
     },
     task: {
       findMany: async () => structuredClone([...state.rows.values()]),
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const row = state.rows.get(where.id)
+        return row ? structuredClone(row) : null
+      },
       updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         const row = state.rows.get(String(where.id))
         if (!row) return { count: 0 }
@@ -285,21 +290,37 @@ vi.mock('@/lib/orchestrator/state-machine', () => ({
   MAX_CORRECTION_RETRIES: 3,
 }))
 vi.mock('@/lib/cancellation', () => ({ isSessionCancelled: () => false }))
-vi.mock('@/lib/execution/quality-gates', () => ({
-  runCompletionQualityGates: async (input: {
-    taskId: string
-    applyCorrection: (note: string) => Promise<boolean | void>
-    taskForTrace: { status?: string }
-  }) => {
+vi.mock('@/lib/services/independent-reviewer', () => ({
+  runIndependentCodeReview: async (input: { taskId: string }) => {
     state.gateCalls.push(input.taskId)
     if (state.gateMode === 'correct-out-of-budget') {
-      const ret = await input.applyCorrection('Gate2 需要修复但已耗尽纠偏次数')
-      state.gateCorrectionReturns.push(ret)
-    } else if (state.gateMode === 'correct-once' && state.gateCalls.filter(id => id === input.taskId).length === 1) {
-      const ret = await input.applyCorrection('Gate2 首次要求修复')
-      state.gateCorrectionReturns.push(ret)
+      return {
+        verdict: 'request_changes' as const,
+        summary: '审阅官发现问题但已耗尽纠偏次数',
+        findings: [],
+        reviewerPlatform: 'opencode',
+        reviewedAt: new Date().toISOString(),
+        durationMs: 10,
+      }
     }
-    return { schemaCheck: { valid: true }, structured: { verdict: 'pass', signals: [] } }
+    if (state.gateMode === 'correct-once' && state.gateCalls.filter(id => id === input.taskId).length === 1) {
+      return {
+        verdict: 'request_changes' as const,
+        summary: '审阅官首次要求修复',
+        findings: [],
+        reviewerPlatform: 'opencode',
+        reviewedAt: new Date().toISOString(),
+        durationMs: 10,
+      }
+    }
+    return {
+      verdict: 'approve' as const,
+      summary: 'ok',
+      findings: [],
+      reviewerPlatform: 'opencode',
+      reviewedAt: new Date().toISOString(),
+      durationMs: 10,
+    }
   },
 }))
 
@@ -444,25 +465,35 @@ describe('Phase 2.10 P0: U14 incremental correction / stop-loss / gate exhaustio
     expect(corrections[0].mode).toBe('reset')
   })
 
-  it('marks task failed (not silently completed) when Gate 2 still demands correction after maxCorrections', async () => {
+  it('marks task failed (not silently completed) when auto-reviewer still demands correction after maxCorrections', async () => {
+    vi.stubEnv('AGENTHUB_AUTO_REVIEWER', 'on')
+    vi.stubEnv('AGENTHUB_AUTO_REVIEWER_BLOCK', 'on')
     seedTask(makeContract(), { correctionCount: 3, status: 'pending' })
-    state.proofs = [makeProof()]
+    state.proofs = [{
+      ...makeProof(),
+      reviewAudit: { verdict: 'pass', summary: 'ok', findings: [], scannedFiles: 1, scannedAt: new Date().toISOString() },
+    }]
     state.gateMode = 'correct-out-of-budget'
 
     await runPipeline()
 
     expect(state.executeCalls.filter(c => c.id === 'code')).toHaveLength(1)
     expect(state.rows.get('code')?.status).toBe('failed')
-    expect(state.gateCorrectionReturns).toEqual([false])
     expect(state.transitions).not.toContain('done')
     expect(state.events.some(e => e.type === 'error' && e.content?.includes('纠偏重试已达上限'))).toBe(true)
     const trace = JSON.parse(String(state.rows.get('code')?.trace || '[]'))
     expect(trace.some((e: { event?: string; message?: string }) => e.event === 'error' && e.message?.includes('纠偏重试已达上限'))).toBe(true)
   })
 
-  it('uses incremental state reset for Gate 2 corrections within budget', async () => {
+  it('uses incremental state reset for auto-reviewer corrections within budget', async () => {
+    vi.stubEnv('AGENTHUB_AUTO_REVIEWER', 'on')
+    vi.stubEnv('AGENTHUB_AUTO_REVIEWER_BLOCK', 'on')
     seedTask(makeContract(), { cliSessionId: 'existing-cli' })
-    state.proofs = [makeProof(), makeProof()]
+    const passWithAudit = {
+      ...makeProof(),
+      reviewAudit: { verdict: 'pass' as const, summary: 'ok', findings: [], scannedFiles: 1, scannedAt: new Date().toISOString() },
+    }
+    state.proofs = [passWithAudit, passWithAudit]
     state.gateMode = 'correct-once'
 
     await runPipeline()

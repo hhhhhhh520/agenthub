@@ -40,7 +40,6 @@ import { appendProjectLesson } from '@/lib/contracts/project-memory'
 import { appendTrace } from '@/lib/contracts/task-trace'
 import { isVerificationTaskId } from '@/lib/contracts/verification-spec'
 import { auditChangedFiles, normalizePath } from '@/lib/execution/audit'
-import { runCompletionQualityGates } from '@/lib/execution/quality-gates'
 import { isPathInAllowedScopes } from '@/lib/contracts/file-scopes'
 import {
   computeProofFailureFingerprint,
@@ -483,7 +482,6 @@ export async function processBatchReviewAndCompletion(
 
     // Gate 1: Hard Proof of Done verification
     const ownNormalized = new Set(ownDeclared.map(normalizePath))
-    const attributed = diff.files.filter(f => ownNormalized.has(normalizePath(f)))
     const undeclaredInDiff = diff.files.filter(f => !ownNormalized.has(normalizePath(f)))
     const forbiddenInDiff = undeclaredInDiff.filter(f => !isPathInAllowedScopes(f, allowedScopes))
     const traceBeforeProof = task.trace || '[]'
@@ -635,34 +633,6 @@ export async function processBatchReviewAndCompletion(
         ? 'unrouted_external_blocker'
         : 'stop_loss_same_fingerprint'
       sendEvent({ agentId: 'orchestrator', type: 'task_status', content: JSON.stringify({ taskId, status: 'failed', ...(shouldStopLoss ? { reason: stopReason, classification: fpInfo.classification } : {}) }) })
-      continue
-    }
-
-    // Gate 2: Secondary quality gates (respecting Phase 2.9 schemaMode & proofVerified)
-    await runCompletionQualityGates({
-      taskId,
-      taskDescription: task.description,
-      result: outcome.result,
-      outputSchema: task.outputSchema,
-      declaredFiles: ownDeclared,
-      attributed,
-      batchUndeclared: forbiddenInDiff,
-      changedFiles: diff.files,
-      batchDeclared: ownDeclared,
-      projectRoot: info.path,
-      workspaceKind: 'worktree',
-      sessionId,
-      sendEvent,
-      applyCorrection,
-      taskForTrace: task,
-      diffState: proof.diffState,
-      allowNoChange: contract.acceptance.allowNoChange,
-      schemaMode: contract.acceptance.schemaMode,
-      proofVerified: true,
-      structuredResultVerified: proof.resultChannel === 'mcp',
-    })
-
-    if (task.status !== 'reviewing') {
       continue
     }
 

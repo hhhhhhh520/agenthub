@@ -39,7 +39,6 @@ describe('Phase 2.10 P0: handleArchitectPlan persists architecture.md shared tru
     }
     const architectOutput = `${archMd}\n\`\`\`json\n${JSON.stringify(planJson)}\n\`\`\``
 
-    const mockDecomposeTasks = vi.fn()
     const mockExecuteSingleAgent = vi.fn().mockResolvedValue({ result: architectOutput, sessionId: 'cli-arch-1' })
     const mockSendEvent = vi.fn()
     const createdTasks: Array<Record<string, unknown>> = []
@@ -89,7 +88,6 @@ describe('Phase 2.10 P0: handleArchitectPlan persists architecture.md shared tru
       return {
         ...actual,
         executeSingleAgent: mockExecuteSingleAgent,
-        decomposeTasks: mockDecomposeTasks,
       }
     })
 
@@ -101,7 +99,6 @@ describe('Phase 2.10 P0: handleArchitectPlan persists architecture.md shared tru
     const ok = await handleArchitectPlan('实现 FastAPI 后端接口与测试', 's-arch-persist', agents, mockSendEvent)
 
     expect(ok).toBe(true)
-    expect(mockDecomposeTasks).not.toHaveBeenCalled()
     const archPath = join(root, 'workspaces', 'contracts', 's-arch-persist', 'architecture.md')
     expect(existsSync(archPath)).toBe(true)
     const saved = readFileSync(archPath, 'utf8')
@@ -174,7 +171,7 @@ describe('Phase 2.10 P0: handleArchitectPlan persists architecture.md shared tru
     })
     vi.doMock('@/lib/orchestrator', async () => {
       const actual = await vi.importActual<typeof import('@/lib/orchestrator')>('@/lib/orchestrator')
-      return { ...actual, executeSingleAgent: mockExecuteSingleAgent, decomposeTasks: vi.fn() }
+      return { ...actual, executeSingleAgent: mockExecuteSingleAgent }
     })
 
     const { handleArchitectPlan } = await import('@/lib/services/alignment')

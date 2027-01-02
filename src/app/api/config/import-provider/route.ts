@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { detectCLIPlatform } from '@/lib/cli-detect'
+import { ensureOrchestratorAgent } from '@/lib/app-config'
 import { resolveProvider } from '@/lib/provider-resolve'
 
 export async function POST(request: Request) {
@@ -17,21 +18,13 @@ export async function POST(request: Request) {
 
     const { apiKey, baseUrl, model } = resolved
 
-    // 更新 AppConfig（向后兼容）
-    await prisma.$executeRaw
-      `INSERT OR REPLACE INTO AppConfig (key, value, updatedAt) VALUES ('orchestrator_apiKey', ${apiKey}, datetime('now'))`
-    if (baseUrl) {
-      await prisma.$executeRaw
-        `INSERT OR REPLACE INTO AppConfig (key, value, updatedAt) VALUES ('orchestrator_baseUrl', ${baseUrl}, datetime('now'))`
-    }
-    if (model) {
-      await prisma.$executeRaw
-        `INSERT OR REPLACE INTO AppConfig (key, value, updatedAt) VALUES ('orchestrator_model', ${model}, datetime('now'))`
-    }
-
-    // 更新 Orchestrator Agent 记录
+    // 单一真相源：仅更新 Agent(isOrchestrator=true)，不再双写历史 AppConfig
     const platform = detectCLIPlatform() || 'claude-code'
-    const orchAgent = await prisma.agent.findFirst({ where: { isOrchestrator: true } })
+    let orchAgent = await prisma.agent.findFirst({ where: { isOrchestrator: true } })
+    if (!orchAgent) {
+      await ensureOrchestratorAgent()
+      orchAgent = await prisma.agent.findFirst({ where: { isOrchestrator: true } })
+    }
     if (orchAgent) {
       await prisma.agent.update({
         where: { id: orchAgent.id },

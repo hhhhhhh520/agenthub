@@ -144,9 +144,9 @@ describe('Phase 2.10 P0: executeTaskBatch prompt wiring (architecture pointer + 
       }),
     }))
     vi.doMock('@/lib/adapter/process-registry', () => ({
-      processRegistry: { gracefulKillEntry: vi.fn() },
+      processRegistry: { terminateByKey: vi.fn() },
     }))
-    vi.doMock('@/lib/mcp-config', () => ({ buildMCPConfig: () => '{}' }))
+    vi.doMock('@/lib/mcp-config', () => ({ buildMCPConfig: () => [] }))
     const { executeTaskBatch } = await import('../src/lib/orchestrator')
     await executeTaskBatch(
       input.tasks as never,

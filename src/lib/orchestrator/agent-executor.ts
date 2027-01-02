@@ -283,7 +283,7 @@ export async function executeTaskBatch(
           clearStructuredTaskResult(chatSessionId, task.id)
         }
         const adapter = createAdapter({ platform })
-        const mcpConfig = chatSessionId
+        const mcpServers = chatSessionId
           ? buildMCPConfig(chatSessionId, agent.name, taskWorkDir || '', {
               taskId: task.id,
               projectDir: projectDir || undefined,
@@ -299,7 +299,7 @@ export async function executeTaskBatch(
           apiKey: agent.apiKey,
           sessionId: task.sessionId || agent.sessionId,
           permissionMode: agent.permissionMode as AdapterConfig['permissionMode'],
-          mcpConfig,
+          mcpServers,
           agentId,
           chatSessionId,
           allowedTools: toolsList.length > 0 ? toolsList : undefined,
@@ -417,7 +417,7 @@ export async function executeTaskBatch(
               onTimeout: async () => {
                 const registryKey = adapter.getRegistryKey()
                 if (registryKey) {
-                  await processRegistry.gracefulKillEntry(registryKey)
+                  await processRegistry.terminateByKey(registryKey)
                 } else {
                   console.warn('[orchestrator/executeTaskBatch] onTimeout: adapter.getRegistryKey() returned empty, no process to kill')
                 }
@@ -503,7 +503,7 @@ export async function executeSingleAgent(
 
   try {
     const adapter = createAdapter({ platform })
-    const mcpConfig = chatSessionId
+    const mcpServers = chatSessionId
       ? buildMCPConfig(chatSessionId, agent.name, projectDir || agent.workDir || '', {
           projectDir: projectDir || agent.workDir || undefined,
         })
@@ -519,7 +519,7 @@ export async function executeSingleAgent(
       apiKey: agent.apiKey,
       sessionId: agent.sessionId,
       permissionMode: agent.permissionMode as AdapterConfig['permissionMode'],
-      mcpConfig,
+      mcpServers,
       agentId: agent.id,
       chatSessionId,
       allowedTools: toolsList.length > 0 ? toolsList : undefined,
@@ -542,7 +542,7 @@ export async function executeSingleAgent(
           onTimeout: async () => {
             const registryKey = adapter.getRegistryKey()
             if (registryKey) {
-              await processRegistry.gracefulKillEntry(registryKey)
+              await processRegistry.terminateByKey(registryKey)
             } else {
               console.warn('[orchestrator/executeSingleAgent] onTimeout: adapter.getRegistryKey() returned empty, no process to kill')
             }
@@ -628,7 +628,7 @@ export async function runDiscussion(
               onTimeout: async () => {
                 const registryKey = adapter.getRegistryKey()
                 if (registryKey) {
-                  await processRegistry.gracefulKillEntry(registryKey)
+                  await processRegistry.terminateByKey(registryKey)
                 } else {
                   console.warn('[orchestrator/runDiscussion] onTimeout: adapter.getRegistryKey() returned empty, no process to kill')
                 }

@@ -353,12 +353,6 @@ describe('Proof of Done & Tri-state Empty Diff', () => {
     }))
     vi.doMock('@/lib/cancellation', () => ({ isSessionCancelled: () => false }))
     vi.doMock('@/lib/services/sensitive-paths', () => ({ pickSensitive: () => [] }))
-    vi.doMock('@/lib/execution/quality-gates', () => ({
-      runCompletionQualityGates: async () => ({
-        schemaCheck: { valid: true, status: 'no-schema', missingFields: [], message: '' },
-        structured: { verdict: 'pass', signals: [] },
-      }),
-    }))
 
     const { handleExecutionU14 } = await import('@/lib/execution/u14-pipeline')
     await handleExecutionU14(

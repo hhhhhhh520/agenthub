@@ -4,7 +4,6 @@ import {
   acpScopeHash,
   acpSessionIdForResume,
   encodeAcpResumeId,
-  isAcpResumeId,
   parseAcpResumeId,
 } from '../src/lib/adapter/resume-id'
 import { isAgentPlatform, platformLabel } from '../src/lib/adapter/transport'
@@ -30,7 +29,6 @@ describe('ACP resume identifiers', () => {
   })
 
   it('rejects malformed or future ACP identifiers', () => {
-    expect(isAcpResumeId('acp:v2:codex:x:y')).toBe(true)
     expect(parseAcpResumeId('acp:v2:codex:x:y')).toBeNull()
     expect(parseAcpResumeId('acp:v1:unknown:x:y')).toBeNull()
     expect(parseAcpResumeId('acp:v1:codex::y')).toBeNull()

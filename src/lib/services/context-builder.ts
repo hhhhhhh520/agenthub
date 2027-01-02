@@ -16,11 +16,8 @@ export function buildContextFromHistory(history: HistoryMessage[]): string {
 
   const format = (m: HistoryMessage) => {
     const role = m.role === 'user' ? 'User' : m.agentId || 'Agent'
-    // 去掉讨论摘要标记前缀，避免污染上下文
-    const cleanContent = m.rawContent.startsWith('[DISCUSSION_SUMMARY]')
-      ? m.rawContent.slice(m.rawContent.indexOf(']', m.rawContent.indexOf(']') + 1) + 1)
-      : m.rawContent
-    const parsed = parseMessage(cleanContent)
+    // parseMessage 内部会调用 stripProtocolMarkers，历史 [DISCUSSION_SUMMARY]/[STATUS:...] 前缀自动剥离
+    const parsed = parseMessage(m.rawContent)
     let content = parsed.text
 
     // Include attachment info
@@ -33,9 +30,6 @@ export function buildContextFromHistory(history: HistoryMessage[]): string {
 
     if (parsed.codeBlocks.length > 0) {
       content += '\n\n[代码块]\n' + parsed.codeBlocks.map(b => '```' + (b.language || '') + '\n' + b.code + '\n```').join('\n')
-    }
-    if (parsed.artifacts.length > 0) {
-      content += '\n\n[工件: ' + parsed.artifacts.map(a => a.meta.filePath || a.type).join(', ') + ']'
     }
     return `--- ${role} ---\n${content}`
   }
@@ -50,5 +44,4 @@ export function buildContextFromHistory(history: HistoryMessage[]): string {
   return context
 }
 
-// 讨论摘要仍由 review.ts 写入、由历史消息/UI 展示；它不再注入 Agent prompt。
-// 旧 buildDiscussionSummary 读取端已移除，见 docs/design/legacy-inventory.md。
+// 讨论消息不再写入 [DISCUSSION_SUMMARY] 协议前缀；旧历史消息由 message-parser.ts 的 stripProtocolMarkers 自动剥离。

@@ -6,7 +6,6 @@ describe('parseMessage', () => {
     const result = parseMessage('Hello, this is plain text.')
     expect(result.text).toBe('Hello, this is plain text.')
     expect(result.codeBlocks).toHaveLength(0)
-    expect(result.artifacts).toHaveLength(0)
   })
 
   it('should parse empty string', () => {
@@ -49,73 +48,6 @@ const x: number = 1
     expect(result.codeBlocks[0].language).toBe('text')
   })
 
-  it('should extract artifact with metadata', () => {
-    const input = `
-<!-- artifact:webpreview url=https://example.com -->
-<div>Preview content</div>
-<!-- /artifact -->
-`
-    const result = parseMessage(input)
-
-    expect(result.artifacts).toHaveLength(1)
-    expect(result.artifacts[0].type).toBe('webpreview')
-    expect(result.artifacts[0].meta.url).toBe('https://example.com')
-    expect(result.artifacts[0].content).toContain('Preview content')
-  })
-
-  it('should extract multiple artifacts', () => {
-    const input = `
-<!-- artifact:filecard name=app.ts -->
-File content here
-<!-- /artifact -->
-
-<!-- artifact:diff file=README.md -->
-+ Added line
-- Removed line
-<!-- /artifact -->
-`
-    const result = parseMessage(input)
-
-    expect(result.artifacts).toHaveLength(2)
-    expect(result.artifacts[0].type).toBe('filecard')
-    expect(result.artifacts[1].type).toBe('diff')
-  })
-
-  it('should handle mixed content with code blocks and artifacts', () => {
-    const input = `
-Here's the code:
-
-\`\`\`typescript
-const x = 1
-\`\`\`
-
-And here's the preview:
-
-<!-- artifact:webpreview url=/demo -->
-<div>Demo</div>
-<!-- /artifact -->
-`
-    const result = parseMessage(input)
-
-    expect(result.codeBlocks).toHaveLength(1)
-    expect(result.artifacts).toHaveLength(1)
-    expect(result.text).toContain('Here\'s the code:')
-    expect(result.text).toContain('And here\'s the preview:')
-  })
-
-  it('should handle artifact with multiple metadata attributes', () => {
-    const input = `
-<!-- artifact:link href=https://example.com title=Example -->
-Link text
-<!-- /artifact -->
-`
-    const result = parseMessage(input)
-
-    expect(result.artifacts).toHaveLength(1)
-    expect(result.artifacts[0].meta.href).toBe('https://example.com')
-    expect(result.artifacts[0].meta.title).toBe('Example')
-  })
-
   it('should parse code fences with CRLF line endings', () => {
     const input = 'Here is code:\r\n```typescript\r\nconst x = 1\r\n```\r\nEnd.'
     const result = parseMessage(input)
@@ -141,14 +73,6 @@ Link text
     const result = parseMessage(input)
 
     expect(result.codeBlocks.map(b => b.lineStart)).toEqual([2, 6])
-  })
-
-  it('should keep equals signs inside artifact metadata values', () => {
-    const input = '<!-- artifact:link href=https://example.com/?a=b title=A=B -->x<!-- /artifact -->'
-    const result = parseMessage(input)
-
-    expect(result.artifacts[0].meta.href).toBe('https://example.com/?a=b')
-    expect(result.artifacts[0].meta.title).toBe('A=B')
   })
 })
 

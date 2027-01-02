@@ -97,7 +97,7 @@ export async function* withTimeout<T>(
   } finally {
     if (timer) clearTimeout(timer)
     // Wait for onTimeout cleanup before returning so callers' finally (adapter.close /
-    // worktree removal) never race an in-flight gracefulKillEntry.
+    // worktree removal) never race an in-flight terminateByKey.
     if (timedOut && onTimeoutPromise) {
       await onTimeoutPromise
     }

@@ -30,7 +30,7 @@ import {
 import { isPathSafe } from '@/lib/path-safety'
 import { validateAgainstSchema } from '@/lib/services/schema-validator'
 import { pickSensitive } from '@/lib/services/sensitive-paths'
-import type { DiffAuditTriState } from '@/lib/services/structured-monitor'
+import type { DiffAuditTriState } from '@/lib/contracts/diff-audit'
 import { getWorkspaceRoot } from '@/lib/u14/config'
 import { terminateProcessTree } from '@/lib/adapter/process-tree'
 import * as cancellation from '@/lib/cancellation'

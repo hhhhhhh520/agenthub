@@ -6,7 +6,6 @@ import * as acp from '@agentclientprotocol/sdk'
 
 import { isSessionCancelled, SessionCancelledError, throwIfSessionCancelled } from '@/lib/cancellation'
 import { buildSanitizedChildEnv } from '@/lib/contracts/child-env'
-import { toAcpMcpServers } from '@/lib/mcp-config'
 import type { AgentAdapter, AdapterConfig, AgentTask, StreamChunk } from './types'
 import { processRegistry, NO_DATA_TIMEOUT_MS, type ExternalProcessConfig } from './process-registry'
 import { buildAcpLaunchSpec, buildClaudeSessionMeta, type AcpLaunchSpec } from './acp-agents'
@@ -423,7 +422,7 @@ export class AcpAdapter implements AgentAdapter {
 
     const baseRequest: acp.NewSessionRequest = {
       cwd: config.workDir!,
-      mcpServers: toAcpMcpServers(config.mcpConfig),
+      mcpServers: config.mcpServers ?? [],
       ...(config.platform === 'claude-code' ? { _meta: buildClaudeSessionMeta(config) } : {}),
       ...(canSendSystemPrompt
         ? { systemPrompt: { mode: 'append' as const, content: [{ type: 'text' as const, text: systemPrompt! }] } }
@@ -587,7 +586,6 @@ export class AcpAdapter implements AgentAdapter {
       if (noteToolUpdateSideEffect(notification.update, this.readOnlyToolCallIds)) this.hadSideEffect = true
     }
     this.pushQueue({ kind: 'update', update: notification.update })
-    if (this.effectiveRegistryKey) processRegistry.touchExternal(this.effectiveRegistryKey)
   }
 
   // ── Permissions ────────────────────────────────────────────────────────

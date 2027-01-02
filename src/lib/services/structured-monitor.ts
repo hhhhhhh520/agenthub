@@ -12,9 +12,10 @@
  * 纯函数，不写库不调 LLM。
  */
 
+import type { DiffAuditTriState } from '@/lib/contracts/diff-audit'
 import type { SchemaValidationResult } from '@/lib/services/schema-validator'
 
-export type DiffAuditTriState = 'audit_unavailable' | 'no_change' | 'changed'
+export type { DiffAuditTriState }
 
 export interface MonitorSignal {
   kind: 'declared_files_untouched' | 'output_schema_violation'

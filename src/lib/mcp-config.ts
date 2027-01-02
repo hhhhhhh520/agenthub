@@ -1,5 +1,4 @@
 import { execFileSync } from 'child_process'
-import { existsSync } from 'fs'
 import { dirname, isAbsolute, join, resolve } from 'path'
 import type { McpServer } from '@agentclientprotocol/sdk'
 import { loadExternalMcpServers, type ResolvedExternalMcpServer } from '@/lib/contracts/external-mcp'
@@ -19,42 +18,24 @@ export function pickWindowsExecutable(candidates: string[]): string | null {
 }
 
 /**
- * Convert the legacy Claude-style `{ mcpServers: { name: {...} } }` JSON string
- * into ACP's documented `mcpServers` array. ACP requires absolute stdio
- * commands; Windows `.cmd` shims are wrapped with cmd.exe because ACP agents
- * spawn with `shell: false`.
+ * Convert a single structured MCP server definition (stdio or http) into an
+ * ACP `McpServer` entry. ACP requires absolute stdio commands; Windows `.cmd`
+ * shims are wrapped with cmd.exe because ACP agents spawn with `shell: false`.
  */
-export function toAcpMcpServers(mcpConfig?: string): McpServer[] {
-  if (!mcpConfig) return []
-  let parsed: unknown
-  try { parsed = JSON.parse(mcpConfig) } catch { return [] }
-  const root = parsed as { mcpServers?: unknown }
-  const raw = Array.isArray(root.mcpServers)
-    ? root.mcpServers
-    : root.mcpServers && typeof root.mcpServers === 'object'
-      ? Object.entries(root.mcpServers).map(([name, value]) => ({ name, ...(value as object) }))
-      : []
-
-  const servers: McpServer[] = []
-  for (const item of raw as Array<Record<string, unknown>>) {
-    const name = typeof item.name === 'string' ? item.name : ''
-    if (!name) continue
-    const url = typeof item.url === 'string' ? item.url : ''
-    if (url) {
-      const headers = Object.entries((item.headers as Record<string, string> | undefined) || {})
-        .map(([key, value]) => ({ name: key, value: String(value) }))
-      servers.push({ type: 'http', name, url, headers })
-      continue
-    }
-    const command = typeof item.command === 'string' ? item.command : ''
-    if (!command) continue
-    const args = Array.isArray(item.args) ? item.args.map(String) : []
-    const envObject = (item.env as Record<string, string> | undefined) || {}
-    const env = Object.entries(envObject).map(([key, value]) => ({ name: key, value: String(value) }))
-    const absolute = absoluteCommand(command, args)
-    servers.push({ name, command: absolute.command, args: absolute.args, env })
+export function toAcpMcpServer(name: string, item: ResolvedExternalMcpServer): McpServer | null {
+  if (!name) return null
+  if ('url' in item) {
+    const headers = Object.entries(item.headers || {})
+      .map(([key, value]) => ({ name: key, value: String(value) }))
+    return { type: 'http', name, url: item.url, headers }
   }
-  return servers
+  const command = item.command
+  if (!command) return null
+  const args = Array.isArray(item.args) ? item.args.map(String) : []
+  const env = Object.entries(item.env || {})
+    .map(([key, value]) => ({ name: key, value: String(value) }))
+  const absolute = absoluteCommand(command, args)
+  return { name, command: absolute.command, args: absolute.args, env }
 }
 
 function absoluteCommand(command: string, args: string[]): { command: string; args: string[] } {
@@ -96,7 +77,6 @@ function quoteWindowsArg(value: string): string {
   return `"${value.replace(/"/g, '\\"')}"`
 }
 
-
 /**
  * MCP 子进程的 cwd 是工作区，不是 AgentHub 进程 cwd。主进程的
  * `file:./dev.db` 若原样传给子进程会被相对到工作区；这里以主进程 cwd
@@ -128,25 +108,20 @@ export interface BuildMCPConfigOptions {
 }
 
 /**
- * 构造 Claude Code / ACP CLI 的 --mcp-config JSON 字符串
- * 每个 Agent 进程会启动自己的 MCP Server 实例，通过环境变量传入会话与任务信息
+ * 构造 ACP `session/new` 所需的 `McpServer[]` 数组（直接输出结构化数组，无 JSON 序列化往返）。
+ * 每个 Agent 进程会启动自己的内置 `agenthub` MCP Server 实例，并合并可选外部 MCP Server。
  */
 export function buildMCPConfig(
   sessionId: string,
   agentName: string,
   workDir: string,
   opts?: BuildMCPConfigOptions,
-): string {
-  const isProd = process.env.NODE_ENV === 'production'
-  const builtEntry = resolve(/*turbopackIgnore: true*/ process.cwd(), 'src', 'mcp-server', 'index.js')
+): McpServer[] {
   // Prisma 7 generates TS client imports (`src/generated/prisma/client.ts`), so
-  // `next start` runs the TS MCP entry directly via Node + bundled `tsx/dist/cli.mjs`
-  // unless a pre-built JS bundle exists. This bypasses `npx`/`where.exe`/`cmd.exe` on Windows.
-  const useBuilt = isProd && existsSync(builtEntry)
+  // both dev and production run the TS MCP entry directly via Node + bundled
+  // `tsx/dist/cli.mjs` (bypassing `npx`/`where.exe`/`cmd.exe` on Windows).
   const command = process.execPath
-  const args = useBuilt
-    ? [builtEntry]
-    : [resolveTsxCliPath(), resolve(/*turbopackIgnore: true*/ process.cwd(), 'src', 'mcp-server', 'index.ts')]
+  const args = [resolveTsxCliPath(), resolve(/*turbopackIgnore: true*/ process.cwd(), 'src', 'mcp-server', 'index.ts')]
 
   const dbUrl = resolveDatabaseUrl()
   const workspaceRoot = opts?.workspaceRoot?.trim() || getWorkspaceRoot()
@@ -160,7 +135,7 @@ export function buildMCPConfig(
     ...(opts?.taskId?.trim() ? { AGENTHUB_TASK_ID: opts.taskId.trim() } : {}),
   }
 
-  let externalServers: Record<string, ResolvedExternalMcpServer> = {}
+  const servers: McpServer[] = []
   if (opts?.includeExternalMcp !== false) {
     const loaded = loadExternalMcpServers({
       projectDir: opts?.projectDir ?? workDir,
@@ -170,19 +145,19 @@ export function buildMCPConfig(
     for (const warning of loaded.warnings) {
       console.warn(warning)
     }
-    externalServers = loaded.servers
+    for (const [name, entry] of Object.entries(loaded.servers)) {
+      if (name === 'agenthub') continue
+      const converted = toAcpMcpServer(name, entry)
+      if (converted) servers.push(converted)
+    }
   }
 
-  const config = {
-    mcpServers: {
-      ...externalServers,
-      // Built-in `agenthub` server always takes precedence and can never be shadowed.
-      agenthub: {
-        command,
-        args,
-        env,
-      },
-    },
-  }
-  return JSON.stringify(config)
+  // Built-in `agenthub` server always takes precedence and can never be shadowed.
+  servers.push({
+    name: 'agenthub',
+    command,
+    args,
+    env: Object.entries(env).map(([name, value]) => ({ name, value })),
+  })
+  return servers
 }

@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const connect = vi.fn(async (_config: Record<string, unknown>) => {})
+const connect = vi.fn<(_config: Record<string, unknown>) => Promise<void>>(async () => {})
 const send = vi.fn(async function* () {
   yield { type: 'text', content: 'ok' }
   yield { type: 'session', content: 'sess-1' }
@@ -29,10 +29,10 @@ vi.mock('@/lib/adapter', () => ({
 }))
 
 vi.mock('@/lib/adapter/process-registry', () => ({
-  processRegistry: { gracefulKillEntry: vi.fn() },
+  processRegistry: { terminateByKey: vi.fn() },
 }))
 
-const buildMCPConfig = vi.fn((_sessionId?: unknown, _agent?: unknown, _dir?: unknown) => '{"mcpServers":{}}')
+const buildMCPConfig = vi.fn<(...args: unknown[]) => unknown[]>(() => [])
 vi.mock('@/lib/mcp-config', () => ({
   buildMCPConfig: vi.fn((sessionId: unknown, agent: unknown, dir: unknown) => buildMCPConfig(sessionId, agent, dir)),
 }))

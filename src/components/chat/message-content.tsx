@@ -57,7 +57,7 @@ export function MessageContent({ parsed, markdown = true }: { parsed: ParsedMess
     setTimeout(() => setCopiedIdx(null), 2000)
   }
 
-  const parts = parsed.text.split(/__(?:CODE_BLOCK|ARTIFACT)_(\d+)__/)
+  const parts = parsed.text.split(/__CODE_BLOCK_(\d+)__/)
   return (
     <div className="text-sm leading-relaxed">
       {parts.map((part, i) => {
@@ -75,22 +75,6 @@ export function MessageContent({ parsed, markdown = true }: { parsed: ParsedMess
                 <pre className="p-3 overflow-x-auto"><code>{codeBlock.code}</code></pre>
               </div>
             )
-          }
-
-          const artifact = parsed.artifacts[parseInt(part)]
-          if (artifact) {
-            if (artifact.type === 'file') {
-              return (
-                <div key={i} className="my-2">
-                  <FileCard
-                    fileName={artifact.meta.fileName || 'file'}
-                    fileSize={artifact.meta.fileSize ? parseInt(artifact.meta.fileSize) : undefined}
-                    downloadUrl={artifact.meta.downloadUrl}
-                  />
-                </div>
-              )
-            }
-            return <div key={i} className="my-2 text-xs text-gray-500">[{artifact.type}]</div>
           }
 
           return null

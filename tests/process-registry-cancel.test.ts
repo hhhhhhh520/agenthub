@@ -154,9 +154,6 @@ describe('ProcessRegistry — 会话取消与真实退出', () => {
     expect(first.exited).toBe(0)
     expect(first.unconfirmed).toHaveLength(1)
 
-    // idle 清扫也不能把“已取消但树未确认”的 entry 当成普通死进程删掉。
-    processRegistry.cleanupIdle()
-
     const second = await processRegistry.cancelByOwnerSession('s1', { graceMs: 50, forceMs: 50 })
     expect(second.total).toBe(1)
     expect(second.exited).toBe(0)

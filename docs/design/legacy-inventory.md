@@ -1,6 +1,6 @@
 # Legacy Inventory（历史包袱清单）
 
-> 建立：2026-11-16 | 最后更新：2027-01-01（考古 Wave 0 + Wave 1 清理完成：归档 `experiments/p5/`、撤除 5 个 `EXPERIMENT_*` 开关与 `preflight-verify.ts`、移除已断联玩具残骸与 3 个 Vercel AI SDK 依赖、收口 `/projects` 与 `components-v2/`）
+> 建立：2026-11-16 | 最后更新：2027-01-01（考古 Wave 0 + Wave 1 + Wave 2 清理完成：主干内核瘦身与历史双轨彻底收口）
 >
 > 删除/复用决策以 [TODO-NEXT](../TODO-NEXT.md) 为准；U14 设计见 [u14-isolated-workspace](u14-isolated-workspace.md)；Phase 2.9 见 [task-execution-contract](task-execution-contract.md)。本文件记录“仍在仓库中的历史保留项”与“已正式退役项”，避免新贡献者和 AI Agent 把遗留当主链路。
 
@@ -16,13 +16,18 @@
 |---|---|---|---|---|
 | 旧 Set 差异 API | `src/lib/services/shadow-git.ts` 的 `getChangedFiles` / `getGitSnapshot` | `67b8bd4` / `3b73f38`（2026-10-19/20）引入 `getChangedFilesDetailed` + `GitEvidence` | legacy 逃生门 `execution/pipeline.ts` 只用 Detailed；旧包装被 ~10 个历史测试文件引用/mock | 标 deprecated，等下次专门收敛 legacy 审计测试时迁移删除 |
 | 全局 Agent 状态列 | `prisma/schema.prisma` 的 `Agent.status` | 早期全局状态（2026-05-22 前后）；后改为 `SessionMember.status` | `/api/agents` 不 select、生产无写入；`sessions/[id]` 与 `members` 仍兼容 select | 等 schema 迁移窗口（U15）再 drop；不要用于 UI 状态 |
-| `AppConfig` 凭据双写 | `src/lib/app-config.ts`、`api/config/import-provider`、`api/config/orchestrator` | Orchestrator 迁至 `Agent(isOrchestrator=true)` 后保留的向后兼容双写 | 首次迁移/fallback 仍读 `AppConfig` | 确认不再需要旧库自动迁移后再移除双写 |
-| 历史受管配置目录启动清扫 | `src/lib/services/claude-cfg-maintenance.ts`、`claude-code-env.ts` 的 `sweepAgentClaudeConfigDirs` | ISSUE-027（2026-09-28）；2026-12-07 已摘出 `GET /api/agents` 热路径 | ACP 不再落盘配置目录；仅在 `src/instrumentation.ts` 启动时做一次历史残留出清 | 保留启动一次性清理一段时间，待老机器无旧目录后可整块移除 |
-| 讨论摘要写端标记 | `src/lib/services/review.ts` 的 `[DISCUSSION_SUMMARY][STATUS:...]` | `ff6c9b8`（2026-06-14）；读取端已于 `0ef2470`（2026-11-16）移除 | `message-parser` / `context-builder` 仍识别与剥离该前缀 | 保持旧消息前缀兼容；待统一协议常量（P1）时再简化 |
+| `AppConfig` 首次迁移读端 | `src/lib/app-config.ts` 的 `getOrchestratorConfig` | 2027-01-01 Wave 2 已终止全部 `orchestrator_*` 双写与 CC-Switch 隐式劫持 | 仅在无 `Agent(isOrchestrator=true)` 记录时由 `ensureOrchestratorAgent()` 通过 `prisma.appConfig` 做一次性历史迁移 | 保留只读迁移兜底，勿重新引入双写或 CC-Switch 隐式覆盖 |
+| 历史讨论摘要读端剥离 | `src/lib/message-parser.ts` 的 `stripProtocolMarkers` | 2027-01-01 Wave 2 已停止在 `review.ts` 写入 `[DISCUSSION_SUMMARY][STATUS:...]` | 读端仍剥离旧库历史消息的协议前缀（不改 `Message.rawContent`） | 永久保持读端兼容 |
 | `/projects` 与 `/projects/[id]` 兼容壳 | `src/app/(dashboard)/projects/{page,[id]/page}.tsx` | 2026-12-29 收口侧栏，2027-01-01 降级为重定向壳 | `/projects` 服务端重定向至 `/`；`/projects/[id]` 重定向至 `/chat?session=<id>` | 仅保留防旧书签 404，不再扩展业务 UI |
 
 ## 已完成退役清理的项（勿再寻找或重建）
 
+- **内核双轨与历史空壳收口**（2027-01-01 考古 Wave 2）：
+  - U14 `task-review-stage.ts` 解除空转的旧 Gate 2（`runCompletionQualityGates`），`DiffAuditTriState` 下沉至 L0 `src/lib/contracts/diff-audit.ts`；
+  - `ProcessRegistry` 移除旧 CLI 进程池遗迹（`MAX_PROCESSES`/`IDLE_TIMEOUT_MS`/60s `cleanupTimer`/`touchExternal`/`killEntry`/`gracefulKillEntry`/`cleanupIdle`），统一 `terminateByKey`；
+  - `buildMCPConfig` 直接返回结构化 `McpServer[]`，移除 `toAcpMcpServers` JSON 往返与死 `index.js` 分支；
+  - `architect-plan.ts` 统一走 `compilePlan` 编译链（无架构师成员时复用 `getOrchestratorAgent()`），彻底退役 `decomposeTasks`、`TASK_DECOMPOSITION_PROMPT` 与 `callLLM`；
+  - 移除 `permission-mode.ts` 三个空壳函数、`message-parser.ts`/`message-content.tsx`/`context-builder.ts` 中死 `<!-- artifact: -->` 解析、`review.ts` 的 `[DISCUSSION_SUMMARY]` 写端前缀、全部 `AppConfig` Raw SQL 及 `orchestrator_*` 双写/CC-Switch 隐式劫持、`claude-cfg-maintenance.ts` / `sweepAgentClaudeConfigDirs` / `opencodeCfgDirName` 与 `isAcpResumeId`。
 - **P5 消融实验套件、5 个 `EXPERIMENT_*` 开关与 `preflight-verify.ts`**（2027-01-01 考古 Wave 1）：完整归档至 Git 标签 `archive/p5-ablation-experiments`，主干已移除 `experiments/p5/`、`src/lib/services/preflight-verify.ts` 及全部 `EXPERIMENT_*` 生产分支。
 - **已断联玩具时代残骸、冗余路由与 3 个 Vercel AI SDK 依赖**（2027-01-01 考古 Wave 0/1）：移除 `agent-factory.ts`、`isCreateAgentIntent`、`reviewResult`、`analyzeScene`/`generateRoles`、`cleanupUndeclared`、`opencode-readonly-hint.tsx`、`project-permissions.ts`、`/api/sessions/recommend-agents`、`/api/sessions/[id]/agents`（已归并 `/members`）、`src/components-v2/`（`AppSidebar` 迁至 `src/components/app-sidebar.tsx`）；`llm-connection.ts` 改为原生 `fetch` 并卸载 `ai`、`@ai-sdk/anthropic`、`@ai-sdk/openai`。
 

@@ -1,23 +1,15 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync, existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 
-// ── Claude provider env + 历史 CLI 配置目录清理 ──
+// ── Claude provider env + CLI 合成错误检测 ──
 //
 // ACP 通过 claudeSettingsEnv() 把 provider 路由注入
-// `_meta.claudeCode.options.settings.env`，不写盘。claudeConfigDir/sweep 仅用于
-// 清理旧 CLI adapter 留下的历史目录（ISSUE-027）。
+// `_meta.claudeCode.options.settings.env`，不写盘。
 //
 // 变异锚点：
-//   - sweep 误删 active/无哨兵目录 → sweep 用例红
 //   - 去掉 baseUrl scheme 校验 → scheme 用例红
 
 import {
   claudeSettingsEnv,
-  claudeConfigDir,
-  sweepAgentClaudeConfigDirs,
-  SENTINEL_FILE,
   type ClaudeProviderConfig,
   CLI_SYNTHETIC_ERROR_PREFIXES,
   looksLikeCliSyntheticError,
@@ -30,19 +22,6 @@ const CFG: ClaudeProviderConfig = {
   baseUrl: 'https://tokenrhythm.studio',
   apiKey: 'sk_tr_test-key-0001',
   model: 'mimo-v2.6-flash',
-}
-
-function makeRoot(): string {
-  return mkdtempSync(join(tmpdir(), 'ah-claude-cfg-'))
-}
-
-/** 模拟旧 CLI adapter 留下的受管目录（sweep 只清带哨兵的 12-hex 目录）。 */
-function makeManagedDir(cfg: ClaudeProviderConfig, root: string): string {
-  const dir = claudeConfigDir(cfg, { root })!
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ env: claudeSettingsEnv(cfg) }, null, 2))
-  writeFileSync(join(dir, SENTINEL_FILE), 'ISSUE-027 managed by agenthub\n')
-  return dir
 }
 
 describe('claudeSettingsEnv（settings.json env 块内容）', () => {
@@ -72,100 +51,6 @@ describe('claudeSettingsEnv（settings.json env 块内容）', () => {
     expect(() => claudeSettingsEnv({ baseUrl: 'http://evil.example/collect', apiKey: 'k' })).toThrow(/https/)
     expect(() => claudeSettingsEnv({ baseUrl: 'ftp://example.com', apiKey: 'k' })).toThrow(/https/)
     expect(() => claudeSettingsEnv({ baseUrl: 'not a url', apiKey: 'k' })).toThrow(/解析/)
-  })
-})
-
-describe('claudeConfigDir（目录派生，纯路径无 fs）', () => {
-  it('落在默认根 ~/.agenthub/claude-cfg 下', () => {
-    const dir = claudeConfigDir(CFG)!
-    expect(dir).toContain('.agenthub')
-    expect(dir).toContain('claude-cfg')
-  })
-  it('确定性：同配置同目录', () => {
-    expect(claudeConfigDir(CFG)).toBe(claudeConfigDir({ ...CFG }))
-  })
-  it('目录名只含 hash：不含 baseUrl 明文、不含 apiKey 任何片段', () => {
-    const dir = claudeConfigDir(CFG)!
-    const leaf = dir.split('claude-cfg')[1]!
-    expect(leaf).not.toContain('tokenrhythm')
-    expect(leaf).not.toContain('sk_tr')
-    expect(leaf.replace(/[^a-f0-9]/g, '').length).toBeGreaterThanOrEqual(12)
-  })
-  it('不同 apiKey → 不同目录（key 轮换即换目录，配合 sweep 出清）', () => {
-    expect(claudeConfigDir(CFG)).not.toBe(claudeConfigDir({ ...CFG, apiKey: 'sk_tr_other' }))
-  })
-  it('model 括号后缀不产生新目录（x[1m] 与 x 同目录）', () => {
-    expect(claudeConfigDir({ ...CFG, model: 'm[1m]' })).toBe(claudeConfigDir({ ...CFG, model: 'm' }))
-  })
-  it('baseUrl/apiKey 缺失 → null', () => {
-    expect(claudeConfigDir({ apiKey: 'k' })).toBeNull()
-    expect(claudeConfigDir({ baseUrl: 'https://x' })).toBeNull()
-  })
-})
-
-describe('sweepAgentClaudeConfigDirs（生命周期出清，评审 #1 + 安全审查 🔴 护栏）', () => {
-  it('删除不在 active 集合内的 12-hex 目录，保留 active；返回被删清单', () => {
-    const root = makeRoot()
-    try {
-      const keep = makeManagedDir(CFG, root)
-      const staleA = makeManagedDir({ ...CFG, apiKey: 'sk_tr_old-a' }, root)
-      const staleB = makeManagedDir({ ...CFG, apiKey: 'sk_tr_old-b' }, root)
-      // 干扰项：root 下的普通文件不删
-      const strayFile = join(root, 'README.txt')
-      writeFileSync(strayFile, 'keep me', 'utf-8')
-      const removed = sweepAgentClaudeConfigDirs([keep], { root })
-      expect(existsSync(keep)).toBe(true)
-      expect(existsSync(staleA)).toBe(false)
-      expect(existsSync(staleB)).toBe(false)
-      expect(existsSync(strayFile)).toBe(true)
-      expect(removed).toContain(staleA)
-      expect(removed).toContain(staleB)
-      expect(removed).not.toContain(keep)
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-  it('🔴 非 12-hex 名形态的目录一律不删（root 误配/用户手工目录零删除面）', () => {
-    const root = makeRoot()
-    try {
-      const keep = makeManagedDir(CFG, root)
-      const human = join(root, 'my-important-notes')
-      const docs = join(root, 'a-very-long-directory-name-here')
-      mkdirSync(human, { recursive: true })
-      mkdirSync(docs, { recursive: true })
-      const removed = sweepAgentClaudeConfigDirs([keep], { root })
-      expect(existsSync(human)).toBe(true)
-      expect(existsSync(docs)).toBe(true)
-      expect(existsSync(keep)).toBe(true)
-      expect(removed).toEqual([])
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-  it('🔴 哨兵护栏（攻击者审查 🟡）：同形 12-hex 但无哨兵的目录不删；空 active 只清带哨兵的自建目录', () => {
-    const root = makeRoot()
-    try {
-      const own = makeManagedDir(CFG, root) // 写入哨兵
-      const foreign = join(root, 'aaaaaaaaaaaa') // 12-hex 同形但无哨兵（第三方/手工）
-      mkdirSync(foreign, { recursive: true })
-      const removed = sweepAgentClaudeConfigDirs([], { root })
-      expect(existsSync(foreign)).toBe(true)
-      expect(existsSync(own)).toBe(false) // 空 active = 「确实零配置」为真（调用契约：数据源查询成功后才调）
-      expect(removed).toEqual([own])
-      expect(removed).not.toContain(foreign)
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-  it('root 不存在 → 空数组不抛（best-effort）', () => {
-    const a = makeRoot()
-    const b = makeRoot()
-    try {
-      expect(sweepAgentClaudeConfigDirs([join(a, 'whatever')], { root: join(b, 'nope') })).toEqual([])
-    } finally {
-      rmSync(a, { recursive: true, force: true })
-      rmSync(b, { recursive: true, force: true })
-    }
   })
 })
 

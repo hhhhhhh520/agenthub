@@ -26,12 +26,19 @@ describe('webhook-notifier L0 contract & live dispatch', () => {
     if (prevEnvEvents === undefined) delete process.env.AGENTHUB_WEBHOOK_EVENTS
     else process.env.AGENTHUB_WEBHOOK_EVENTS = prevEnvEvents
 
-    await prisma.$executeRaw`
-      DELETE FROM AppConfig WHERE key IN (
-        'team_webhook_url', 'team_webhook_secret', 'team_webhook_format',
-        'team_webhook_events', 'team_webhook_enabled'
-      )
-    `.catch(() => {})
+    await prisma.appConfig.deleteMany({
+      where: {
+        key: {
+          in: [
+            'team_webhook_url',
+            'team_webhook_secret',
+            'team_webhook_format',
+            'team_webhook_events',
+            'team_webhook_enabled',
+          ],
+        },
+      },
+    }).catch(() => {})
   })
 
   it('blocks SSRF metadata hosts and non-loopback HTTP URLs while allowing HTTPS and loopback', () => {

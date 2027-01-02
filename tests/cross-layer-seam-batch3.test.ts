@@ -27,8 +27,10 @@ describe('Batch 3 cross-layer seam fixes (P1-3, P1-8, P1-9, P1-10, P2)', () => {
       expect(wizardSrc).not.toContain("apiKey: detectedPlatform ? '' : apiKey")
 
       const orchRouteSrc = readFileSync(join(ROOT, 'src/app/api/config/orchestrator/route.ts'), 'utf8')
-      expect(orchRouteSrc).toContain('orchestrator_platform')
+      expect(orchRouteSrc).toContain('ensureOrchestratorAgent')
+      expect(orchRouteSrc).toContain('updateData.platform = body.platform')
       expect(orchRouteSrc).toContain('invalidateAgentCliSessions')
+      expect(orchRouteSrc).not.toContain('$executeRaw')
 
       const testConnSrc = readFileSync(join(ROOT, 'src/app/api/config/test-connection/route.ts'), 'utf8')
       expect(testConnSrc).toContain('useSaved')

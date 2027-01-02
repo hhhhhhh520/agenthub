@@ -32,15 +32,12 @@ const WEBHOOK_TIMEOUT_MS = 8_000
 
 async function readAppConfigMap(keys: readonly string[]): Promise<Record<string, string>> {
   try {
-    const rows = await prisma.$queryRaw<Array<{ key: string; value: string }>>`
-      SELECT key, value FROM AppConfig WHERE key IN (
-        'team_webhook_url', 'team_webhook_secret', 'team_webhook_format',
-        'team_webhook_events', 'team_webhook_enabled'
-      )
-    `
+    const rows = await prisma.appConfig.findMany({
+      where: { key: { in: [...keys] } },
+    })
     const map: Record<string, string> = {}
     for (const row of rows) {
-      if (keys.includes(row.key)) map[row.key] = row.value
+      map[row.key] = row.value
     }
     return map
   } catch {
@@ -142,10 +139,11 @@ export async function saveWebhookSettings(input: {
   }
 
   for (const [key, value] of updates) {
-    await prisma.$executeRaw`
-      INSERT OR REPLACE INTO AppConfig (key, value, updatedAt)
-      VALUES (${key}, ${value}, datetime('now'))
-    `
+    await prisma.appConfig.upsert({
+      where: { key },
+      update: { value },
+      create: { key, value },
+    })
   }
 }
 

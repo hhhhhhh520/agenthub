@@ -96,17 +96,20 @@ describe('getOrchestratorAgent', () => {
     expect(getOrchestratorConfig).not.toHaveBeenCalled()
   })
 
-  it('unqualified model with empty key still falls back to AppConfig/CC-Switch', async () => {
+  it('agent with empty apiKey preserves native CLI auth instead of falling back to legacy AppConfig/CC-Switch', async () => {
     mockFindFirst.mockResolvedValueOnce({
       ...mockAgent,
       model: 'mimo-v2.6-flash',
       baseUrl: '',
       apiKey: '',
     })
+    const { getOrchestratorConfig } = await import('@/lib/app-config')
 
     const result = await getOrchestratorAgent()
 
-    expect(result.model).toBe('gpt-4')
-    expect(result.apiKey).toBe('config-key')
+    expect(result.model).toBe('mimo-v2.6-flash')
+    expect(result.apiKey).toBe('')
+    expect(result.baseUrl).toBe('')
+    expect(getOrchestratorConfig).not.toHaveBeenCalled()
   })
 })

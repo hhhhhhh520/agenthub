@@ -200,7 +200,6 @@ vi.mock('@/lib/orchestrator/state-machine', () => ({
   MAX_CORRECTION_RETRIES: 3,
 }))
 vi.mock('@/lib/cancellation', () => ({ isSessionCancelled: () => false }))
-vi.mock('@/lib/execution/quality-gates', () => ({ runCompletionQualityGates: async () => {} }))
 
 import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
 

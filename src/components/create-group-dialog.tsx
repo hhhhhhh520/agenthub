@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { getAgentStyle } from '@/lib/agent-colors'
-import { resolveSessionPermissionMode } from '@/lib/permission-mode'
 import { GROUP_FLOW_GUIDE_KEY } from '@/lib/onboarding'
 import { saveSessionDraft, setPendingInitialPrompt } from '@/lib/chat-drafts'
 import { FolderOpen, Shield, ShieldCheck } from 'lucide-react'
@@ -60,12 +59,6 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-
-  const selectedAgents = allAgents.filter(agent => selectedIds.has(agent.id))
-  const effectivePermissionMode = resolveSessionPermissionMode(
-    permissionMode,
-    selectedAgents.map(agent => agent.platform),
-  )
 
   const fetchRecentDirs = useCallback(async () => {
     try {
@@ -181,7 +174,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
           agentIds: Array.from(selectedIds),
           projectDir: projectDir.trim(),
           useDefaultWorkspace: !projectDir.trim(),
-          permissionMode: effectivePermissionMode,
+          permissionMode,
         }),
       })
       const session = await res.json()
@@ -425,7 +418,7 @@ export function CreateGroupDialog({ open, onOpenChange, onCreated, initialTask }
               <Button onClick={handleCreate} disabled={selectedIds.size === 0 || loading}>
                 {loading
                   ? '创建中...'
-                  : `创建群聊 (${selectedIds.size} 人 · ${effectivePermissionMode === 'auto' ? '自动模式' : '默认模式'})`}
+                  : `创建群聊 (${selectedIds.size} 人 · ${permissionMode === 'auto' ? '自动模式' : '默认模式'})`}
               </Button>
             </DialogFooter>
           </div>

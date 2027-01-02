@@ -1,11 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
 
-vi.mock('@/lib/message-parser', () => ({
-  parseMessage: vi.fn((raw: string) => {
-    // Simple mock: treat raw as text, no code blocks or artifacts
-    return { text: raw, codeBlocks: [], artifacts: [] }
-  }),
-}))
+vi.mock('@/lib/message-parser', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/message-parser')>('@/lib/message-parser')
+  return {
+    ...actual,
+    parseMessage: vi.fn((raw: string) => actual.parseMessage(raw)),
+  }
+})
 
 import { buildContextFromHistory } from '@/lib/services/context-builder'
 import { parseMessage } from '@/lib/message-parser'
@@ -80,7 +81,6 @@ describe('buildContextFromHistory', () => {
     vi.mocked(parseMessage).mockReturnValueOnce({
       text: 'some text',
       codeBlocks: [{ language: 'typescript', code: 'const x = 1', lineStart: 0 }],
-      artifacts: [],
     })
     const history = [
       { role: 'user', rawContent: 'code here', isPinned: false },
@@ -88,19 +88,6 @@ describe('buildContextFromHistory', () => {
     const result = buildContextFromHistory(history)
     expect(result).toContain('[代码块]')
     expect(result).toContain('const x = 1')
-  })
-
-  it('appends artifacts from parsed message', () => {
-    vi.mocked(parseMessage).mockReturnValueOnce({
-      text: 'some text',
-      codeBlocks: [],
-      artifacts: [{ type: 'file', content: '...', meta: { filePath: 'src/app.ts' } }],
-    })
-    const history = [
-      { role: 'user', rawContent: 'file artifact', isPinned: false },
-    ]
-    const result = buildContextFromHistory(history)
-    expect(result).toContain('[工件: src/app.ts]')
   })
 
   it('strips DISCUSSION_SUMMARY prefix from context', () => {

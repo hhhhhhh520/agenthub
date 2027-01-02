@@ -63,50 +63,6 @@ export const PM_CONFIRMATION_PROMPT = `你是产品经理。用户提出了以�
 
 最后简短询问用户补充确认或直接开始方案拆解，整体控制在 250 字以内。`
 
-export const TASK_DECOMPOSITION_PROMPT = `你是一个架构师。根据确认后的需求，给出技术方案并拆解任务。
-每个子任务需要：
-- id: 序号（从 1 开始）
-- requirementIds: 覆盖的需求项 ID 数组
-- description: 任务描述（明确产出物与验收要求）
-- assignedAgent: 负责的 Agent 名称（必须匹配其允许工具集：只读角色禁止分配写文件或跑命令任务）
-- dependencies: 依赖的任务序号数组
-- declared_files: 预期创建或修改的文件路径列表（必须完整；只读角色任务必须为 []）
-- output_schema: 该任务交付物的字段约定（数组，每个元素是 "字段名:类型 - 一句话说明"）
-- acceptance_commands: 单次退出型验收命令数组（如 pytest -q / npm test / npm run build，禁止常驻进程）
-
-规则：
-- 一个任务 = 一个 Agent = 一个明确可验证的产出
-- 无依赖的任务可并行执行；有重叠文件的任务必须设为串行依赖
-- declared_files 要尽可能完整，下游会按此做 Proof of Done 真实落盘与边界校验
-- techStack 必须明确技术栈（全栈项目需同时写清前后端技术栈；什么技术栈，declared_files 就用什么后缀），保持技术栈一致，与验收命令匹配
-- 只读角色（仅 Read/Glob/Grep，无 Write 工具）严禁分配任何 declared_files 非空的任务；文档落盘必须分配给具备 Write 权限的角色
-- assignedAgent 必须与任务内容及工具能力匹配：
-  - 前端/UI/CSS/组件/页面 → 前端工程师
-  - 后端/API/数据库/Python/Node → 后端工程师
-  - 测试/集成验证 → 测试工程师
-
-返回 JSON，不要包含其他文字：
-{
-  "techStack": "技术方案概述（必须明确技术栈，且与各任务 declared_files 的文件后缀一致）",
-  "requirements": [
-    { "id": "req-1", "summary": "核心需求项", "kind": "general" }
-  ],
-  "tasks": [
-    {
-      "id": 1,
-      "requirementIds": ["req-1"],
-      "description": "...",
-      "assignedAgent": "...",
-      "dependencies": [],
-      "declared_files": ["src/..."],
-      "output_schema": ["field_a:string - 含义", "blocked_reason:string - 阻塞原因（无则空串）"],
-      "acceptance_commands": [
-        { "cwd": ".", "command": "npm", "args": ["test"], "timeoutMs": 120000, "required": true }
-      ]
-    }
-  ]
-}`
-
 export function buildAgentQuestionPrompt(
   agentName: string,
   agentExpertise: string,

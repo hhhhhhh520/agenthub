@@ -3,10 +3,10 @@ import { executeSingleAgent, getOrchestratorAgent } from '@/lib/orchestrator'
 import { buildMonitoringPrompt } from '@/lib/orchestrator/prompts'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
 import { validateAgainstSchema, type SchemaValidationResult } from '@/lib/services/schema-validator'
+import type { DiffAuditTriState } from '@/lib/contracts/diff-audit'
 import {
   structuredMonitorVerdict,
   describeSignal,
-  type DiffAuditTriState,
   type MonitorSignal,
   type StructuredMonitorVerdict,
 } from '@/lib/services/structured-monitor'

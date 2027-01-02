@@ -18,7 +18,7 @@ describe.skipIf(!enabled)('ACP real smoke with MCP: claude-code', () => {
         chatSessionId: `mcp-smoke-${Date.now()}`,
         agentId: 'mcp-smoke',
         permissionMode: 'default',
-        mcpConfig: buildMCPConfig('mcp-smoke', 'Orchestrator', workDir),
+        mcpServers: buildMCPConfig('mcp-smoke', 'Orchestrator', workDir),
       })
       const texts: string[] = []
       for await (const chunk of adapter.send({

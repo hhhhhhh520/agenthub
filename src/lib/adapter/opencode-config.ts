@@ -1,13 +1,10 @@
-import { createHash } from 'node:crypto'
 import { assertSafeBaseUrl } from '@/lib/url-safety'
 
 /**
- * Shared OpenCode configuration helpers used by the ACP transport and the
- * legacy config-directory sweeper. The legacy CLI adapter used to own these;
- * they live here so removing that adapter does not break ACP provider routing.
+ * Shared OpenCode provider configuration helper used by the ACP transport.
  */
 
-/** 与 process-registry 的 model 清洗同款：括号后缀不参与身份 */
+/** 括号后缀不参与模型身份 */
 function cleanModel(model?: string): string {
   return (model || '').replace(/\[.*?\]/g, '')
 }
@@ -18,18 +15,6 @@ function urlPathOf(baseUrl: string): string {
   } catch {
     return ''
   }
-}
-
-/**
- * agentId → 稳定 XDG 目录名（hash 化）。目录名只含 hash，避免中文/路径字符
- * 带来的路径逃逸与明文 key 落点；不传 isolationScope 时保留旧的 agent-only
- * 语义，供历史目录 sweep 识别。
- */
-export const OPENCODE_OWNER_FILE = '.agenthub-owner.json'
-
-export function opencodeCfgDirName(agentId: string, isolationScope?: string): string {
-  const key = isolationScope ? `${agentId}\0${isolationScope}` : agentId
-  return 'agenthub-oc-' + createHash('sha256').update(key).digest('hex').slice(0, 12)
 }
 
 /**

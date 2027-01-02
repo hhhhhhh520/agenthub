@@ -1,10 +1,10 @@
 /**
- * Orchestrator decision making, task decomposition, and Markdown plan formatting.
+ * Orchestrator decision making and Markdown plan formatting.
  */
 import { parseJSON } from '@/lib/contracts/json-extract'
-import { TASK_DECOMPOSITION_PROMPT, ORCHESTRATOR_DECISION_PROMPT } from './prompts'
-import { topologicalSort, type ScheduledTask } from './scheduler'
-import { ANALYSIS_WORKDIR, getOrchestratorAgent, callDecisionLLMIfConfigured, callLLM } from './llm-gateway'
+import { ORCHESTRATOR_DECISION_PROMPT } from './prompts'
+import type { ScheduledTask } from './scheduler'
+import { ANALYSIS_WORKDIR, getOrchestratorAgent, callDecisionLLMIfConfigured } from './llm-gateway'
 import { executeSingleAgent } from './agent-executor'
 
 export interface OrchestratorDecision {
@@ -81,31 +81,6 @@ ${context}
   )
 
   return { decision: normalizeDecision(parseJSON(response, ['action'])), sessionId }
-}
-
-export async function decomposeTasks(
-  taskDescription: string,
-  agents: Array<{ name: string; expertise: string }>,
-  chatSessionId?: string,
-): Promise<ScheduledTask[]> {
-  const agentList = agents.map(a => `${a.name}（${a.expertise}）`).join('、')
-  const response = await callLLM(TASK_DECOMPOSITION_PROMPT, `任务描述：${taskDescription}\n可用角色：${agentList}`, chatSessionId)
-  const parsed = parseJSON<{ tasks: Array<{ id: number; description: string; assignedAgent: string; dependencies: number[]; declared_files?: string[]; output_schema?: string[] }> }>(response, ['tasks'])
-
-  const idMap = new Map<number, string>()
-  parsed.tasks.forEach(t => idMap.set(t.id, crypto.randomUUID()))
-
-  const tasks: ScheduledTask[] = parsed.tasks.map(t => ({
-    id: idMap.get(t.id)!,
-    description: t.description,
-    assignedAgent: t.assignedAgent,
-    dependencies: t.dependencies.map(d => idMap.get(d)!).filter(Boolean),
-    declaredFiles: t.declared_files || [],
-    outputSchema: t.output_schema ? JSON.stringify(t.output_schema) : undefined,
-    batch: 0,
-  }))
-
-  return topologicalSort(tasks)
 }
 
 export function formatArchitectPlan(

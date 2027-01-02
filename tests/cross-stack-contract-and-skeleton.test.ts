@@ -247,10 +247,10 @@ describe('2A: executeTaskBatch codeSkeleton injection & escaping', () => {
       }),
     }))
     vi.doMock('@/lib/adapter/process-registry', () => ({
-      processRegistry: { gracefulKillEntry: vi.fn() },
+      processRegistry: { terminateByKey: vi.fn() },
     }))
     vi.doMock('@/lib/mcp-config', () => ({
-      buildMCPConfig: () => '{}',
+      buildMCPConfig: () => [],
     }))
 
     const { executeTaskBatch } = await import('../src/lib/orchestrator')

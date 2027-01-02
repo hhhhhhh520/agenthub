@@ -1,6 +1,6 @@
 /**
  * Next.js instrumentation hook：server 启动时执行（roadmap §2.3 shadow-git 孤儿清扫 +
- * §3.3 执行中断恢复 reconcile + ISSUE-027 受管 claude 配置目录出清）。
+ * §3.3 执行中断恢复 reconcile + U14 孤儿工作树回收）。
  * best-effort：DB 未就绪（首次启动未 migrate）/ 单 projectDir 失败均静默跳过，
  * 不阻塞启动。成本为一次全表 id+projectDir 查询 + 每 projectDir 一次目录扫描
  * + 一次 in_progress 任务条件写（§3.3）。
@@ -39,17 +39,6 @@ export async function register(): Promise<void> {
       } catch {
         // 单 projectDir 失败（权限/占用）继续其余
       }
-    }
-    // ISSUE-027 历史残留出清：ACP 已不再落盘受管配置目录，仅在启动时做一次历史出清，
-    // 不再挂入每次 GET /api/agents 热路径。
-    try {
-      const { sweepWithCurrentConfigs } = await import('@/lib/services/claude-cfg-maintenance')
-      const removed = await sweepWithCurrentConfigs()
-      if (removed.length > 0) {
-        console.log(`[startup] 已出清过期受管 claude 配置目录 ${removed.length} 个`)
-      }
-    } catch {
-      // 数据源未就绪等情况跳过
     }
   } catch {
     // 孤儿清扫是 best-effort：DB 未就绪等情况直接跳过

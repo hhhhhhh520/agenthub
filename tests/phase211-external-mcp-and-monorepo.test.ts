@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadExternalMcpServers } from '@/lib/contracts/external-mcp'
 import { loadWorkspaceSetupConfig } from '@/lib/contracts/workspace-setup'
-import { buildMCPConfig, toAcpMcpServers } from '@/lib/mcp-config'
+import { buildMCPConfig } from '@/lib/mcp-config'
 import {
   copyProjectNestedNodeModules,
   reuseNestedNodeModulesFromDependencies,
@@ -79,33 +79,32 @@ describe('Phase 2.11 #1: External MCP passthrough', () => {
     }), 'utf8')
 
     vi.stubEnv('MY_SERENA_TOKEN', 'tok-secret-value')
-    const raw = buildMCPConfig('sess-1', '后端工程师', worktreeDir, {
+    const servers = buildMCPConfig('sess-1', '后端工程师', worktreeDir, {
       taskId: 'task-1',
       projectDir,
       workspaceRoot,
     })
-    const parsed = JSON.parse(raw)
-    expect(Object.keys(parsed.mcpServers).sort()).toEqual(['agenthub', 'serena', 'sharedDocs'])
+    expect(servers.map(s => s.name).sort()).toEqual(['agenthub', 'serena', 'sharedDocs'])
 
+    const agenthub = servers.find(s => s.name === 'agenthub') as { command: string; env: Array<{ name: string; value: string }> }
     // Built-in agenthub remains authoritative
-    expect(parsed.mcpServers.agenthub.command).toBe(process.execPath)
-    expect(parsed.mcpServers.agenthub.env.AGENTHUB_TASK_ID).toBe('task-1')
+    expect(agenthub.command).toBe(process.execPath)
+    expect(agenthub.env).toContainEqual({ name: 'AGENTHUB_TASK_ID', value: 'task-1' })
 
     // Project overrides global `serena` and expands ${WORK_DIR} to isolated worktree
-    expect(parsed.mcpServers.serena.command).toBe('uvx')
-    expect(parsed.mcpServers.serena.args).toContain(worktreeDir)
-    expect(parsed.mcpServers.serena.args).toContain(projectDir)
+    const serena = servers.find(s => s.name === 'serena') as { command: string; args: string[] }
+    expect(serena.command.toLowerCase()).toContain('uvx')
+    expect(serena.args).toContain(worktreeDir)
+    expect(serena.args).toContain(projectDir)
 
     // Global HTTP server survived and expanded host env token
-    expect(parsed.mcpServers.sharedDocs).toEqual({
+    const sharedDocs = servers.find(s => s.name === 'sharedDocs')
+    expect(sharedDocs).toEqual({
       type: 'http',
+      name: 'sharedDocs',
       url: 'https://docs.example.com/mcp',
-      headers: { Authorization: 'Bearer tok-secret-value' },
+      headers: [{ name: 'Authorization', value: 'Bearer tok-secret-value' }],
     })
-
-    // Converts cleanly to ACP array
-    const acpServers = toAcpMcpServers(raw)
-    expect(acpServers.map(s => s.name).sort()).toEqual(['agenthub', 'serena', 'sharedDocs'])
   })
 
   it('rejects shell wrappers, SSRF URLs, non-allowlisted project commands, and blocked runtime env keys without breaking built-in MCP', () => {

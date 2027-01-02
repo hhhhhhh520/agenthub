@@ -85,7 +85,7 @@ handleExecution（默认 U14：src/lib/execution/u14-pipeline.ts；off 回退 pi
 | 7 | [`src/lib/services/execution.ts`](../src/lib/services/execution.ts) | DAG 批次、审计、schema、监控、纠偏、收尾 | `handleExecution` / `auditBatchChanges` |
 | 8 | [`src/lib/services/review.ts`](../src/lib/services/review.ts) | 单 Agent 质量审查、自动重试、讨论 | `reviewResult` / `delegateToAgent` / `runMultiAgentDiscussion` |
 | 9 | [`src/lib/adapter/index.ts`](../src/lib/adapter/index.ts) | 平台到适配器的唯一分叉 | `createAdapter` |
-| 10 | [`src/lib/adapter/process-registry.ts`](../src/lib/adapter/process-registry.ts) | ACP 外部进程生命周期登记、权限 requestId 跨会话校验、真实进程树退出确认 | `registerExternal` / `cancelByOwnerSession` / `cancelByTaskWorkDir` / `gracefulKillEntry` / `respondPermissionByRequestId` |
+| 10 | [`src/lib/adapter/process-registry.ts`](../src/lib/adapter/process-registry.ts) | ACP 外部进程生命周期登记、权限 requestId 跨会话校验、真实进程树退出确认 | `registerExternal` / `cancelByOwnerSession` / `cancelByTaskWorkDir` / `terminateByKey` / `respondPermissionByRequestId` |
 | 11 | [`src/lib/services/shadow-git.ts`](../src/lib/services/shadow-git.ts) | 批次文件证据；在 `projectDir` 下创建 `.agenthub/shadow-git/` 元数据，但不在项目根 `git init`，并用 `.agenthub/.gitignore` 自排除 | `getGitSnapshotDetailed` / `getChangedFilesDetailed` |
 | 12 | [`src/lib/services/event-log.ts`](../src/lib/services/event-log.ts) | 过程事件落库、seq、500 条封顶、重放 | `createEventLogger` / `flush` |
 

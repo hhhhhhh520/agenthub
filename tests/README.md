@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2027-01-01）：**209 个测试文件（207 passed / 2 skipped）/ 1,847 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2027-01-01）：**208 个测试文件（206 passed / 2 skipped）/ 1,805 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -68,7 +68,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `acp-process-registry.test.ts`、`acp-close-process-tree.test.ts`、`process-tree.test.ts`
 - `process-registry-cancel.test.ts`、`process-registry-tree-races.test.ts`
 - `permission-mode.test.ts`、`opencode-permissions.test.ts`、`opencode-provider-config.test.ts`
-- `claude-code-env.test.ts`、`claude-cfg-maintenance-sweep.test.ts`
+- `claude-code-env.test.ts`
 - `multi-provider-isolation.test.ts`
 - `cli-detect.test.ts`、`cli-session-*.test.ts`
 
@@ -146,8 +146,8 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `u14-verification-gate.test.ts` — 验证 PASS 才 done；验证 FAIL 阻止 done；未启动的验证任务保持 pending
 - `legacy-verification-gate.test.ts` — legacy 共用标记门禁
 - `quality-gate-parity.test.ts` — schema→monitor→correction/LLM→preflight 顺序；验证任务只读
-- `u14-correction-retry.test.ts` — U14 Gate 2 增量纠偏、保留 worktree/会话、重试描述带 `[增量修复]` 原因、最多 3 次
-- `u14-incremental-correction.test.ts` — Phase 2.10：常规 Proof 失败保留 worktree+CLI 会话增量修复、同因两连击止损分类、audit 越界重置重建、Gate 2 上限明确 failed、Gate 1 竞态不悬挂、截止时间错序修复；瞬时运行失败增量续跑、`meta.taskBaseShas` 跨 turn 恢复与完成清理、非瞬时失败与 `maxCorrections` 上限不恢复
+- `u14-correction-retry.test.ts` — U14 `verifyTaskProof` 失败增量纠偏、保留 worktree/会话、重试描述带 `[增量修复]` 原因、最多 3 次
+- `u14-incremental-correction.test.ts` — Phase 2.10/2.11：常规 Proof 失败保留 worktree+CLI 会话增量修复、同因两连击止损分类、audit 越界重置重建、独立只读 AI 审阅上限明确 failed、Gate 1 竞态不悬挂、截止时间错序修复；瞬时运行失败增量续跑、`meta.taskBaseShas` 跨 turn 恢复与完成清理、非瞬时失败与 `maxCorrections` 上限不恢复
 - `allowed-scopes-review.test.ts` — `allowedScopes` 内额外文件进入 Diff/Accept 不进隔离、敏感路径仍硬拦截、Gate 2 `batchUndeclared` 口径
 - `proof-fingerprint.test.ts` — 归一化失败指纹与连续同因计数
 - `u14-verification-correction.test.ts` — 验证失败 → 上游代码任务纠偏 → 验证重跑 → PASS 才 done

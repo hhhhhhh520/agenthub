@@ -30,13 +30,15 @@ describe('Wave 0 archaeology fixes — 7 active latent defects', () => {
     expect(noCtx[0]).toEqual({ type: 'text', text: '纯提问' })
   })
 
-  it('#2: ProcessRegistry.gracefulKillEntry delegates to P2-08 terminateByKey confirmation', () => {
+  it('#2: ProcessRegistry removes fire-and-forget pool methods and routes timeout kills through P2-08 terminateByKey', () => {
     const src = readFileSync(join(ROOT, 'src/lib/adapter/process-registry.ts'), 'utf8')
-    const start = src.indexOf('async gracefulKillEntry(')
-    const end = src.indexOf('cleanupIdle():', start)
-    const body = src.slice(start, end)
-    expect(body).toContain('this.terminateByKey(key')
-    expect(body).not.toContain('killEntryIfCurrent')
+    expect(src).toContain('async terminateByKey(')
+    expect(src).not.toContain('gracefulKillEntry(')
+    expect(src).not.toContain('killEntryIfCurrent(')
+    expect(src).not.toContain('cleanupIdle(')
+    const execSrc = readFileSync(join(ROOT, 'src/lib/orchestrator/agent-executor.ts'), 'utf8')
+    expect(execSrc).toContain('processRegistry.terminateByKey(')
+    expect(execSrc).not.toContain('gracefulKillEntry')
   })
 
   it('#3: explicit-intent aligns with isExplicitPlanApproval in align_arch (no resume dead-loop; short approvals direct-route)', () => {

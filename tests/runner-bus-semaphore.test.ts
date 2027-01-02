@@ -72,10 +72,10 @@ describe('2C: executeTaskBatch concurrency semaphore (AGENTHUB_MAX_PARALLEL_TASK
       }),
     }))
     vi.doMock('@/lib/adapter/process-registry', () => ({
-      processRegistry: { gracefulKillEntry: vi.fn() },
+      processRegistry: { terminateByKey: vi.fn() },
     }))
     vi.doMock('@/lib/mcp-config', () => ({
-      buildMCPConfig: () => '{}',
+      buildMCPConfig: () => [],
     }))
 
     const { executeTaskBatch } = await import('../src/lib/orchestrator')

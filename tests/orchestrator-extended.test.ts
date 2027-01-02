@@ -42,7 +42,7 @@ vi.mock('@/lib/adapter', () => ({
 }))
 
 vi.mock('@/lib/mcp-config', () => ({
-  buildMCPConfig: vi.fn().mockReturnValue('mcp-config'),
+  buildMCPConfig: vi.fn().mockReturnValue([]),
 }))
 
 import {
@@ -50,7 +50,6 @@ import {
   callLLMForAnalysis,
   parseJSON,
   getOrchestratorDecision,
-  decomposeTasks,
   executeSingleAgent,
   executeTaskBatch,
   runDiscussion,
@@ -494,7 +493,7 @@ describe('runDiscussion', () => {
     expect(connects[0].chatSessionId).toBe('sess-1')
     // 讨论阶段绝不注入 MCP(物理隔离工具)
     for (const cfg of connects) {
-      expect(cfg.mcpConfig).toBeUndefined()
+      expect(cfg.mcpServers).toBeUndefined()
     }
   })
 })
@@ -591,18 +590,6 @@ describe('ISSUE-028 决策快模型通道集成', () => {
     expect(result.decision.action).toBe('self')
     expect(fetchMock).not.toHaveBeenCalled()
     expect(mockCreateAdapter).toHaveBeenCalled()
-  })
-
-  it('decomposeTasks 同享快通道（callLLM 收口，架构师拆解不再依赖推理模型 JSON）', async () => {
-    mockAgentFindFirst.mockResolvedValueOnce({ id: 'orch-1', platform: 'opencode', model: 'mimo', baseUrl: 'https://gw.test/v1', apiKey: 'sk-orch' })
-    const tasksPayload = { tasks: [{ id: 1, description: '实现登录', assignedAgent: '后端', dependencies: [], declared_files: ['src/login.ts'] }] }
-    const fetchMock = stubFetch({ choices: [{ message: { content: JSON.stringify(tasksPayload) } }] })
-    process.env.AGENTHUB_DECISION_MODEL = 'qwen3.8-flash'
-    const tasks = await decomposeTasks('做登录', [{ name: '后端', expertise: 'backend' }])
-    expect(tasks).toHaveLength(1)
-    expect(tasks[0].description).toBe('实现登录')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(mockCreateAdapter).not.toHaveBeenCalled()
   })
 
   it('callLLMForAnalysis 不走快通道（review 质量审查维持原线路——声明排除项，防未来顺手收口）', async () => {

@@ -129,20 +129,14 @@ describe('ProcessRegistry — P2-08 Round 6 tree races', () => {
       const target = [...(globalThis as any).__processRegistry.values()]
         .find((entry: any) => entry.ownerSessionId === 's1')
       expect(target).toBeDefined()
-      const stamp = Date.now()
-      target.lastActive = stamp - 60_000
-
       for (let i = 0; i < 10; i++) {
-        const { entry: other } = registerFake(
+        registerFake(
           `round6-capacity-other-${i}`,
           's2',
           `/tmp/round6-capacity-other-${i}`,
         )
-        other.lastActive = stamp + 10_000 + i
       }
       expect((globalThis as any).__processRegistry.size).toBe(11)
-
-      processRegistry.cleanupIdle()
 
       const targetStillPresent = [...(globalThis as any).__processRegistry.values()]
         .some((entry: any) => entry.ownerSessionId === 's1')

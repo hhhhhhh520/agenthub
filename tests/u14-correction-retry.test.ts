@@ -141,16 +141,44 @@ vi.mock('@/lib/execution/audit', () => ({
   normalizePath: (x: string) => x,
 }))
 
-vi.mock('@/lib/execution/quality-gates', () => ({
-  runCompletionQualityGates: async (input: { taskId: string; applyCorrection: (note: string) => Promise<void> }) => {
-    state.gateCalls++
-    if (state.gateCalls <= 3) {
-      state.correctionCalls.push(input.taskId)
-      await input.applyCorrection(`gate-${state.gateCalls}`)
-    }
-    return { schemaCheck: { valid: true }, structured: { verdict: 'pass', signals: [] } }
-  },
-}))
+vi.mock('@/lib/services/task-proof', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/services/task-proof')>('@/lib/services/task-proof')
+  return {
+    ...actual,
+    verifyTaskProof: async (input: { contract: { taskId: string; contractHash?: string } }) => {
+      if (input.contract.taskId === 'code') {
+        state.gateCalls++
+        if (state.gateCalls <= 3) {
+          state.correctionCalls.push('code')
+          return {
+            ok: false,
+            contractHash: 'hash',
+            diffState: 'changed' as const,
+            deliverables: [],
+            commands: [{ command: `npm test #${state.gateCalls}`, cwd: '.', exitCode: state.gateCalls, durationMs: 10, required: true, outputSummary: `err-${state.gateCalls}` }],
+            schema: 'ok' as const,
+            audit: 'pass' as const,
+            blockedReasons: [],
+            failureReasons: [`gate-${state.gateCalls}`],
+            verifiedAt: new Date().toISOString(),
+          }
+        }
+      }
+      return {
+        ok: true,
+        contractHash: 'hash',
+        diffState: 'changed' as const,
+        deliverables: [],
+        commands: [],
+        schema: 'ok' as const,
+        audit: 'pass' as const,
+        blockedReasons: [],
+        failureReasons: [],
+        verifiedAt: new Date().toISOString(),
+      }
+    },
+  }
+})
 
 import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
 
@@ -176,7 +204,7 @@ afterEach(() => {
 })
 
 describe('U14 correction retry transaction', () => {
-  it('uses incremental Gate 2 corrections, keeps worktree/session, injects notes, and stops at MAX_CORRECTION_RETRIES', async () => {
+  it('uses incremental Proof corrections, keeps worktree/session, injects notes, and stops at MAX_CORRECTION_RETRIES', async () => {
     await handleExecutionU14('', 's1', [], event => state.events.push(event))
 
     expect(state.correctionCalls).toEqual(['code', 'code', 'code'])
@@ -186,9 +214,9 @@ describe('U14 correction retry transaction', () => {
     expect(codeAttempts).toHaveLength(4)
     expect(codeAttempts[0].description).not.toContain('[上次问题]')
     expect(codeAttempts[1].description).toContain('[增量修复]')
-    expect(codeAttempts[1].description).toContain('[上次问题] gate-1')
-    expect(codeAttempts[2].description).toContain('[上次问题] gate-2')
-    expect(codeAttempts[3].description).toContain('[上次问题] gate-3')
+    expect(codeAttempts[1].description).toContain('gate-1')
+    expect(codeAttempts[2].description).toContain('gate-2')
+    expect(codeAttempts[3].description).toContain('gate-3')
     const codeTrace = JSON.parse(String(state.rows.get('code')?.trace || '[]'))
     const corrections = codeTrace.filter((e: { event?: string }) => e.event === 'correction')
     expect(corrections).toHaveLength(3)

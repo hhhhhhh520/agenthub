@@ -284,7 +284,9 @@ vi.mock('@/lib/db', () => ({
       update: vi.fn(),
       findFirst: vi.fn(),
     },
-    $executeRaw: vi.fn(),
+    appConfig: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
   },
 }))
 
@@ -422,12 +424,11 @@ describe('POST /api/config/import-provider — import to orchestrator', () => {
     vi.clearAllMocks()
   })
 
-  it('should update AppConfig and orchestrator agent', async () => {
+  it('should update orchestrator agent as single source of truth without AppConfig dual-write', async () => {
     const { prisma } = await import('@/lib/db')
     const orchAgent = { id: 'orch-agent-id', name: 'Orchestrator', isOrchestrator: true }
     ;(prisma.agent.findFirst as any).mockResolvedValue(orchAgent)
     ;(prisma.agent.update as any).mockResolvedValue(orchAgent)
-    ;(prisma.$executeRaw as any).mockResolvedValue(undefined)
 
     const { POST } = await import('@/app/api/config/import-provider/route')
     const req = new Request('http://localhost/api/config/import-provider', {
@@ -442,10 +443,7 @@ describe('POST /api/config/import-provider — import to orchestrator', () => {
     expect(data.success).toBe(true)
     expect(data.model).toBe('test-model')
 
-    // Verify AppConfig writes (3 raw SQL calls: apiKey, baseUrl, model)
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(3)
-
-    // Verify orchestrator agent was updated
+    // Verify orchestrator agent was updated directly
     expect(prisma.agent.findFirst).toHaveBeenCalledWith({ where: { isOrchestrator: true } })
     const updateCall = (prisma.agent.update as any).mock.calls[0][0]
     expect(updateCall.where.id).toBe('orch-agent-id')

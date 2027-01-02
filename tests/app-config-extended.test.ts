@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { mockQueryRaw, mockAgentFindFirst, mockAgentCreate } = vi.hoisted(() => ({
-  mockQueryRaw: vi.fn().mockResolvedValue([]),
+const { mockAppConfigFindMany, mockAgentFindFirst, mockAgentCreate } = vi.hoisted(() => ({
+  mockAppConfigFindMany: vi.fn().mockResolvedValue([]),
   mockAgentFindFirst: vi.fn(),
   mockAgentCreate: vi.fn(),
 }))
 
 vi.mock('@/lib/db', () => ({
   prisma: {
-    $queryRaw: mockQueryRaw,
+    appConfig: { findMany: mockAppConfigFindMany },
     agent: { findFirst: mockAgentFindFirst, create: mockAgentCreate },
   },
 }))
@@ -17,16 +17,11 @@ vi.mock('@/lib/cli-detect', () => ({
   detectCLIPlatform: vi.fn().mockReturnValue('claude-code'),
 }))
 
-const mockReadCCSwitchProviders = vi.fn().mockResolvedValue([])
-vi.mock('@/lib/cc-switch-reader', () => ({
-  readCCSwitchProviders: () => mockReadCCSwitchProviders(),
-}))
-
 import { ensureOrchestratorAgent, getOrchestratorConfig } from '@/lib/app-config'
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockQueryRaw.mockResolvedValue([])
+  mockAppConfigFindMany.mockResolvedValue([])
   mockAgentFindFirst.mockResolvedValue(null)
   mockAgentCreate.mockResolvedValue({})
 })
@@ -39,7 +34,7 @@ describe('ensureOrchestratorAgent', () => {
   })
 
   it('creates orchestrator agent when none exists', async () => {
-    mockQueryRaw.mockResolvedValueOnce([
+    mockAppConfigFindMany.mockResolvedValueOnce([
       { key: 'orchestrator_apiKey', value: 'sk-123' },
       { key: 'orchestrator_model', value: 'claude-3' },
       { key: 'orchestrator_baseUrl', value: 'https://api.test.com' },
@@ -59,7 +54,7 @@ describe('ensureOrchestratorAgent', () => {
   })
 
   it('uses defaults when config is empty', async () => {
-    mockQueryRaw.mockResolvedValueOnce([])
+    mockAppConfigFindMany.mockResolvedValueOnce([])
     await ensureOrchestratorAgent()
     expect(mockAgentCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -77,13 +72,8 @@ describe('ensureOrchestratorAgent', () => {
 })
 
 describe('getOrchestratorConfig', () => {
-  beforeEach(() => {
-    mockReadCCSwitchProviders.mockReset()
-    mockReadCCSwitchProviders.mockResolvedValue([])
-  })
-
   it('returns config from rows', async () => {
-    mockQueryRaw.mockResolvedValueOnce([
+    mockAppConfigFindMany.mockResolvedValueOnce([
       { key: 'orchestrator_apiKey', value: 'sk' },
       { key: 'orchestrator_model', value: 'm1' },
       { key: 'orchestrator_baseUrl', value: 'https://u.com' },
@@ -93,7 +83,7 @@ describe('getOrchestratorConfig', () => {
   })
 
   it('returns defaults for missing keys', async () => {
-    mockQueryRaw.mockResolvedValueOnce([])
+    mockAppConfigFindMany.mockResolvedValueOnce([])
     const config = await getOrchestratorConfig()
     expect(config).toEqual({ apiKey: '', model: '', baseUrl: '' })
   })

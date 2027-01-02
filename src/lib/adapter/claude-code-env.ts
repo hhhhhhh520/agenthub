@@ -1,20 +1,10 @@
 /**
- * Claude provider settings env + historical managed-config cleanup.
+ * Claude provider settings env and CLI synthetic error detection.
  *
  * The ACP transport uses `claudeSettingsEnv()` to pass provider routing per
  * session via `_meta.claudeCode.options.settings.env`; it never writes files.
- * `claudeConfigDir()` / `sweepAgentClaudeConfigDirs()` remain only to clean up
- * directories created by the removed Claude CLI adapter (ISSUE-027); new
- * sessions do not create them.
- *
- * Security: directory names contain only a hash, and sweep only deletes
- * 12-hex directories carrying the old `.agenthub-managed` sentinel.
  */
 
-import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
 import { assertSafeBaseUrl } from '@/lib/url-safety'
 
 export { assertSafeBaseUrl }
@@ -25,24 +15,12 @@ export interface ClaudeProviderConfig {
   model?: string
 }
 
-export interface ClaudeCfgOptions {
-  /** 测试注入根目录；默认 ~/.agenthub（评审拍板：home 目录天然在 git 外） */
-  root?: string
-}
-
-/** 历史哨兵文件名：旧 CLI adapter 写入，sweep 只删含哨兵的 12-hex 目录 */
-export const SENTINEL_FILE = '.agenthub-managed'
-
 /** 剥离模型名中的括号后缀（如 [1m]），括号后缀不参与配置身份 */
 function cleanModel(model?: string): string {
   return (model || '').replace(/\[.*?\]/g, '')
 }
 
-function defaultRoot(): string {
-  return process.env.AGENTHUB_CLAUDE_CFG_ROOT || join(homedir(), '.agenthub', 'claude-cfg')
-}
-
-/** settings.json env 块内容；baseUrl/apiKey 任一缺失 → null（保留旧路径） */
+/** settings.json env 块内容；baseUrl/apiKey 任一缺失 → null（保留本机原生认证） */
 export function claudeSettingsEnv(cfg: ClaudeProviderConfig): Record<string, string> | null {
   if (!cfg.baseUrl || !cfg.apiKey) return null
   assertSafeBaseUrl(cfg.baseUrl)
@@ -56,75 +34,6 @@ export function claudeSettingsEnv(cfg: ClaudeProviderConfig): Record<string, str
     env.ANTHROPIC_SMALL_FAST_MODEL = model
   }
   return env
-}
-
-/** 配置 → 受管配置目录路径（纯派生，无 fs）；baseUrl/apiKey 缺失 → null */
-export function claudeConfigDir(cfg: ClaudeProviderConfig, opts?: ClaudeCfgOptions): string | null {
-  if (!cfg.baseUrl || !cfg.apiKey) return null
-  // JSON.stringify 三元组：裸 \n 拼接可被含换行的 baseUrl 构造碰撞（审查 🟢），序列化封死
-  const hash = createHash('sha256')
-    .update(JSON.stringify([cfg.baseUrl, cfg.apiKey, cleanModel(cfg.model)]))
-    .digest('hex')
-    .slice(0, 12)
-  return join(opts?.root ?? defaultRoot(), hash)
-}
-
-/**
- * 生命周期出清（历史遗留）：删除 root 下不在 activeDirs 集合内的旧 CLI 配置目录。
- * 删除三重护栏（安全审查 🔴 + 攻击者审查 🟡）：
- * - 只考虑名字恰为 12 位 hex（本模块 hash 形态）的目录——root 被误配（AGENTHUB_CLAUDE_CFG_ROOT
- *   指向用户关键路径）时删除面收敛到 12-hex 命名空间；
- * - 且必须含本工具哨兵文件（SENTINEL_FILE）——第三方/手工创建的同形目录零删除面；
- * - 逐条 try/catch + 外层 try/catch 永不抛（best-effort，返回已删清单）。
- * 调用契约：调用方必须在「数据源查询成功」之后调用（route/instrumentation 的 try/catch
- * 保证，见 sweepWithCurrentConfigs）——此时空 active 集合 = 「确实零配置」为真，可安全
- * 出清带哨兵的残留目录（最后删除唯一带 key agent 的场景，攻击者审查 🟡）。
- * 附带出清 active 目录内 >1h 的半成品 .settings.*.tmp（写入/rename 失败或崩溃窗口遗留，
- * 内含明文 key，生命周期审查 🟡2.3）。
- */
-export function sweepAgentClaudeConfigDirs(activeDirs: string[], opts?: ClaudeCfgOptions): string[] {
-  const root = opts?.root ?? defaultRoot()
-  const active = new Set(activeDirs.map(p => resolve(p)))
-  const removed: string[] = []
-  try {
-    const entries = readdirSync(root, { withFileTypes: true })
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue
-      if (!/^[0-9a-f]{12}$/.test(entry.name)) continue // 非 12-hex hash 形态一律不删（安全审查 🔴 护栏）
-      const full = resolve(root, entry.name)
-      if (active.has(full)) {
-        sweepStaleTmpFiles(full)
-        continue
-      }
-      if (!existsSync(join(full, SENTINEL_FILE))) continue // 无哨兵 = 非本工具创建，不删
-      try {
-        rmSync(full, { recursive: true, force: true })
-        removed.push(full)
-      } catch {
-        /* best-effort：被占用的目录留待下次 sweep */
-      }
-    }
-  } catch {
-    return removed // root 尚未创建 = 无可清理；读失败同样按空处理
-  }
-  return removed
-}
-
-/** 出清目录内残留的半成品 tmp（内含明文 key）；>1h 才删，避开并发写入中的 tmp */
-function sweepStaleTmpFiles(dir: string): void {
-  try {
-    for (const f of readdirSync(dir)) {
-      if (!/^\.settings\.\d+\.\d+\.tmp$/.test(f)) continue
-      const fp = join(dir, f)
-      try {
-        if (Date.now() - statSync(fp).mtimeMs > 60 * 60 * 1000) rmSync(fp, { force: true })
-      } catch {
-        /* best-effort */
-      }
-    }
-  } catch {
-    /* best-effort */
-  }
 }
 
 /** CLI 合成错误文本的前缀签名（v2.1.270 实测两种死相，issues/ISSUE-027） */

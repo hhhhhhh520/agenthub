@@ -114,12 +114,6 @@ vi.mock('@/lib/execution/audit', () => ({
   auditChangedFiles: () => ({ status: 'pass' }),
   normalizePath: (x: string) => x,
 }))
-vi.mock('@/lib/execution/quality-gates', () => ({
-  runCompletionQualityGates: async () => ({
-    schemaCheck: { valid: true },
-    structured: { verdict: 'pass', signals: [] },
-  }),
-}))
 
 import { handleExecutionU14 } from '../src/lib/execution/u14-pipeline'
 

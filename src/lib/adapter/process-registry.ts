@@ -40,9 +40,7 @@ export interface ExternalProcessConfig {
 interface ProcessEntry {
   process: ChildProcess
   sessionId: string | null
-  lastActive: number
   alive: boolean
-  state: 'idle' | 'working'
   workDir: string
   permissionMode: string
   cleanedUp: boolean
@@ -62,8 +60,6 @@ interface ProcessEntry {
   externalPermissionIds: Set<string>
 }
 
-const MAX_PROCESSES = 10
-const IDLE_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes
 // 3 minutes — LLM thinking 阶段无 stdout，外层 15min 兜底。
 // 隐含契约：等待用户审批权限弹窗的时间也计入无数据时长，即用户最多有 3min 考虑时间
 /**
@@ -79,13 +75,11 @@ declare global {
   var __processRegistry: Map<string, ProcessEntry> | undefined
   var __processRegistryRequestIdToKey: Map<string, string> | undefined
   var __processRegistryActivePermissions: Map<string, ActivePermissionInfo> | undefined
-  var __processRegistryCleanupTimer: ReturnType<typeof setInterval> | undefined
   var __processRegistryShutdownRegistered: boolean | undefined
 }
 
 class ProcessRegistry {
   private registry: Map<string, ProcessEntry>
-  private cleanupTimer: ReturnType<typeof setInterval> | null = null
   // 反向索引：requestId -> registryKey，供 permission 路由按 requestId 精确投递
   private requestIdToKey: Map<string, string>
   private activePermissions: Map<string, ActivePermissionInfo>
@@ -105,13 +99,6 @@ class ProcessRegistry {
       globalThis.__processRegistryActivePermissions = new Map<string, ActivePermissionInfo>()
     }
     this.activePermissions = globalThis.__processRegistryActivePermissions
-
-    if (!globalThis.__processRegistryCleanupTimer) {
-      this.cleanupTimer = setInterval(() => this.cleanupIdle(), 60_000)
-      globalThis.__processRegistryCleanupTimer = this.cleanupTimer
-    } else {
-      this.cleanupTimer = globalThis.__processRegistryCleanupTimer
-    }
 
     if (!globalThis.__processRegistryShutdownRegistered) {
       globalThis.__processRegistryShutdownRegistered = true
@@ -180,10 +167,7 @@ class ProcessRegistry {
     const entry: ProcessEntry = {
       process: child,
       sessionId: config.sessionId || null,
-      lastActive: Date.now(),
       alive: true,
-      // External ACP processes are single-turn active runs, never idle pool members.
-      state: 'working',
       workDir: config.workDir,
       permissionMode: config.permissionMode || 'default',
       cleanedUp: false,
@@ -236,12 +220,6 @@ class ProcessRegistry {
       }
     }
     return false
-  }
-
-  /** Keep an external ACP process out of the idle sweep while it is working. */
-  touchExternal(key: string): void {
-    const entry = this.registry.get(key)
-    if (entry && entry.alive) entry.lastActive = Date.now()
   }
 
   registerExternalPermissionRequest(
@@ -615,83 +593,23 @@ class ProcessRegistry {
     return { total: targets.length, exited: results.length - unconfirmed.length, unconfirmed }
   }
 
-  killEntry(key: string): void {
-    const exact = this.registry.get(key)
-    if (exact) {
-      this.killEntryIfCurrent(key, exact)
-      return
-    }
-    for (const [entryKey, entry] of this.registry) {
-      if (entryKey.startsWith(key + ':')) {
-        this.killEntryIfCurrent(entryKey, entry)
-      }
-    }
-  }
-
-  private killEntryIfCurrent(key: string, expectedEntry: ProcessEntry): void {
-    if (this.registry.get(key) !== expectedEntry) return
-
-    this.cleanupEntry(expectedEntry)
-
-    const pid = expectedEntry.process.pid
-    if (pid) {
-      if (process.platform === 'win32') {
-        spawnDetachedTaskkill(['/pid', pid.toString(), '/T', '/F'])
-      } else {
-        try {
-          process.kill(-pid, 'SIGTERM')
-        } catch {
-          expectedEntry.process.kill('SIGTERM')
-        }
-      }
-    }
-
-    this.registry.delete(key)
-  }
-
-  async gracefulKillEntry(key: string, graceMs = 5_000): Promise<void> {
-    const entry = this.registry.get(key)
-    if (!entry) {
-      console.warn(`[ProcessRegistry] gracefulKillEntry: key miss for key="${key}"`)
-      return
-    }
-    // Delegate to P2-08 `terminateByKey` so timeout kills share process-tree exit
-    // confirmation and `terminationUnconfirmed` retention instead of fire-and-forget taskkill.
-    await this.terminateByKey(key, { graceMs, forceMs: graceMs })
-  }
-
-  cleanupIdle(): void {
-    const now = Date.now()
-    for (const [key, entry] of this.registry) {
-      if (entry.cancelled || entry.terminationUnconfirmed) continue
-      if (!entry.alive || entry.process.exitCode !== null) {
-        this.killEntryIfCurrent(key, entry)
-        continue
-      }
-      if (entry.state === 'idle' && now - entry.lastActive > IDLE_TIMEOUT_MS) {
-        this.killEntryIfCurrent(key, entry)
-      }
-    }
-
-    const overflow = this.registry.size - MAX_PROCESSES
-    if (overflow > 0) {
-      // Never evict active working ACP turns when pool size exceeds MAX_PROCESSES.
-      const candidates = Array.from(this.registry.entries())
-        .filter(([, entry]) => entry.state !== 'working' && !entry.cancelled && !entry.terminationUnconfirmed)
-      candidates.sort((a, b) => a[1].lastActive - b[1].lastActive)
-      for (const [key, entry] of candidates.slice(0, overflow)) {
-        this.killEntryIfCurrent(key, entry)
-      }
-    }
-  }
-
   killAll(): void {
     for (const [key, entry] of this.registry) {
-      this.killEntryIfCurrent(key, entry)
-    }
-    if (this.cleanupTimer) {
-      clearInterval(this.cleanupTimer)
-      this.cleanupTimer = null
+      if (this.registry.get(key) !== entry) continue
+      this.cleanupEntry(entry)
+      const pid = entry.process.pid
+      if (pid) {
+        if (process.platform === 'win32') {
+          spawnDetachedTaskkill(['/pid', pid.toString(), '/T', '/F'])
+        } else {
+          try {
+            process.kill(-pid, 'SIGTERM')
+          } catch {
+            entry.process.kill('SIGTERM')
+          }
+        }
+      }
+      this.registry.delete(key)
     }
   }
 

@@ -2,33 +2,26 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { maskApiKey } from '@/lib/utils'
 import { isAgentPlatform } from '@/lib/adapter/transport'
+import { ensureOrchestratorAgent } from '@/lib/app-config'
 import { invalidateAgentCliSessions } from '@/lib/services/cli-session'
+
+async function findOrEnsureOrchestratorAgent() {
+  let orchAgent = await prisma.agent.findFirst({ where: { isOrchestrator: true } })
+  if (!orchAgent) {
+    await ensureOrchestratorAgent()
+    orchAgent = await prisma.agent.findFirst({ where: { isOrchestrator: true } })
+  }
+  return orchAgent
+}
 
 export async function GET() {
   try {
-    // 优先从 Orchestrator Agent 读取
-    const orchAgent = await prisma.agent.findFirst({ where: { isOrchestrator: true } })
-    if (orchAgent) {
-      return NextResponse.json({
-        apiKey: orchAgent.apiKey ? maskApiKey(orchAgent.apiKey) : '',
-        model: orchAgent.model || '',
-        baseUrl: orchAgent.baseUrl || '',
-        platform: orchAgent.platform,
-      })
-    }
-
-    // fallback: 从 AppConfig 读取
-    const rows = await prisma.$queryRaw<Array<{ key: string; value: string }>>
-      `SELECT key, value FROM AppConfig WHERE key IN ('orchestrator_apiKey', 'orchestrator_model', 'orchestrator_baseUrl', 'orchestrator_platform')`
-    const config: Record<string, string> = {}
-    for (const row of rows) {
-      config[row.key] = row.key.endsWith('_apiKey') ? maskApiKey(row.value) : row.value
-    }
+    const orchAgent = await findOrEnsureOrchestratorAgent()
     return NextResponse.json({
-      apiKey: config.orchestrator_apiKey || '',
-      model: config.orchestrator_model || '',
-      baseUrl: config.orchestrator_baseUrl || '',
-      platform: config.orchestrator_platform || 'claude-code',
+      apiKey: orchAgent?.apiKey ? maskApiKey(orchAgent.apiKey) : '',
+      model: orchAgent?.model || '',
+      baseUrl: orchAgent?.baseUrl || '',
+      platform: orchAgent?.platform || 'claude-code',
     })
   } catch (e) {
     console.error('[orchestrator] GET error:', e)
@@ -44,26 +37,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'platform must be claude-code, opencode or codex' }, { status: 400 })
     }
 
-    // 同时更新 AppConfig（向后兼容）和 Orchestrator Agent
-    if (body.apiKey !== undefined) {
-      await prisma.$executeRaw
-        `INSERT OR REPLACE INTO AppConfig (key, value, updatedAt) VALUES ('orchestrator_apiKey', ${body.apiKey}, datetime('now'))`
-    }
-    if (body.model !== undefined) {
-      await prisma.$executeRaw
-        `INSERT OR REPLACE INTO AppConfig (key, value, updatedAt) VALUES ('orchestrator_model', ${body.model}, datetime('now'))`
-    }
-    if (body.baseUrl !== undefined) {
-      await prisma.$executeRaw
-        `INSERT OR REPLACE INTO AppConfig (key, value, updatedAt) VALUES ('orchestrator_baseUrl', ${body.baseUrl || ''}, datetime('now'))`
-    }
-    if (body.platform !== undefined) {
-      await prisma.$executeRaw
-        `INSERT OR REPLACE INTO AppConfig (key, value, updatedAt) VALUES ('orchestrator_platform', ${body.platform}, datetime('now'))`
-    }
-
-    // 更新 Orchestrator Agent 记录
-    const orchAgent = await prisma.agent.findFirst({ where: { isOrchestrator: true } })
+    const orchAgent = await findOrEnsureOrchestratorAgent()
     if (orchAgent) {
       const updateData: Record<string, string> = {}
       if (body.apiKey !== undefined) updateData.apiKey = body.apiKey

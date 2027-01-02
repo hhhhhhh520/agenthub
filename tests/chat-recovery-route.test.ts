@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
   getOrchestratorDecision: vi.fn(),
   executeSingleAgent: vi.fn(),
   callLLMForAnalysis: vi.fn(),
-  decomposeTasks: vi.fn(),
   formatArchitectPlan: vi.fn(),
 }))
 
@@ -69,7 +68,6 @@ vi.mock('@/lib/orchestrator', () => ({
   executeSingleAgent: mocks.executeSingleAgent,
   getOrchestratorAgent: vi.fn(),
   callLLMForAnalysis: mocks.callLLMForAnalysis,
-  decomposeTasks: mocks.decomposeTasks,
   parseJSON: vi.fn(),
   formatArchitectPlan: mocks.formatArchitectPlan,
 }))

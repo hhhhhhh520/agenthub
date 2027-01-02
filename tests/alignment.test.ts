@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   mockAgentFindMany: vi.fn().mockResolvedValue([]),
   mockAgentCreate: vi.fn(),
   mockExecuteSingleAgent: vi.fn(),
-  mockDecomposeTasks: vi.fn(),
+  mockGetOrchestratorAgent: vi.fn().mockResolvedValue({ id: 'orch-1', platform: 'claude-code', model: '', baseUrl: '', apiKey: '' }),
   mockCallLLMForAnalysis: vi.fn(),
   mockHandleExecution: vi.fn(),
   mockSendEvent: vi.fn(),
@@ -38,13 +38,16 @@ vi.mock('@/lib/db', () => ({
   },
 }))
 
-vi.mock('@/lib/orchestrator', () => ({
-  executeSingleAgent: mocks.mockExecuteSingleAgent,
-  decomposeTasks: mocks.mockDecomposeTasks,
-  callLLMForAnalysis: mocks.mockCallLLMForAnalysis,
-  parseJSON: vi.fn(),
-  formatArchitectPlan: vi.fn().mockReturnValue('plan summary'),
-}))
+vi.mock('@/lib/orchestrator', async () => {
+  const { parseJSON } = await import('@/lib/contracts/json-extract')
+  return {
+    executeSingleAgent: mocks.mockExecuteSingleAgent,
+    getOrchestratorAgent: mocks.mockGetOrchestratorAgent,
+    callLLMForAnalysis: mocks.mockCallLLMForAnalysis,
+    parseJSON,
+    formatArchitectPlan: vi.fn().mockReturnValue('plan summary'),
+  }
+})
 
 vi.mock('@/lib/services/execution', () => ({
   handleExecution: mocks.mockHandleExecution,
@@ -83,7 +86,32 @@ mocks.mockTransaction.mockImplementation(async (fn: (tx: any) => Promise<any>) =
 
 beforeEach(() => {
   mocks.mockTxTaskCreates.length = 0
+  mocks.mockGetOrchestratorAgent.mockResolvedValue({ id: 'orch-1', platform: 'claude-code', model: '', baseUrl: '', apiKey: '' })
 })
+
+function makeArchPlanOutput(tasks: Array<{
+  id: number
+  description: string
+  assignedAgent: string
+  dependencies?: number[]
+  declared_files?: string[]
+  acceptance_commands?: string[]
+}>) {
+  const payload = {
+    techStack: 'TypeScript',
+    requirements: [{ id: 'req-1', summary: '核心需求', kind: 'general' }],
+    tasks: tasks.map(t => ({
+      id: t.id,
+      requirementIds: ['req-1'],
+      description: t.description,
+      assignedAgent: t.assignedAgent,
+      dependencies: t.dependencies ?? [],
+      declared_files: t.declared_files ?? ['README.md'],
+      acceptance_commands: t.acceptance_commands ?? [],
+    })),
+  }
+  return { result: `# 架构方案\n\n\`\`\`json\n${JSON.stringify(payload)}\n\`\`\`` }
+}
 
 describe('state-machine: phase guards（原 validateDecision，P1 迁移）', () => {
   it('对齐中提议 done 被纠正（align_pm->align_decompose / arch|qa->execute）', () => {
@@ -194,9 +222,9 @@ describe('transitionToExecution — task-empty fallback', () => {
   it('sends auto-decompose status when Task table is empty and waits for explicit plan approval', async () => {
     // transitionToExecution 的 findMany 返回空 → 触发兜底拆解，但不应跳过审批自动执行
     mocks.mockTaskFindMany.mockResolvedValue([])
-    mocks.mockDecomposeTasks.mockResolvedValue([
-      { id: 'uuid-1', description: 'task1', assignedAgent: '前端工程师', dependencies: [], declaredFiles: [], batch: 0 },
-    ])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(makeArchPlanOutput([
+      { id: 1, description: 'task1', assignedAgent: '前端工程师', declared_files: ['README.md'] },
+    ]))
     mocks.mockTaskCreate.mockResolvedValue({})
 
     await transitionToExecution('sess1', agents, mocks.mockSendEvent, '做个网站')
@@ -239,7 +267,7 @@ describe('transitionToExecution — task-empty fallback', () => {
 
   it('P2 回归守卫 T5: 补拆 0 任务 → 中止,不进 execute/handleExecution', async () => {
     mocks.mockTaskFindMany.mockResolvedValue([]) // 无任务 → 触发兜底补拆
-    mocks.mockDecomposeTasks.mockResolvedValue([]) // 补拆也 0 任务
+    mocks.mockExecuteSingleAgent.mockResolvedValue({ result: '```json\n{"techStack":"TS","requirements":[],"tasks":[]}\n```' }) // 补拆也 0 任务
     mocks.mockTaskCreate.mockResolvedValue({})
 
     await transitionToExecution('sess1', agents, mocks.mockSendEvent, '做个复杂需求')
@@ -254,7 +282,7 @@ describe('transitionToExecution — task-empty fallback', () => {
 
   it('P2 回归守卫 T5: handleArchitectPlan 拆解 0 任务 → 返回 false,phase 不空转,等用户重述', async () => {
     mocks.mockMessageFindMany.mockResolvedValue([])
-    mocks.mockDecomposeTasks.mockResolvedValue([])
+    mocks.mockExecuteSingleAgent.mockResolvedValue({ result: '```json\n{"techStack":"TS","requirements":[],"tasks":[]}\n```' })
 
     const result = await handleArchitectPlan('做个复杂需求', 'sess1', agents, mocks.mockSendEvent)
 
@@ -275,16 +303,17 @@ describe('transitionToExecution — task-empty fallback', () => {
       { role: 'orchestrator', rawContent: '[REPLAN]未能生成有效任务方案，请重新描述需求或手动指定任务' },
       { role: 'user', rawContent: '做个带登录的网站' },
     ])
-    mocks.mockDecomposeTasks.mockResolvedValue([
-      { id: 'uuid-1', description: 'task1', assignedAgent: '前端工程师', dependencies: [], declaredFiles: [], batch: 0 },
-    ])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(makeArchPlanOutput([
+      { id: 1, description: 'task1', assignedAgent: '前端工程师', declared_files: ['README.md'] },
+    ]))
     mocks.mockTaskCreate.mockResolvedValue({})
 
     await handleArchitectPlan('做个带登录的网站', 'sess1', agents, mocks.mockSendEvent)
 
-    // decomposeTasks 收到的应是最新重述而非冻结首条(旧代码: 首条 '做个网站' 不含 '带登录' → 红)
-    const [req] = mocks.mockDecomposeTasks.mock.calls[0]
-    expect(String(req)).toContain('带登录')
+    // 统一编译链应把最新重述传给架构师 prompt（不含冻结首条）
+    expect(mocks.mockGetOrchestratorAgent).toHaveBeenCalledTimes(1)
+    const [, prompt] = mocks.mockExecuteSingleAgent.mock.calls[0]
+    expect(String(prompt)).toContain('带登录')
   })
 })
 
@@ -355,7 +384,7 @@ describe('ensureExecutableState / transitionToExecution recovery', () => {
       { phase: 'alignment', phaseStep: 'architect_plan' },
       { phase: 'execution', phaseStep: '' },
     ])
-    expect(mocks.mockDecomposeTasks).not.toHaveBeenCalled()
+    expect(mocks.mockExecuteSingleAgent).not.toHaveBeenCalled()
     expect(mocks.mockTaskCreate).not.toHaveBeenCalled()
     expect(mocks.mockHandleExecution).toHaveBeenCalledTimes(1)
     expect(mocks.mockSendEvent).toHaveBeenCalledWith(
@@ -569,10 +598,10 @@ describe('ensureExecutableState / transitionToExecution recovery', () => {
     setupState('alignment', 'pm_confirm')
     mocks.mockMessageFindMany.mockResolvedValue([{ role: 'user', rawContent: '做个网站' }])
     mocks.mockTaskFindMany.mockResolvedValue([{ id: 'task-a' }, { id: 'task-b' }])
-    mocks.mockDecomposeTasks.mockResolvedValue([
-      { id: 'task-a', description: '任务 A', assignedAgent: '前端工程师', dependencies: [], declaredFiles: [], batch: 0 },
-      { id: 'task-b', description: '任务 B', assignedAgent: '前端工程师', dependencies: [], declaredFiles: [], batch: 0 },
-    ])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(makeArchPlanOutput([
+      { id: 1, description: '任务 A', assignedAgent: '前端工程师', declared_files: ['docs/a.md'] },
+      { id: 2, description: '任务 B', assignedAgent: '前端工程师', declared_files: ['docs/b.md'] },
+    ]))
     mocks.mockTaskCreate.mockResolvedValue({})
 
     const result = await handleArchitectPlan('做个网站', 'sess1', agents, mocks.mockSendEvent)
@@ -592,10 +621,10 @@ describe('ensureExecutableState / transitionToExecution recovery', () => {
       { id: 'task-a', description: '任务 A', assignedAgentId: 'a1', dependencies: '[]', declaredFiles: '[]', outputSchema: null },
       { id: 'task-b', description: '任务 B', assignedAgentId: 'a1', dependencies: '[]', declaredFiles: '[]', outputSchema: null },
     ])
-    mocks.mockDecomposeTasks.mockResolvedValue([
-      { id: 'task-a', description: '任务 A', assignedAgent: '前端工程师', dependencies: [], declaredFiles: [], batch: 0 },
-      { id: 'task-b', description: '任务 B', assignedAgent: '前端工程师', dependencies: [], declaredFiles: [], batch: 0 },
-    ])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(makeArchPlanOutput([
+      { id: 1, description: '任务 A', assignedAgent: '前端工程师', declared_files: ['docs/a.md'] },
+      { id: 2, description: '任务 B', assignedAgent: '前端工程师', declared_files: ['docs/b.md'] },
+    ]))
     mocks.mockTaskCreate.mockResolvedValue({})
     const { formatArchitectPlan } = await import('@/lib/orchestrator')
     const formatMock = vi.mocked(formatArchitectPlan)
@@ -677,9 +706,9 @@ describe('ensureExecutableState / transitionToExecution recovery', () => {
 
   it('任务已创建但 align_decompose 推进失败：返回 false，不继续发 plan/done', async () => {
     mocks.mockSessionFindUnique.mockResolvedValue({ phase: 'idle', phaseStep: '', projectDir: '', permissionMode: 'default' })
-    mocks.mockDecomposeTasks.mockResolvedValue([
-      { id: 'doc-1', description: '写文档', assignedAgent: '前端工程师', dependencies: [], declaredFiles: ['README.md'], batch: 0 },
-    ])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(makeArchPlanOutput([
+      { id: 1, description: '写文档', assignedAgent: '前端工程师', declared_files: ['README.md'] },
+    ]))
     mocks.mockTaskCreate.mockResolvedValue({})
     mocks.mockSessionUpdateMany.mockResolvedValue({ count: 0 })
 
@@ -700,10 +729,10 @@ describe('ensureExecutableState / transitionToExecution recovery', () => {
   it('任务 + verify 创建失败：整段中止，不推进 phase，不发 plan/done', async () => {
     mocks.mockSessionFindUnique.mockResolvedValue({ phase: 'alignment', phaseStep: 'pm_confirm', projectDir: '', permissionMode: 'default' })
     mocks.mockTaskFindMany.mockResolvedValue([])
-    mocks.mockDecomposeTasks.mockResolvedValue([
-      { id: 'task-a', description: '任务 A', assignedAgent: '前端工程师', dependencies: [], declaredFiles: [], batch: 0 },
-      { id: 'task-b', description: '任务 B', assignedAgent: '前端工程师', dependencies: [], declaredFiles: [], batch: 0 },
-    ])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(makeArchPlanOutput([
+      { id: 1, description: '任务 A', assignedAgent: '前端工程师', declared_files: ['docs/a.md'] },
+      { id: 2, description: '任务 B', assignedAgent: '前端工程师', declared_files: ['docs/b.md'] },
+    ]))
     mocks.mockTaskCreate
       .mockResolvedValueOnce({})
       .mockRejectedValueOnce(new Error('db down'))
@@ -738,12 +767,12 @@ describe('replan 硬停（连续失败封顶转人工）', () => {
     vi.clearAllMocks()
     mocks.mockMessageCreate.mockResolvedValue({})
     // clearAllMocks 不清实现：把行为 mock 全部显式覆盖默认，防止前面用例的残留实现污染
-    mocks.mockDecomposeTasks.mockResolvedValue([])
+    mocks.mockExecuteSingleAgent.mockReset()
+    mocks.mockExecuteSingleAgent.mockResolvedValue({ result: '```json\n{"techStack":"TS","requirements":[],"tasks":[]}\n```' })
     mocks.mockSessionFindUnique.mockResolvedValue({ phase: 'idle', phaseStep: '', projectDir: '', permissionMode: 'default' })
     mocks.mockSessionMemberFindUnique.mockResolvedValue(null)
     mocks.mockTaskFindFirst.mockResolvedValue(null)
     mocks.mockTaskCreate.mockResolvedValue({})
-    mocks.mockExecuteSingleAgent.mockReset()
   })
 
   it('计数器：空/成功轮清零/交错user照数/EXHAUSTED断链', () => {
@@ -762,7 +791,7 @@ describe('replan 硬停（连续失败封顶转人工）', () => {
     const result = await handleArchitectPlan('c', 'sess1', agents, mocks.mockSendEvent)
 
     expect(result).toBe(false)
-    expect(mocks.mockDecomposeTasks).not.toHaveBeenCalled()
+    expect(mocks.mockExecuteSingleAgent).not.toHaveBeenCalled()
     expect(String(lastCreated())).toContain('[REPLAN-EXHAUSTED]')
     expect(mocks.mockSendEvent).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error', content: expect.stringContaining('连续') }),
@@ -774,12 +803,11 @@ describe('replan 硬停（连续失败封顶转人工）', () => {
 
   it('2 连败未到顶：继续拆解并记 fresh [REPLAN]', async () => {
     mocks.mockMessageFindMany.mockResolvedValue([U('a'), R('1'), U('b'), R('2'), U('c')])
-    mocks.mockDecomposeTasks.mockResolvedValue([])
 
     const result = await handleArchitectPlan('c', 'sess1', agents, mocks.mockSendEvent)
 
     expect(result).toBe(false)
-    expect(mocks.mockDecomposeTasks).toHaveBeenCalledTimes(1)
+    expect(mocks.mockExecuteSingleAgent).toHaveBeenCalled()
     expect(String(lastCreated()).startsWith('[REPLAN]')).toBe(true)
     expect(String(lastCreated())).not.toContain('EXHAUSTED')
   })
@@ -803,28 +831,35 @@ describe('replan 硬停（连续失败封顶转人工）', () => {
       { role: 'orchestrator', rawContent: '[REPLAN-EXHAUSTED]停' },
       U('换个说法再试'),
     ])
-    mocks.mockDecomposeTasks.mockResolvedValue([])
 
     const result = await handleArchitectPlan('换个说法再试', 'sess1', agents, mocks.mockSendEvent)
 
     expect(result).toBe(false)
-    expect(mocks.mockDecomposeTasks).toHaveBeenCalledTimes(1)
+    expect(mocks.mockExecuteSingleAgent).toHaveBeenCalled()
     // EXHAUSTED 后复活按重述处理：拆最新输入而非冻结首条
-    expect(String(mocks.mockDecomposeTasks.mock.calls[0][0])).toContain('换个说法')
+    expect(String(mocks.mockExecuteSingleAgent.mock.calls[0][1])).toContain('换个说法')
     expect(String(lastCreated()).startsWith('[REPLAN]')).toBe(true)
     expect(String(lastCreated())).not.toContain('EXHAUSTED')
   })
 })
 
 // ── ISSUE-008: 执行层强制 verify(自动创建验证任务) ──
-// handleArchitectPlan 无架构师 Agent 时走 else 分支直接调 decomposeTasks(mocked),
-// 不触碰 executeSingleAgent / sessionMember,是测试 verify 创建最干净的路径。
+// 无架构师 Agent 时 handleArchitectPlan 自动复用 Orchestrator 配置走统一 compilePlan 路径。
 describe('ISSUE-008 — 自动创建验证任务', () => {
   const agents = [
     { id: 'a1', name: '前端工程师', systemPrompt: '', platform: 'claude-code', expertise: '前端', model: '', baseUrl: '', apiKey: '', tools: '' },
+    { id: 'a2', name: '后端工程师', systemPrompt: '', platform: 'claude-code', expertise: '后端', model: '', baseUrl: '', apiKey: '', tools: '' },
     { id: 'a3', name: '测试工程师', systemPrompt: '', platform: 'claude-code', expertise: '测试', model: '', baseUrl: '', apiKey: '', tools: '' },
   ]
-  const codeTask = { id: 'code-1', description: '实现登录接口', assignedAgent: '后端工程师', dependencies: [], declaredFiles: ['src/api/login.ts'], outputSchema: undefined, batch: 0 }
+  const codeTaskPlan = makeArchPlanOutput([
+    {
+      id: 1,
+      description: '实现登录接口',
+      assignedAgent: '后端工程师',
+      declared_files: ['src/api/login.ts', 'src/api/login.test.ts'],
+      acceptance_commands: ['npm test'],
+    },
+  ])
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -837,31 +872,36 @@ describe('ISSUE-008 — 自动创建验证任务', () => {
   })
 
   it('代码任务拆解 → 自动创建 verify 任务(依赖代码任务/declaredFiles 空/分配给测试工程师)', async () => {
-    mocks.mockDecomposeTasks.mockResolvedValue([codeTask])
+    const uuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValueOnce('code-1' as `${string}-${string}-${string}-${string}-${string}`)
+    try {
+      mocks.mockExecuteSingleAgent.mockResolvedValue(codeTaskPlan)
 
-    await handleArchitectPlan('做个网站', 'sess1', agents, mocks.mockSendEvent)
+      await handleArchitectPlan('做个网站', 'sess1', agents, mocks.mockSendEvent)
 
-    const verifyCall = mocks.mockTaskCreate.mock.calls.find(([arg]) => String(arg.data.id).startsWith('verify-'))
-    expect(verifyCall).toBeDefined()
-    const data = verifyCall![0].data
-    expect(data.id).toMatch(/^verify-/)
-    expect(data.description).toContain('实现登录接口')
-    expect(data.description).toContain('src/api/login.ts')
-    expect(data.dependencies).toBe(JSON.stringify(['code-1']))
-    expect(data.declaredFiles).toBe('[]')
-    expect(data.assignedAgentId).toBe('a3')
-    expect(data.status).toBe('pending')
-    // verify 必须在同一个交互式事务内创建（tx.task.create 包装器记录）
-    expect(mocks.mockTxTaskCreates.some(id => id.startsWith('verify-'))).toBe(true)
-    expect(mocks.mockSendEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'text', content: expect.stringContaining('已自动创建验证任务') })
-    )
+      const verifyCall = mocks.mockTaskCreate.mock.calls.find(([arg]) => String(arg.data.id).startsWith('verify-'))
+      expect(verifyCall).toBeDefined()
+      const data = verifyCall![0].data
+      expect(data.id).toMatch(/^verify-/)
+      expect(data.description).toContain('实现登录接口')
+      expect(data.description).toContain('src/api/login.ts')
+      expect(data.dependencies).toBe(JSON.stringify(['code-1']))
+      expect(data.declaredFiles).toBe('[]')
+      expect(data.assignedAgentId).toBe('a3')
+      expect(data.status).toBe('pending')
+      // verify 必须在同一个交互式事务内创建（tx.task.create 包装器记录）
+      expect(mocks.mockTxTaskCreates.some(id => id.startsWith('verify-'))).toBe(true)
+      expect(mocks.mockSendEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'text', content: expect.stringContaining('已自动创建验证任务') })
+      )
+    } finally {
+      uuidSpy.mockRestore()
+    }
   })
 
   it('无代码任务 → 不创建 verify', async () => {
-    mocks.mockDecomposeTasks.mockResolvedValue([
-      { id: 'doc-1', description: '编写 README', assignedAgent: '产品经理', dependencies: [], declaredFiles: ['README.md'], outputSchema: undefined, batch: 0 },
-    ])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(makeArchPlanOutput([
+      { id: 1, description: '编写 README', assignedAgent: '前端工程师', declared_files: ['README.md'] },
+    ]))
 
     await handleArchitectPlan('写文档', 'sess1', agents, mocks.mockSendEvent)
 
@@ -870,19 +910,24 @@ describe('ISSUE-008 — 自动创建验证任务', () => {
   })
 
   it('已存在 pending verify 且本轮无新代码任务 → 不重复创建也不更新', async () => {
-    mocks.mockDecomposeTasks.mockResolvedValue([codeTask])
-    mocks.mockTaskFindFirst.mockResolvedValue({ id: 'verify-existing', status: 'pending', dependencies: '["code-1"]' })
+    const uuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValueOnce('code-1' as `${string}-${string}-${string}-${string}-${string}`)
+    try {
+      mocks.mockExecuteSingleAgent.mockResolvedValue(codeTaskPlan)
+      mocks.mockTaskFindFirst.mockResolvedValue({ id: 'verify-existing', status: 'pending', dependencies: '["code-1"]' })
 
-    await handleArchitectPlan('做个网站', 'sess1', agents, mocks.mockSendEvent)
+      await handleArchitectPlan('做个网站', 'sess1', agents, mocks.mockSendEvent)
 
-    const verifyCalls = mocks.mockTaskCreate.mock.calls.filter(([arg]) => String(arg.data.id).startsWith('verify-'))
-    expect(verifyCalls).toHaveLength(0)
-    expect(mocks.mockTaskUpdate).not.toHaveBeenCalled()
+      const verifyCalls = mocks.mockTaskCreate.mock.calls.filter(([arg]) => String(arg.data.id).startsWith('verify-'))
+      expect(verifyCalls).toHaveLength(0)
+      expect(mocks.mockTaskUpdate).not.toHaveBeenCalled()
+    } finally {
+      uuidSpy.mockRestore()
+    }
   })
 
   it('无测试工程师时 assignedAgentId 为 null(executeTaskBatch 兜底匹配)', async () => {
     const noTestAgents = agents.filter(a => a.name !== '测试工程师')
-    mocks.mockDecomposeTasks.mockResolvedValue([codeTask])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(codeTaskPlan)
 
     await handleArchitectPlan('做个网站', 'sess1', noTestAgents, mocks.mockSendEvent)
 
@@ -892,7 +937,7 @@ describe('ISSUE-008 — 自动创建验证任务', () => {
   })
 
   it('含代码任务时自动创建 verify 任务', async () => {
-    mocks.mockDecomposeTasks.mockResolvedValue([codeTask])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(codeTaskPlan)
     await handleArchitectPlan('拆解', 'sess1', agents, mocks.mockSendEvent)
     expect(mocks.mockTaskCreate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ id: expect.stringMatching(/^verify-/) }) })
@@ -904,9 +949,18 @@ describe('ISSUE-008 — 自动创建验证任务', () => {
 describe('多轮对齐 verify 条件式', () => {
   const agents = [
     { id: 'a1', name: '前端工程师', systemPrompt: '', platform: 'claude-code', expertise: '前端', model: '', baseUrl: '', apiKey: '', tools: '' },
+    { id: 'a2', name: '后端工程师', systemPrompt: '', platform: 'claude-code', expertise: '后端', model: '', baseUrl: '', apiKey: '', tools: '' },
     { id: 'a3', name: '测试工程师', systemPrompt: '', platform: 'claude-code', expertise: '测试', model: '', baseUrl: '', apiKey: '', tools: '' },
   ]
-  const codeTask2 = { id: 'code-2', description: '实现支付接口', assignedAgent: '后端工程师', dependencies: [], declaredFiles: ['src/api/pay.ts'], outputSchema: undefined, batch: 0 }
+  const codeTask2Plan = makeArchPlanOutput([
+    {
+      id: 1,
+      description: '实现支付接口',
+      assignedAgent: '后端工程师',
+      declared_files: ['src/api/pay.ts', 'src/api/pay.test.ts'],
+      acceptance_commands: ['npm test'],
+    },
+  ])
   const oldCodeTask = { id: 'code-1', description: '实现登录接口', declaredFiles: '["src/api/login.ts"]' }
 
   const setup = () => {
@@ -924,43 +978,53 @@ describe('多轮对齐 verify 条件式', () => {
 
   it('老 verify pending + 本轮新代码 → UPDATE 追加依赖，不新建', async () => {
     setup()
-    mocks.mockDecomposeTasks.mockResolvedValue([codeTask2])
-    mocks.mockTaskFindFirst.mockResolvedValue({ id: 'verify-old', status: 'pending', dependencies: '["code-1"]' })
+    const uuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValueOnce('code-2' as `${string}-${string}-${string}-${string}-${string}`)
+    try {
+      mocks.mockExecuteSingleAgent.mockResolvedValue(codeTask2Plan)
+      mocks.mockTaskFindFirst.mockResolvedValue({ id: 'verify-old', status: 'pending', dependencies: '["code-1"]' })
 
-    await handleArchitectPlan('加个支付功能', 'sess1', agents, mocks.mockSendEvent)
+      await handleArchitectPlan('加个支付功能', 'sess1', agents, mocks.mockSendEvent)
 
-    const verifyCalls = mocks.mockTaskCreate.mock.calls.filter(([arg]) => String(arg.data.id).startsWith('verify-'))
-    expect(verifyCalls).toHaveLength(0)
-    expect(mocks.mockTaskUpdate).toHaveBeenCalledTimes(1)
-    const updateArg = mocks.mockTaskUpdate.mock.calls[0][0]
-    expect(updateArg.where).toEqual({ id: 'verify-old' })
-    expect(updateArg.data.dependencies).toBe(JSON.stringify(['code-1', 'code-2']))
-    expect(updateArg.data.description).toContain('实现登录接口')
-    expect(updateArg.data.description).toContain('实现支付接口')
-    expect(updateArg.data.description).toContain('src/api/pay.ts')
-    expect(mocks.mockSendEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'text', content: expect.stringContaining('扩展') })
-    )
+      const verifyCalls = mocks.mockTaskCreate.mock.calls.filter(([arg]) => String(arg.data.id).startsWith('verify-'))
+      expect(verifyCalls).toHaveLength(0)
+      expect(mocks.mockTaskUpdate).toHaveBeenCalledTimes(1)
+      const updateArg = mocks.mockTaskUpdate.mock.calls[0][0]
+      expect(updateArg.where).toEqual({ id: 'verify-old' })
+      expect(updateArg.data.dependencies).toBe(JSON.stringify(['code-1', 'code-2']))
+      expect(updateArg.data.description).toContain('实现登录接口')
+      expect(updateArg.data.description).toContain('实现支付接口')
+      expect(updateArg.data.description).toContain('src/api/pay.ts')
+      expect(mocks.mockSendEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'text', content: expect.stringContaining('扩展') })
+      )
+    } finally {
+      uuidSpy.mockRestore()
+    }
   })
 
   it.each(['completed', 'in_progress'])('老 verify %s → 新建本轮 verify，不碰老的', async (st) => {
     setup()
-    mocks.mockDecomposeTasks.mockResolvedValue([codeTask2])
-    mocks.mockTaskFindFirst.mockResolvedValue({ id: 'verify-old', status: st, dependencies: '["code-1"]' })
+    const uuidSpy = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValueOnce('code-2' as `${string}-${string}-${string}-${string}-${string}`)
+    try {
+      mocks.mockExecuteSingleAgent.mockResolvedValue(codeTask2Plan)
+      mocks.mockTaskFindFirst.mockResolvedValue({ id: 'verify-old', status: st, dependencies: '["code-1"]' })
 
-    await handleArchitectPlan('加个支付功能', 'sess1', agents, mocks.mockSendEvent)
+      await handleArchitectPlan('加个支付功能', 'sess1', agents, mocks.mockSendEvent)
 
-    expect(mocks.mockTaskUpdate).not.toHaveBeenCalled()
-    const verifyCalls = mocks.mockTaskCreate.mock.calls.filter(([arg]) => String(arg.data.id).startsWith('verify-'))
-    expect(verifyCalls).toHaveLength(1)
-    expect(verifyCalls[0][0].data.dependencies).toBe(JSON.stringify(['code-2']))
-    expect(verifyCalls[0][0].data.description).toContain('实现支付接口')
-    expect(verifyCalls[0][0].data.description).not.toContain('实现登录接口')
+      expect(mocks.mockTaskUpdate).not.toHaveBeenCalled()
+      const verifyCalls = mocks.mockTaskCreate.mock.calls.filter(([arg]) => String(arg.data.id).startsWith('verify-'))
+      expect(verifyCalls).toHaveLength(1)
+      expect(verifyCalls[0][0].data.dependencies).toBe(JSON.stringify(['code-2']))
+      expect(verifyCalls[0][0].data.description).toContain('实现支付接口')
+      expect(verifyCalls[0][0].data.description).not.toContain('实现登录接口')
+    } finally {
+      uuidSpy.mockRestore()
+    }
   })
 
   it('P1-5: 老 verify failed → 重置为 pending 并纳入本轮验证，避免永久阻塞 done', async () => {
     setup()
-    mocks.mockDecomposeTasks.mockResolvedValue([codeTask2])
+    mocks.mockExecuteSingleAgent.mockResolvedValue(codeTask2Plan)
     mocks.mockTaskFindFirst.mockResolvedValue({ id: 'verify-old', status: 'failed', dependencies: '["code-1"]' })
     mocks.mockTaskFindMany.mockResolvedValue([
       { id: 'code-1', description: '实现登录接口', declaredFiles: '["src/api/login.ts"]' },
@@ -1123,8 +1187,8 @@ describe('P3 #12 — phase transition returns checked in alignment handlers', ()
     // Only ag-fe has an assigned task; ag-ui should NOT be invoked.
     mocks.mockTaskFindMany.mockResolvedValueOnce([{ assignedAgentId: 'ag-fe' }])
     mocks.mockExecuteSingleAgent.mockResolvedValueOnce({ result: '方案很清晰，无问题。' })
-    // Subsequent transitionToExecution reads tasks — return empty to stop cleanly
-    mocks.mockTaskFindMany.mockResolvedValue([])
+    // Subsequent transitionToExecution reads existing tasks and re-presents unapproved plan cleanly
+    mocks.mockTaskFindMany.mockResolvedValue([{ id: 't1', assignedAgentId: 'ag-fe', description: 'task1', dependencies: '[]', declaredFiles: '[]', outputSchema: null }])
 
     await handleAgentQA('做个网站', 'sess-qa-filtered', mixedAgents, mocks.mockSendEvent)
 

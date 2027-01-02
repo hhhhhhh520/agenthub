@@ -34,10 +34,6 @@ export interface AcpResumeId {
   sessionId: string
 }
 
-export function isAcpResumeId(raw: string | null | undefined): boolean {
-  return typeof raw === 'string' && raw.startsWith('acp:')
-}
-
 export function parseAcpResumeId(raw: string | null | undefined): AcpResumeId | null {
   if (!raw || !raw.startsWith(ACP_PREFIX)) return null
   const rest = raw.slice(ACP_PREFIX.length)

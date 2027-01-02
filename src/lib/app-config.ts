@@ -1,61 +1,35 @@
 import { prisma } from '@/lib/db'
 import { detectCLIPlatform } from '@/lib/cli-detect'
-import { readCCSwitchProviders } from '@/lib/cc-switch-reader'
 
-export async function getConfig(key: string): Promise<string> {
-  const rows = await prisma.$queryRaw<Array<{ value: string }>>
-    `SELECT value FROM AppConfig WHERE key = ${key}`
-  return rows[0]?.value || ''
-}
+const LEGACY_ORCHESTRATOR_KEYS = [
+  'orchestrator_apiKey',
+  'orchestrator_model',
+  'orchestrator_baseUrl',
+] as const
 
-export async function setConfig(key: string, value: string): Promise<void> {
-  await prisma.$executeRaw
-    `INSERT OR REPLACE INTO AppConfig (key, value, updatedAt) VALUES (${key}, ${value}, datetime('now'))`
-}
-
-export async function isSetupCompleted(): Promise<boolean> {
-  return await getConfig('setupCompleted') === 'true'
-}
-
+/**
+ * 读取历史 AppConfig 中的 orchestrator_* 配置，仅用于首次迁移至 Agent(isOrchestrator=true)。
+ * 不再隐式读取 CC-Switch，避免劫持本机原生 CLI 认证。
+ */
 export async function getOrchestratorConfig(): Promise<{ apiKey: string; model: string; baseUrl: string }> {
-  // 1. 先从 AppConfig 表读取
-  const rows = await prisma.$queryRaw<Array<{ key: string; value: string }>>
-    `SELECT key, value FROM AppConfig WHERE key IN ('orchestrator_apiKey', 'orchestrator_model', 'orchestrator_baseUrl')`
+  const rows = await prisma.appConfig.findMany({
+    where: { key: { in: [...LEGACY_ORCHESTRATOR_KEYS] } },
+  })
   const config: Record<string, string> = {}
   for (const row of rows) {
     config[row.key] = row.value
   }
 
-  const result = {
+  return {
     apiKey: config.orchestrator_apiKey || '',
     model: config.orchestrator_model || '',
     baseUrl: config.orchestrator_baseUrl || '',
   }
-
-  // 2. 如果 AppConfig 没有 API Key，尝试从 CC-Switch 读取当前 Provider
-  if (!result.apiKey) {
-    try {
-      const providers = await readCCSwitchProviders()
-      // readCCSwitchProviders 按 is_current DESC 排序，第一个就是当前使用的
-      const current = providers[0]
-      if (current?.apiKey) {
-        result.apiKey = current.apiKey
-        result.baseUrl = current.baseUrl
-        result.model = current.model
-        console.log('[app-config] Using CC-Switch provider:', current.name)
-      }
-    } catch (e) {
-      console.error('[app-config] Failed to read CC-Switch:', e)
-    }
-  }
-
-  return result
 }
 
 /**
- * 确保 Orchestrator Agent 记录存在
- * 首次调用时从 AppConfig 迁移旧配置到 Agent 记录
- * 后续调用直接跳过（无 DB 开销）
+ * 确保 Orchestrator Agent 记录存在。
+ * 首次调用时从历史 AppConfig 迁移旧配置到 Agent 记录；后续调用直接跳过。
  */
 export async function ensureOrchestratorAgent(): Promise<void> {
   const existing = await prisma.agent.findFirst({ where: { isOrchestrator: true } })

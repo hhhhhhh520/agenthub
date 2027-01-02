@@ -18,7 +18,7 @@ vi.mock('@/lib/adapter', () => ({
 }))
 
 vi.mock('@/lib/adapter/process-registry', () => ({
-  processRegistry: { gracefulKillEntry: vi.fn() },
+  processRegistry: { terminateByKey: vi.fn() },
 }))
 
 import { executeTaskBatch } from '../src/lib/orchestrator'

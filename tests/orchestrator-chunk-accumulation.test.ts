@@ -34,9 +34,6 @@ vi.mock('@/lib/adapter', () => ({
 }))
 
 vi.mock('@/lib/orchestrator/prompts', () => ({
-  SCENE_ANALYSIS_PROMPT: '',
-  ROLE_GENERATION_PROMPT: '',
-  TASK_DECOMPOSITION_PROMPT: '',
   buildDiscussionPrompt: vi.fn(() => ''),
   ORCHESTRATOR_DECISION_PROMPT: '',
 }))
