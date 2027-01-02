@@ -2,7 +2,7 @@
 
 > 面向：第一次接手 AgentHub 的人类或 AI。目标：**2 小时内画出完整调用链，并知道改 UI / 审计 / adapter 分别去哪。**
 >
-> 当前基线（2027-01-01，v0.2.0）：**197 个测试文件（195 passed / 2 skipped）/ 1,691 passed / 2 skipped**，`npm run build` ✓（30/30 路由 + Proxy），Playwright E2E 13/13 ✓；PR #2 已合入 `master`（`97a3f0c`）且主线 CI 全绿。U1–U13 已完成，**U14 已成为唯一执行架构并升级事件驱动并发池（`concurrent-pool.ts`）**；ACP 三助手唯一接法；Mac/Linux POSIX 进程树、Unix 一键启停、`Dockerfile`/`docker-compose.yml` 与 Linux CI 门禁均已落地；Phase 2.9/2.10/2.11 #1/#2/#3（#4 已搁置）、30 项底盘审查清零（`76a38fe`/`63bb917`/`b4d15e1`）、23 项跨层接缝审计清零（`926f2ad..0f87b02`）、首轮老库压测 5/5 闭环（`8fba4e0`/`26f67f7`）、HomeRail 6 包 TS Monorepo 实战 4/4 闭环（`383db45`）、三包 Monorepo 压测 Batch 1 + P1-1~2 + P2-1~4 修复（`559903e`/`f84b1a4`）及 **全仓代码考古 Wave 0–3 清理瘦身** 均已落地；仍不宣称三平台工具限制等价或超大型存量库全自动交付。
+> 当前基线（2027-01-02，v0.2.0 `@ 1210981`）：**204 个测试文件（202 passed / 2 skipped）/ 1,723 passed / 2 skipped**，`npm run build` ✓（30/30 路由 + Proxy），Playwright E2E 13/13 ✓，云端 3-Job CI（`lint-gate`/`test`/`linux-compat`，Run `#53262600710`）全绿。U1–U13 已完成，**U14 已成为唯一执行架构并升级事件驱动并发池（`concurrent-pool.ts`）**；ACP 三助手唯一接法；Mac/Linux POSIX 进程树、Unix 一键启停、`Dockerfile`/`docker-compose.yml` 与 Linux CI 门禁均已落地；Phase 2.9/2.10/2.11 #1/#2/#3（#4 已搁置）、30 项底盘审查清零、23 项跨层接缝清零、三类实战验收闭环（绿地/百文件老库/6 包 Monorepo）、代码考古 Wave 0–3 瘦身及 **2027-01-02 全仓 32 项潜伏缺陷排雷（Batch A–D：`03b2863..1210981`）**均已落地；仍不宣称三平台工具限制等价或超大型存量库全自动交付。
 >
 > 下一阶段唯一执行清单：[TODO-NEXT.md](TODO-NEXT.md)。已退役代码：[design/legacy-inventory.md](design/legacy-inventory.md)。功能真实状态：[FEATURE-TRUTH.md](FEATURE-TRUTH.md)。
 
@@ -107,7 +107,7 @@ handleExecution（统一 U14：src/lib/execution/u14-pipeline.ts）
 | [`src/lib/services/task-proof.ts`](../src/lib/services/task-proof.ts) | `Proof of Done` 校验器（文件存在/三态 diff/`blocked_reason`/schema/项目自带 Lint 硬门禁/静态密钥与膨胀审阅/真实命令退出码/`proof.json`） |
 | [`src/lib/services/independent-reviewer.ts`](../src/lib/services/independent-reviewer.ts) | 合入前独立只读 AI 审阅官（全新无偏置会话、`Read`/`Grep`/`Glob` + `default`，接 `POST /api/sessions/[id]/tasks/[taskId]/review`） |
 | [`src/lib/u14/lifecycle.ts`](../src/lib/u14/lifecycle.ts) | 统一工作树销毁与进程树回收入口（`destroyTaskWorkspace` / `cleanup_pending` 腾退与重试） |
-| [`src/lib/u14/workspace.ts`](../src/lib/u14/workspace.ts) | 会话私有 git / 共享对象大仓快速模式（`fast-workspace.ts`）、task worktree、`worktree-setup.ts`、`node-modules.ts`、diff、quarantine、meta/operation |
+| [`src/lib/u14/workspace.ts`](../src/lib/u14/workspace.ts) | 会话私有 git / 共享对象大仓快速模式（`fast-workspace.ts`）、多轮基线同步（`workspace-sync.ts`）、task worktree、`worktree-setup.ts`、`node-modules.ts`、diff、quarantine、meta/operation |
 | [`src/lib/u14/actions.ts`](../src/lib/u14/actions.ts) | 任务级 Accept / Reject / Rollback |
 | [`src/lib/u14/reconcile.ts`](../src/lib/u14/reconcile.ts) | 启动恢复、孤儿工作区、缩短目录识别 |
 | [`src/lib/execution/u14-pipeline.ts`](../src/lib/execution/u14-pipeline.ts) | U14 主循环编排（子职责在 `execution/u14/{graph-helpers,concurrent-pool,task-review-stage,verification-rollback}.ts`；`concurrent-pool.ts` 事件驱动无锁步并发池） |

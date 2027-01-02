@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2027-01-01，v0.2.0）：**197 个测试文件（195 passed / 2 skipped）/ 1,691 passed / 2 skipped**（覆盖率 Lines 85.80% / Branches 72.25% / Funcs 88.81% / Stmts 82.97%）。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2027-01-02，v0.2.0 `@ 1210981`）：**204 个测试文件（202 passed / 2 skipped）/ 1,723 passed / 2 skipped**，云端 Windows + Linux 3-Job CI 全绿。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -46,6 +46,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `chassis-batch-a.test.ts`、`chassis-batch-b.test.ts`、`chassis-batch-c.test.ts`（30 项底盘对抗审查回归锁死）
 - `workflow-logic-guards.test.ts`（6 项主流程逻辑漏洞防回归：开始对话合法类型、对齐工作目录隔离与自动分配独立项目目录、`regenerate` 回溯前序提问与计划/任务禁覆写、`ProcessRegistry` 存活权限索引、未过 `verify-*` 提前合入门禁）
 - `cross-layer-seam-batch1.test.ts`、`cross-layer-seam-batch2.test.ts`、`cross-layer-seam-batch3.test.ts`（23 项跨层接缝与演化漂移全量回归锁死：含 Proof 停服取消、架构师追问上下文、`/steer` 执行期门禁、成员响应剥离 `apiKey`、实时消息 ID 对齐、SSE 重放去重、预设改名与在途删人守卫、只读门禁/中文错误、Agent 显式清空凭证、SQLite 单事务原子回退与 U14 直连编辑提醒）
+- `latent-audit-batch-{a,b,c,d}.test.ts`、`latent-audit-batch-{a,b,c,d}-mocks.test.ts`（2027-01-02 32 项潜伏缺陷排雷 Batch A–D 回归锁死：外部 MCP `${ENV:*}` 秘钥防泄、`test-connection` URL 绑定、独立审阅 headless+禁 MCP+`commitSha` 绑定、`cancellation` 懒创建实时信号、并发池审阅期取消与 `AcpAdapter` 单任务强杀防复活、`workspace-sync` 多轮同步、`enforceFileOverlap` 历史任务隔离、`run-ledger` `totalTokens`/`cumulativeCost` 修正、SSE `deliveredAhead` 与 `coalescing` 思考流修复、`POST /messages` 与配置 API 防绕过）
 - `task-conditional-write.test.ts`
 - `architect-output-schema.test.ts`、`escape-contract-tags.test.ts`
 - `u14-blocked-upstream-rollback.test.ts`、`cross-stack-contract-and-skeleton.test.ts`、`runner-bus-semaphore.test.ts`
