@@ -20,8 +20,6 @@ const mocks = vi.hoisted(() => ({
   getOrchestratorDecision: vi.fn(),
   executeSingleAgent: vi.fn(),
   callLLMForAnalysis: vi.fn(),
-  analyzeScene: vi.fn(),
-  generateRoles: vi.fn(),
   decomposeTasks: vi.fn(),
   formatArchitectPlan: vi.fn(),
 }))
@@ -61,12 +59,7 @@ vi.mock('@/lib/services/execution', () => ({
   handleExecution: mocks.handleExecution,
 }))
 
-vi.mock('@/lib/services/agent-factory', () => ({
-  handleCreateAgent: vi.fn(),
-}))
-
 vi.mock('@/lib/services/review', () => ({
-  reviewResult: vi.fn(),
   delegateToAgent: vi.fn(),
   runMultiAgentDiscussion: vi.fn(),
 }))
@@ -76,8 +69,6 @@ vi.mock('@/lib/orchestrator', () => ({
   executeSingleAgent: mocks.executeSingleAgent,
   getOrchestratorAgent: vi.fn(),
   callLLMForAnalysis: mocks.callLLMForAnalysis,
-  analyzeScene: mocks.analyzeScene,
-  generateRoles: mocks.generateRoles,
   decomposeTasks: mocks.decomposeTasks,
   parseJSON: vi.fn(),
   formatArchitectPlan: mocks.formatArchitectPlan,

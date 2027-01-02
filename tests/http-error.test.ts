@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertOkResponse } from '@/lib/http-error'
+import { assertOkResponse, readHttpError } from '@/lib/http-error'
 
 describe('assertOkResponse', () => {
   it('2xx 原样返回', async () => {
@@ -27,5 +27,16 @@ describe('assertOkResponse', () => {
     })
     await assertOkResponse(res, '失败')
     await expect(res.json()).resolves.toEqual({ value: 1 })
+  })
+
+  it('readHttpError 优先取 message/error 并在非 JSON 时附状态码', async () => {
+    const withMessage = new Response(JSON.stringify({ message: '会话忙', error: 'LOCKED' }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json' },
+    })
+    await expect(readHttpError(withMessage, '操作失败')).resolves.toBe('会话忙')
+
+    const plain = new Response('Bad Gateway', { status: 502 })
+    await expect(readHttpError(plain, '操作失败')).resolves.toBe('操作失败 (502)')
   })
 })

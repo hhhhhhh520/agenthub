@@ -3,7 +3,7 @@ import { maskApiKey } from '../src/lib/utils'
 import { XSS_TAG_RE, SELECTED_FIELDS } from '../src/app/api/agents/route'
 
 /**
- * Tests for recommend-agents and agents API business logic.
+ * Tests for agents API business logic.
  * Security assertions (apiKey masking, mass assignment) are in api-safety.test.ts.
  * These tests cover the remaining business logic: XSS validation, field filtering.
  *

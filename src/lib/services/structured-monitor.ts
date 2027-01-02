@@ -1,12 +1,6 @@
 /**
- * §3.4 monitoring 结构化——信号层纯函数（roadmap；三梯队第 1 项 A/B 实验的信号面）
- *
- * 现状（2026-09-27 转正，roadmap v12）：结构化监控为生产默认——未设 env = on
- * （结构化 correction 直接触发纠偏，pass 时 LLM 作为第二道）；显式 'off' = 复现转正前行为
- * （只 LLM 审，信号命中记 Task.trace(event:'monitor')——对照/逃生门）。
- * 本模块把结构化信号收敛为可测试的纯判定，接线语义见 isStructuredMonitorOn。
- * 转正依据：experiments/p5/results/report.monitor-2026-09-26/27.md（S1/S2 40/40 cycle 零漏检、
- * 30 run 基线零误报、合并 McNemar E p_exact=0.0625）。
+ * §3.4 monitoring 结构化——信号层纯函数。
+ * 结构化监控为固定生产逻辑（结构化 correction 直接触发纠偏，pass 时 legacy 管线继续跑 LLM 审查）。
  *
  * 信号定义：
  *   S1 declared_files_untouched——declaredFiles 非空且声明∩实际变更为空（声称完成但无产出）。
@@ -15,20 +9,10 @@
  *   S2 output_schema_violation——validateAgainstSchema 不通过（no-json/parse-error/missing-fields；
  *      no-schema = 未声明 schema，不参与）。
  *
- * 纯函数，不写库不调 LLM；纠偏触发与 trace 落库由 execution.ts 接线（同段代码，roadmap §3.4）。
+ * 纯函数，不写库不调 LLM。
  */
 
 import type { SchemaValidationResult } from '@/lib/services/schema-validator'
-
-/** §3.4 结构化监控开关——2026-09-27 用户拍板**转正为生产默认**（roadmap v12）。
- *  默认反转：未设 = on（结构化先行 + LLM 第二道），仅显式 'off' 关闭
- *  （逃生门 + p5 装置 on-llmmon 对照臂兼容——该臂显式 'off' 复现转正前行为）。
- *  转正依据：experiments/p5/results/report.monitor-2026-09-26/27.md
- *  （S1/S2 累计 40/40 cycle 零漏检、30 run 基线零误报、合并 McNemar E p_exact=0.0625；
- *  转正不减少防线——LLM 审在结构化 pass 后照跑）。 */
-export function isStructuredMonitorOn(): boolean {
-  return process.env.EXPERIMENT_STRUCTURED_MONITOR !== 'off'
-}
 
 export type DiffAuditTriState = 'audit_unavailable' | 'no_change' | 'changed'
 

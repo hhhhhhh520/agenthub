@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   classifyExplicitIntent,
-  isCreateAgentIntent,
   isExplicitConfirmExecutionIntent,
   isExplicitConfirmRequirementsIntent,
   isExplicitResumeExecutionIntent,
@@ -15,13 +14,6 @@ import {
 } from '@/components/chat/context-action-bar'
 
 describe('Phase 2.10 P0: explicit intent classifier', () => {
-  it('classifies create-agent intents while rejecting business app development prompts', () => {
-    expect(classifyExplicitIntent('帮我创建一个 Agent，负责代码审查')).toBe('create_agent')
-    expect(classifyExplicitIntent('create an agent for testing')).toBe('create_agent')
-    expect(isCreateAgentIntent('请阅读 EVAL_SPEC.md，创建可运行代码实现手机选购助手')).toBe(false)
-    expect(classifyExplicitIntent('帮我创建一个语音助手项目，包含前端和后端接口')).toBeNull()
-  })
-
   it('classifies explicit resume/confirm execution commands including UI button labels', () => {
     expect(classifyExplicitIntent('继续执行')).toBe('resume_execution')
     expect(classifyExplicitIntent('继续')).toBe('resume_execution')
@@ -92,9 +84,6 @@ describe('Phase 2.10 P0: deterministic explicit-intent action table', () => {
     })).toBeNull()
     expect(resolveExplicitIntentAction('resume_execution', {
       state: 'exec', pendingTasks: 2, executeTransitionAllowed: false,
-    })).toBeNull()
-    expect(resolveExplicitIntentAction('create_agent', {
-      state: 'exec', pendingTasks: 2, executeTransitionAllowed: true,
     })).toBeNull()
   })
 })

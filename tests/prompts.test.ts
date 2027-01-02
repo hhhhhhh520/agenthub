@@ -1,8 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  SCENE_ANALYSIS_PROMPT,
   ORCHESTRATOR_DECISION_PROMPT,
-  ROLE_GENERATION_PROMPT,
   PM_CONFIRMATION_PROMPT,
   TASK_DECOMPOSITION_PROMPT,
   buildAgentQuestionPrompt,
@@ -11,16 +9,6 @@ import {
 } from '../src/lib/orchestrator/prompts'
 
 describe('Prompt constants — structure validation', () => {
-  it('SCENE_ANALYSIS_PROMPT should request JSON with type, complexity, description', () => {
-    expect(SCENE_ANALYSIS_PROMPT).toContain('"type"')
-    expect(SCENE_ANALYSIS_PROMPT).toContain('"complexity"')
-    expect(SCENE_ANALYSIS_PROMPT).toContain('"description"')
-    // Should specify allowed values
-    expect(SCENE_ANALYSIS_PROMPT).toContain('"code"')
-    expect(SCENE_ANALYSIS_PROMPT).toContain('"simple"')
-    expect(SCENE_ANALYSIS_PROMPT).toContain('"complex"')
-  })
-
   it('ORCHESTRATOR_DECISION_PROMPT should define all 8 action types', () => {
     const actions = ['self', 'delegate', 'discuss', 'align_confirm', 'align_decompose', 'align_qa', 'execute', 'done']
     for (const action of actions) {
@@ -36,13 +24,6 @@ describe('Prompt constants — structure validation', () => {
     expect(ORCHESTRATOR_DECISION_PROMPT).toContain('示例')
     expect(ORCHESTRATOR_DECISION_PROMPT).toContain('align_confirm')
     expect(ORCHESTRATOR_DECISION_PROMPT).toContain('align_decompose')
-  })
-
-  it('ROLE_GENERATION_PROMPT should request agent array with name/expertise/systemPrompt/platform', () => {
-    expect(ROLE_GENERATION_PROMPT).toContain('"name"')
-    expect(ROLE_GENERATION_PROMPT).toContain('"expertise"')
-    expect(ROLE_GENERATION_PROMPT).toContain('"systemPrompt"')
-    expect(ROLE_GENERATION_PROMPT).toContain('"platform"')
   })
 
   it('PM_CONFIRMATION_PROMPT should have {userMessage} placeholder', () => {
@@ -121,15 +102,6 @@ describe('buildMonitoringPrompt', () => {
     expect(prompt).toContain('越界修改的文件：c.ts')
   })
 
-  it('should omit file audit info in single mode', () => {
-    const prompt = buildMonitoringPrompt('task', 'result', ['a.ts'], {
-      declared: [],
-      undeclared: [],
-    }, 'single')
-    expect(prompt).not.toContain('声明修改的文件')
-    expect(prompt).not.toContain('越界修改')
-  })
-
   it('should show "无" for empty file lists', () => {
     const prompt = buildMonitoringPrompt('简单任务', '完成', [], {
       declared: [],
@@ -170,7 +142,7 @@ describe('buildMonitoringPrompt', () => {
   })
 
   it('projectDir 空白 → 无锚点', () => {
-    const prompt = buildMonitoringPrompt('task', 'result', [], { declared: [], undeclared: [] }, 'single', '   ')
+    const prompt = buildMonitoringPrompt('task', 'result', [], { declared: [], undeclared: [] }, 'batch', '   ')
     expect(prompt).not.toContain('工作目录说明')
   })
 

@@ -1,14 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * Deterministic parity harness for TODO-NEXT Phase 2.7.5.
+ * Deterministic parity harness for completion quality gates.
  *
  * Both pipelines call `runCompletionQualityGates`; these tests exercise the
  * real helper and assert the required order:
- *   schema → structured monitor → correction / LLM review → preflight
- *
- * The same inputs are run once with a legacy-style project root and once with
- * a U14-style task-worktree root. The observable gate sequence must match.
+ *   schema → structured monitor → correction / LLM review
  */
 
 const calls: string[] = []
@@ -27,7 +24,6 @@ vi.mock('@/lib/db', () => ({
             calls.push('monitor')
             monitorWrites.push(data.trace)
           }
-          if (last === 'preflight') calls.push('preflight')
         }
         return { count: 1 }
       },
@@ -58,16 +54,6 @@ vi.mock('@/lib/orchestrator', () => ({
 
 vi.mock('@/lib/orchestrator/prompts', () => ({
   buildMonitoringPrompt: () => 'monitor prompt',
-}))
-
-vi.mock('@/lib/services/preflight-verify', () => ({
-  isPreflightVerifyOn: () => process.env.EXPERIMENT_PREFLIGHT_VERIFY === 'on',
-  detectVerifyCommands: async (root: string) => {
-    calls.push('preflight')
-    roots.push(root)
-    return ['test']
-  },
-  runVerifyCommands: async () => [{ key: 'test', status: 'pass', exitCode: 0, durationMs: 10 }],
 }))
 
 import { runCompletionQualityGates } from '../src/lib/execution/quality-gates'
@@ -103,13 +89,6 @@ beforeEach(() => {
   monitorWrites.length = 0
   roots.length = 0
   schemaMockState.result = { valid: true, status: 'ok', missingFields: [], message: '' }
-  delete process.env.EXPERIMENT_STRUCTURED_MONITOR
-  delete process.env.EXPERIMENT_PREFLIGHT_VERIFY
-})
-
-afterEach(() => {
-  delete process.env.EXPERIMENT_STRUCTURED_MONITOR
-  delete process.env.EXPERIMENT_PREFLIGHT_VERIFY
 })
 
 describe('completion quality-gate parity harness', () => {
@@ -129,13 +108,8 @@ describe('completion quality-gate parity harness', () => {
     expect(u14.task.status).toBe('pending')
   })
 
-  it('uses schema → monitor → LLM review → preflight when correction is not triggered', async () => {
-    process.env.EXPERIMENT_STRUCTURED_MONITOR = 'off'
-    process.env.EXPERIMENT_PREFLIGHT_VERIFY = 'on'
-
-    // A schema signal is recorded by the monitor, but the explicit monitor-off
-    // escape hatch sends the task to LLM review instead of correction.
-    const legacy = gateInput('legacy', { correction: true })
+  it('uses schema → LLM review when structured monitor passes and proofVerified is false', async () => {
+    const legacy = gateInput('legacy', { correction: false })
     await runCompletionQualityGates(legacy.input)
     const legacyCalls = [...calls]
     const legacyRoots = [...roots]
@@ -143,19 +117,18 @@ describe('completion quality-gate parity harness', () => {
     calls.length = 0
     monitorWrites.length = 0
     roots.length = 0
-    const u14 = gateInput('u14', { correction: true })
+    const u14 = gateInput('u14', { correction: false })
     await runCompletionQualityGates(u14.input)
 
-    expect(legacyCalls).toEqual(['schema', 'monitor', 'llm', 'preflight', 'preflight'])
+    expect(legacyCalls).toEqual(['schema', 'llm'])
     expect(calls).toEqual(legacyCalls)
-    expect(legacyRoots).toEqual(['/project', '/project'])
-    expect(roots).toEqual(['/worktree/task-1', '/worktree/task-1'])
+    expect(legacyRoots).toEqual(['/project'])
+    expect(roots).toEqual(['/worktree/task-1'])
     expect(legacy.task.status).toBe('completed')
     expect(u14.task.status).toBe('completed')
   })
 
   it('does not run correction or LLM review for a read-only verification task', async () => {
-    process.env.EXPERIMENT_STRUCTURED_MONITOR = 'on'
     for (const mode of ['legacy', 'u14'] as const) {
       calls.length = 0
       const { input } = gateInput(mode, { correction: true })
@@ -163,15 +136,6 @@ describe('completion quality-gate parity harness', () => {
       await runCompletionQualityGates(input)
       expect(calls).toEqual(['schema', 'monitor'])
     }
-  })
-
-  it('runs preflight only on a still-completed task', async () => {
-    process.env.EXPERIMENT_PREFLIGHT_VERIFY = 'on'
-    const legacy = gateInput('legacy', { correction: true })
-    legacy.task.status = 'pending'
-    await runCompletionQualityGates(legacy.input)
-
-    expect(calls).not.toContain('preflight')
   })
 
   it('honors Phase 2.9 schemaMode=soft without escalating to correction and skips redundant LLM review when proofVerified', async () => {
@@ -201,8 +165,7 @@ describe('completion quality-gate parity harness', () => {
     expect(u14.task.status).toBe('reviewing')
   })
 
-  it('skips schema check when schemaMode=none and skips LLM review when proofVerified while keeping preflight optional', async () => {
-    process.env.EXPERIMENT_PREFLIGHT_VERIFY = 'on'
+  it('skips schema check when schemaMode=none and skips LLM review when proofVerified', async () => {
     const u14 = gateInput('u14')
     u14.task.status = 'reviewing'
 
@@ -214,7 +177,6 @@ describe('completion quality-gate parity harness', () => {
     })
 
     expect(res.schemaCheck.status).toBe('no-schema')
-    expect(calls).toEqual(['preflight', 'preflight'])
-    expect(roots).toEqual(['/worktree/task-1'])
+    expect(calls).toEqual([])
   })
 })

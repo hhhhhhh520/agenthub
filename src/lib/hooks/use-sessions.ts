@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
+import { readHttpError } from '@/lib/http-error'
 import { loadLastActiveSessionId, saveLastActiveSessionId } from '@/lib/chat-drafts'
 
 interface Session {
@@ -21,17 +22,6 @@ interface Session {
 export interface BatchResult {
   succeeded: string[]
   failed: Array<{ id: string; error: string }>
-}
-
-async function readError(res: Response, fallback: string): Promise<string> {
-  try {
-    const data = await res.json() as { message?: unknown; error?: unknown }
-    if (typeof data?.message === 'string' && data.message.trim()) return data.message.trim()
-    if (typeof data?.error === 'string' && data.error.trim()) return data.error.trim()
-  } catch {
-    // ignore non-JSON error bodies
-  }
-  return `${fallback} (${res.status})`
 }
 
 export function useSessions() {
@@ -140,7 +130,7 @@ export function useSessions() {
         }),
       })
       if (!res.ok) {
-        toast.error(await readError(res, '创建会话失败'))
+        toast.error(await readHttpError(res, '创建会话失败'))
         return null
       }
       const session = await res.json() as Session
@@ -170,7 +160,7 @@ export function useSessions() {
     try {
       const res = await fetch(`/api/sessions/${id}`, { method: 'DELETE' })
       if (res.ok) return { id, ok: true }
-      return { id, ok: false, error: await readError(res, '删除失败') }
+      return { id, ok: false, error: await readHttpError(res, '删除失败') }
     } catch (err) {
       return { id, ok: false, error: err instanceof Error ? err.message : '删除失败' }
     }
@@ -214,7 +204,7 @@ export function useSessions() {
         body: JSON.stringify({ title }),
       })
       if (!res.ok) {
-        toast.error(await readError(res, '重命名失败'))
+        toast.error(await readHttpError(res, '重命名失败'))
         return false
       }
       const updated = await res.json().catch(() => null) as { title?: unknown } | null
@@ -239,7 +229,7 @@ export function useSessions() {
           body: JSON.stringify({ isArchived: archived }),
         })
         if (res.ok) succeeded.push(id)
-        else failed.push({ id, error: await readError(res, archived ? '归档失败' : '恢复失败') })
+        else failed.push({ id, error: await readHttpError(res, archived ? '归档失败' : '恢复失败') })
       } catch (err) {
         failed.push({ id, error: err instanceof Error ? err.message : '操作失败' })
       }

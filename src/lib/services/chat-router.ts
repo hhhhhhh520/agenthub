@@ -11,14 +11,12 @@ import { resolveAlignmentWorkDir } from './alignment/work-dir'
 import type { SendEvent } from './review'
 import type { TaskAttachment, AgentConfig } from '@/lib/adapter/types'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
-import { stateFromSession, applyTransitionWithOverride, canonicalCorrect, transitionPhase, idleExecuteGate, isExperimentOff, isSeqgateOn, idlePrematureDoneGate, applyTransition, MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
+import { stateFromSession, canonicalCorrect, transitionPhase, idleExecuteGate, applyTransition, MAX_CORRECTION_RETRIES } from '@/lib/orchestrator/state-machine'
 import { appendDecisionTrace, type DecisionTraceEntry } from '@/lib/orchestrator/decision-trace'
 import { isSessionCancelled } from '@/lib/cancellation'
 import { evaluateSystemVerification } from '@/lib/contracts/verification-spec'
 import { classifyTransientRuntimeFailure, lastTraceErrorMessage } from '@/lib/execution/transient-failure'
 import { classifyExplicitIntent, resolveExplicitIntentAction } from './explicit-intent'
-
-export { isCreateAgentIntent } from './explicit-intent'
 
 const SELF_WORKSPACE_PROBE_RE = /(?:(?:\.[a-z0-9]{1,6}\b)|(?:[\\/][\w.-]+)|(?:查看|检查|读一下|看一下|分析|扫描|检索|搜索|定位|排查|运行|执行|修改|重构|修复|删除|创建).{0,8}(?:代码|文件|目录|仓库|项目|日志|报错|错误|测试|构建|配置|脚本|依赖|分支|git|diff|db|数据库))/i
 const SELF_ROUTING_META_RE = /^(?:启动对齐|进入对齐|开始对齐|交由|转给|路由到|切换到|Orchestrator\s*(?:直连|处理|回复)|self$|ok$|hi$|hello$)/i
@@ -78,9 +76,6 @@ export async function handleOrchestratorDecision(
     return
   }
   const state = stateFromSession(sessionPhase.phase, sessionPhase.phaseStep)
-  // P5 受控实验：OFF 开关只关 enforcement，不关 trace。跳过前置直通与纠正+守卫，转移校验用 override，
-  // trace 块照常记录（validator:'experiment-off'，表外 inTable:false → applied:false）。
-  const experimentOff = isExperimentOff()
 
   let decision: { action: string; target?: string | null; targets?: string[] | null; message: string; reason: string }
   let orchSessionId: string | undefined
@@ -88,54 +83,52 @@ export async function handleOrchestratorDecision(
 
   // 确定性前置直通：界面按钮或明确指令（确认需求 / 确认执行 / 继续执行）在满足状态机前提时
   // 0 延迟直接路由，不再先绕道 getOrchestratorDecision 让 LLM 猜一遍。
-  if (!experimentOff) {
-    const explicitIntent = classifyExplicitIntent(message)
-    if (explicitIntent === 'confirm_requirements' && state === 'align_pm') {
-      const decomposeAllowed = applyTransition(state, 'align_decompose').ok
+  const explicitIntent = classifyExplicitIntent(message)
+  if (explicitIntent === 'confirm_requirements' && state === 'align_pm') {
+    const decomposeAllowed = applyTransition(state, 'align_decompose').ok
+    const direct = resolveExplicitIntentAction(explicitIntent, {
+      state,
+      pendingTasks: 0,
+      executeTransitionAllowed: false,
+      decomposeTransitionAllowed: decomposeAllowed,
+    })
+    if (direct) {
+      decision = { action: direct.action, target: null, targets: null, message, reason: direct.reason }
+      directRouted = true
+    }
+  } else if (
+    (
+      explicitIntent === 'resume_execution'
+      || explicitIntent === 'confirm_execution'
+      || ((state === 'align_arch' || state === 'align_qa') && isExplicitPlanApproval(message))
+    )
+    && state !== 'idle'
+    && state !== 'align_pm'
+  ) {
+    const executeAllowed = applyTransition(state, 'execute').ok
+    if (executeAllowed) {
+      const pendingTaskCount = await prisma.task.count({ where: { sessionId, status: 'pending' } })
+      let recoverableFailedTasks = 0
+      if (pendingTaskCount === 0 && state === 'exec') {
+        const failedRows = await prisma.task.findMany({
+          where: { sessionId, status: 'failed' },
+          select: { trace: true, correctionCount: true },
+        })
+        recoverableFailedTasks = failedRows.filter(
+          t => (t.correctionCount ?? 0) < MAX_CORRECTION_RETRIES
+            && !!classifyTransientRuntimeFailure(lastTraceErrorMessage(t.trace)),
+        ).length
+      }
       const direct = resolveExplicitIntentAction(explicitIntent, {
         state,
-        pendingTasks: 0,
-        executeTransitionAllowed: false,
-        decomposeTransitionAllowed: decomposeAllowed,
+        pendingTasks: pendingTaskCount,
+        recoverableFailedTasks,
+        executeTransitionAllowed: executeAllowed,
+        message,
       })
       if (direct) {
         decision = { action: direct.action, target: null, targets: null, message, reason: direct.reason }
         directRouted = true
-      }
-    } else if (
-      (
-        explicitIntent === 'resume_execution'
-        || explicitIntent === 'confirm_execution'
-        || ((state === 'align_arch' || state === 'align_qa') && isExplicitPlanApproval(message))
-      )
-      && state !== 'idle'
-      && state !== 'align_pm'
-    ) {
-      const executeAllowed = applyTransition(state, 'execute').ok
-      if (executeAllowed) {
-        const pendingTaskCount = await prisma.task.count({ where: { sessionId, status: 'pending' } })
-        let recoverableFailedTasks = 0
-        if (pendingTaskCount === 0 && state === 'exec') {
-          const failedRows = await prisma.task.findMany({
-            where: { sessionId, status: 'failed' },
-            select: { trace: true, correctionCount: true },
-          })
-          recoverableFailedTasks = failedRows.filter(
-            t => (t.correctionCount ?? 0) < MAX_CORRECTION_RETRIES
-              && !!classifyTransientRuntimeFailure(lastTraceErrorMessage(t.trace)),
-          ).length
-        }
-        const direct = resolveExplicitIntentAction(explicitIntent, {
-          state,
-          pendingTasks: pendingTaskCount,
-          recoverableFailedTasks,
-          executeTransitionAllowed: executeAllowed,
-          message,
-        })
-        if (direct) {
-          decision = { action: direct.action, target: null, targets: null, message, reason: direct.reason }
-          directRouted = true
-        }
       }
     }
   }
@@ -207,7 +200,7 @@ export async function handleOrchestratorDecision(
   // P3: 被否决的备选（规范化纠正 + 业务守卫 redirect 都记；旁路 delegate 只补 reason 不改 action，不算纠正）
   const corrections: Array<{ from: string; to: string; reason: string }> = []
 
-  if (!experimentOff && !directRouted) {
+  if (!directRouted) {
     // Hybrid 规范化纠正（3 条）：命中 -> redirect 到合法 action（不静默，附 reason）
     const correction = canonicalCorrect(state, decision!.action, history)
     if (correction) {
@@ -223,20 +216,6 @@ export async function handleOrchestratorDecision(
       if (state === 'idle' ? !idleExecuteGate(tasks.length, hasCodeTask) : tasks.length === 0) {
         const reason = state === 'idle' ? '确定性闸门：需先对齐拆解' : '尚无任务，需架构师先拆解'
         corrections.push({ from: 'execute', to: 'align_decompose', reason })
-        decision = { ...decision!, action: 'align_decompose', reason }
-      }
-    }
-
-    // P9-乙 序列闸门（spec v3.1）：idle 态过早 done 且零任务 → redirect 补走拆解。
-    // 插入约束（F6）：canonicalCorrect 之后、与 idleExecuteGate 同层；OFF 大开关下整块跳过。
-    // 【审查 A 必补】redirect 目标表内断言（F6 条款落地，防未来 TRANSITIONS 改动后静默落 escalate）：
-    if (isSeqgateOn() && decision!.action === 'done' && state === 'idle') {
-      const taskCount = await prisma.task.count({ where: { sessionId } })
-      if (idlePrematureDoneGate(state, decision!.action, taskCount)) {
-        // F6 断言：目标必须在当前态 TRANSITIONS 表内（表外落 escalate 属 fail-closed 但污染实验）
-        console.assert(applyTransition('idle', 'align_decompose').ok, 'seqgate redirect 目标必须表内合法')
-        const reason = `序列闸门：会话尚无任务，需先对齐拆解（当前 ${taskCount} 任务）`
-        corrections.push({ from: 'done', to: 'align_decompose', reason })
         decision = { ...decision!, action: 'align_decompose', reason }
       }
     }
@@ -280,9 +259,8 @@ export async function handleOrchestratorDecision(
   }
   decision = decision!
 
-  // 转移合法性校验（纠正 + 业务守卫之后）：P5 OFF 时用 override（bypass 恒 ok，表外保持当前态不 escalate，
-  // 旁路 action 不转 phase 走原 handler）；ON 时走原 applyTransition 语义，真非法 -> escalate（不静默，学 CrewAI 反面）
-  const transition = applyTransitionWithOverride(state, decision.action, experimentOff)
+  // 转移合法性校验（纠正 + 业务守卫之后）：真非法 -> escalate（不静默，fail-closed）
+  const transition = applyTransition(state, decision.action)
   // P2-04 F3: 任务已提交但 phase 停在 align_pm 时，真实 POST 的 execute 会被
   // applyTransition 判非法，恢复 helper 永远到不了。仅当已有任务时给受约束的恢复入口：
   // 仍走 transitionToExecution → ensureExecutableState，缺计划/未批准只会重呈计划，不会自动执行。
@@ -292,24 +270,18 @@ export async function handleOrchestratorDecision(
     && (await prisma.task.count({ where: { sessionId } })) > 0
   // P3 §5.6: 决策输入记进 trace——决策已定（提议/纠正/校验/实际转移全就位），
   // 先落库再派发 handler。Temporal 精神：长操作（执行/讨论）前决策已持久化，重试/恢复可复用同一转移。
-  // P5: OFF 表外条目打 experiment-off 标记（inTable:false → applied:false），供 oracle 区分预期实验条件 vs 漂移。
-  // TS 联合收窄：override 的 bypass 分支返回 inTable，非 bypass 分支无 inTable（'inTable' in 收窄后取表内标志）。
-  const offBypass = experimentOff && transition.ok && 'inTable' in transition
-  const offInTable = offBypass ? transition.inTable : true
   const traceEntry: DecisionTraceEntry = {
     decisionPoint: directRouted ? 'explicit-intent-direct' : 'handleOrchestratorDecision',
     inputState: { phase: sessionPhase.phase, phaseStep: sessionPhase.phaseStep, state },
     llmProposal,
     corrections,
     validation: transition.ok
-      ? { passed: true, validator: offBypass ? 'experiment-off' : 'applyTransition' }
+      ? { passed: true, validator: 'applyTransition' }
       : alignPmExecuteRecovery
         ? { passed: true, validator: 'align_pm_recovery' }
         : { passed: false, validator: 'applyTransition', reason: transition.reason },
     actualTransition: transition.ok
-      ? offInTable
-        ? { from: state, to: transition.nextState, action: decision.action, applied: true, escalated: false }
-        : { from: state, to: state, action: decision.action, applied: false, escalated: false }
+      ? { from: state, to: transition.nextState, action: decision.action, applied: true, escalated: false }
       : alignPmExecuteRecovery
         ? { from: state, to: state, action: decision.action, applied: false, escalated: false }
         : { from: state, to: state, action: decision.action, applied: false, escalated: true },
@@ -352,7 +324,7 @@ export async function handleOrchestratorDecision(
       break
     case 'delegate':
       if (decision.target) {
-        await delegateToAgent(decision.target, decision.message || message, sessionId, agents, sendEvent, attachments, orchSessionId)
+        await delegateToAgent(decision.target, decision.message || message, sessionId, agents, sendEvent, attachments)
       } else {
         sendEvent({ agentId: 'orchestrator', type: 'error', content: '决策要求委派执行但未指定目标 Agent，请明确 @目标角色 或重试。' })
       }
@@ -395,7 +367,7 @@ export async function handleOrchestratorDecision(
       // 此 case 仅兜底 LLM 主动提议 verify 时路由不静默丢失。
       // 有目标 Agent（如测试工程师）→ 委派验证；否则 Orchestrator 自己验证（走 CLI 真实执行）
       if (decision.target) {
-        await delegateToAgent(decision.target, decision.message || message, sessionId, agents, sendEvent, attachments, orchSessionId)
+        await delegateToAgent(decision.target, decision.message || message, sessionId, agents, sendEvent, attachments)
       } else {
         await handleOrchestratorChat(decision.message || message, sessionId, sendEvent, agents, orchSessionId)
       }
@@ -414,8 +386,6 @@ export async function handleOrchestratorDecision(
       break
     }
     default:
-      // P5 OFF 模式：表外 action 无对应 case（如对抗性 toString）时兜底走聊天回复，不静默吞掉、UI/实验驱动不悬挂。
-      // ON 模式到不了这里——非法 action 已被上方的 escalate 拦截（transition.ok=false 提前 return）。
       await handleOrchestratorChat(message, sessionId, sendEvent, agents, orchSessionId)
       break
   }

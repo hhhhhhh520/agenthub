@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
+import { hasLoneSurrogates } from '@/lib/utils'
 import {
   deleteProjectLesson,
   MAX_MEMORY_FILE_BYTES,
@@ -8,20 +9,6 @@ import {
   readProjectSkills,
   saveProjectMemoryFile,
 } from '@/lib/contracts/project-memory'
-
-function hasLoneSurrogates(s: string): boolean {
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i)
-    if (c >= 0xd800 && c <= 0xdbff) {
-      const next = s.charCodeAt(i + 1)
-      if (!(next >= 0xdc00 && next <= 0xdfff)) return true
-      i++
-    } else if (c >= 0xdc00 && c <= 0xdfff) {
-      return true
-    }
-  }
-  return false
-}
 
 /**
  * GET /api/sessions/[id]/memory

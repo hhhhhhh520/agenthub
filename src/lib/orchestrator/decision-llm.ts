@@ -14,7 +14,10 @@
  */
 
 import { getSessionCancelSignal, isSessionCancelled, SessionCancelledError } from '@/lib/cancellation'
+import { assertSafeBaseUrl } from '@/lib/url-safety'
 import { TIMEOUT, TimeoutError } from './timeout'
+
+export { assertSafeBaseUrl }
 
 export interface DecisionLLMConfig {
   baseUrl: string
@@ -38,20 +41,6 @@ export function openAiChatUrl(baseUrl: string): string {
   if (trimmed.endsWith('/chat/completions')) return trimmed
   if (/\/v1$/.test(trimmed)) return `${trimmed}/chat/completions`
   return `${trimmed}/v1/chat/completions`
-}
-
-/** scheme 校验（与 adapter 层 assertSafeBaseUrl 同规则）：https 任意，http 仅回环 */
-export function assertSafeBaseUrl(baseUrl: string): void {
-  let url: URL
-  try {
-    url = new URL(baseUrl)
-  } catch {
-    throw new Error(`决策快模型 baseUrl 不合法: ${baseUrl}`)
-  }
-  const host = url.hostname.toLowerCase()
-  const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
-  if (url.protocol === 'https:' || (url.protocol === 'http:' && isLoopback)) return
-  throw new Error(`决策快模型 baseUrl 不安全（仅 https 或 http 回环）: ${baseUrl}`)
 }
 
 /**

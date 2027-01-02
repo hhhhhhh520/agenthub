@@ -33,14 +33,6 @@ export function escapeContractTags(input: string | null | undefined): string {
     .replace(/<\s*\/\s*(mid_flight_steer)\s*>/gi, '< / $1 >')
 }
 
-export const SCENE_ANALYSIS_PROMPT = `你是一个任务分析器。分析用户需求，判断任务类型。
-返回 JSON，不要包含其他文字：
-{
-  "type": "code" | "analysis" | "writing" | "design" | "discussion",
-  "complexity": "simple" | "complex",
-  "description": "一句话描述任务"
-}`
-
 export const ORCHESTRATOR_DECISION_PROMPT = `你是 AgentHub 的 Orchestrator 决策器。只输出一个 JSON 对象，绝不输出自然语言、Markdown、解释或角色扮演。
 
 当前会话中的 Agent：
@@ -61,16 +53,6 @@ action 只能是："self", "delegate", "discuss", "align_confirm", "align_decomp
 示例：{"action":"align_decompose","target":null,"targets":null,"message":"需求已明确，由架构师直接输出技术方案与任务计划","reason":"需求目标和范围明确，跳过冗余复述直接拆解"}
 
 输出格式：{"action":"align_decompose","target":null,"targets":null,"message":"给用户或Agent的消息","reason":"一句话原因"}`;
-
-export const ROLE_GENERATION_PROMPT = `你是一个团队组建专家。根据任务类型，生成合适的 Agent 角色。
-每个 Agent 需要：name（中文角色名）、expertise（专长描述）、systemPrompt（角色行为规范）、platform（claude-code 或 opencode）。
-platform 设为 "claude-code"。
-返回 JSON 数组，不要包含其他文字：
-{
-  "agents": [
-    { "name": "...", "expertise": "...", "systemPrompt": "...", "platform": "claude-code" }
-  ]
-}`
 
 export const PM_CONFIRMATION_PROMPT = `你是产品经理。用户提出了以下需求，当前存在待明确的关键细节：
 {userMessage}
@@ -153,15 +135,14 @@ export function buildMonitoringPrompt(
   taskResult: string,
   declaredFiles: string[],
   auditResult: { declared: string[]; undeclared: string[] },
-  mode: 'batch' | 'single' = 'batch',
+  mode: 'batch' = 'batch',
   projectDir?: string,
   workspaceKind: 'project' | 'worktree' = 'project'
 ): string {
-  const fileInfo = mode === 'batch'
-    ? `声明修改的文件：${declaredFiles.join(', ') || '无'}
+  void mode
+  const fileInfo = `声明修改的文件：${declaredFiles.join(', ') || '无'}
 实际修改的声明文件：${auditResult.declared.join(', ') || '无'}
 越界修改的文件：${auditResult.undeclared.join(', ') || '无'}`
-    : ''
   // projectDir 语义锚点：legacy 模式防止把真实项目目录误判为临时目录；
   // U14 worktree 模式如实声明是在隔离工作树中执行，避免引用已不存在的 shadow-git。
   const dirAnchor = projectDir && projectDir.trim()

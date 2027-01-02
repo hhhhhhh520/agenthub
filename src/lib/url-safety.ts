@@ -33,3 +33,21 @@ export function isValidDownloadUrl(url: string | undefined | null): boolean {
     return false
   }
 }
+
+/**
+ * 统一校验模型/网关 baseUrl 的协议安全性（明文凭据保护）：
+ * 仅允许 https，或指向本机回环地址（localhost / 127.0.0.1 / ::1）的 http。
+ */
+export function assertSafeBaseUrl(baseUrl: string, label = 'agent'): void {
+  let url: URL
+  try {
+    url = new URL(baseUrl)
+  } catch {
+    throw new Error(`AGENTHUB: ${label} baseUrl 无法解析为 URL: ${JSON.stringify(baseUrl.slice(0, 60))}`)
+  }
+  if (url.protocol === 'https:') return
+  const host = url.hostname.toLowerCase()
+  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1'
+  if (url.protocol === 'http:' && loopback) return
+  throw new Error(`AGENTHUB: ${label} baseUrl 不安全，必须为 https 或 http 回环地址（明文凭据保护），实际: ${url.protocol}//${url.hostname}`)
+}

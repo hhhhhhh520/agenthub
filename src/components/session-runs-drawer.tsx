@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { formatDuration, formatTokens } from '@/lib/utils'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -111,24 +112,6 @@ const OUTCOME_META: Record<string, { label: string; tone: string }> = {
   blocked_upstream: { label: '上游阻塞', tone: 'text-amber-600 dark:text-amber-400' },
   sensitive_violation: { label: '敏感路径拦截', tone: 'text-red-600 dark:text-red-400' },
   cancelled: { label: '已停止', tone: 'text-gray-500' },
-}
-
-function formatDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '0s'
-  const secs = Math.round(ms / 1000)
-  if (secs < 60) return `${secs}s`
-  const mins = Math.floor(secs / 60)
-  const rem = secs % 60
-  if (mins < 60) return `${mins}m ${rem}s`
-  const hrs = Math.floor(mins / 60)
-  return `${hrs}h ${mins % 60}m`
-}
-
-function formatTokens(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return '0'
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`
-  return String(Math.round(n))
 }
 
 function resolveUncachedTokens(usage?: {

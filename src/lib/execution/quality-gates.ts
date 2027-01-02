@@ -6,16 +6,10 @@ import { validateAgainstSchema, type SchemaValidationResult } from '@/lib/servic
 import {
   structuredMonitorVerdict,
   describeSignal,
-  isStructuredMonitorOn,
   type DiffAuditTriState,
   type MonitorSignal,
   type StructuredMonitorVerdict,
 } from '@/lib/services/structured-monitor'
-import {
-  detectVerifyCommands,
-  isPreflightVerifyOn,
-  runVerifyCommands,
-} from '@/lib/services/preflight-verify'
 import type { SendEvent } from '@/lib/services/review'
 
 import { appendTrace } from './trace'
@@ -197,39 +191,7 @@ export async function runLlmReview(input: LlmReviewInput): Promise<void> {
   }
 }
 
-// ── 4. Preflight verify commands (§3.4 S3) ────────────────────────────────────
-
-export interface PreflightInput {
-  taskId: string
-  projectRoot: string
-  taskForTrace: GateTask
-}
-
-/** Collect npm run outcomes into event:'preflight';采集失败不穿透 handleExecution。 */
-export async function recordPreflightOutcome(input: PreflightInput): Promise<void> {
-  try {
-    const keys = await detectVerifyCommands(input.projectRoot)
-    if (keys.length > 0) {
-      const outcomes = await runVerifyCommands(input.projectRoot, keys)
-      const pfTrace = appendTrace(input.taskForTrace.trace || '[]', {
-        ts: new Date().toISOString(),
-        event: 'preflight',
-        message: outcomes.map(o => `npm run ${o.key} → ${o.status}${o.exitCode !== undefined ? ` (exit ${o.exitCode})` : ''} (${o.durationMs}ms)`).join('；'),
-      })
-      const expectedStatus = input.taskForTrace.status === 'reviewing' ? 'reviewing' : 'completed'
-      const tracedPf = await prisma.task.updateMany({ where: { id: input.taskId, status: expectedStatus }, data: { trace: pfTrace } })
-      if (tracedPf.count === 0) {
-        console.warn(`[execution] 任务 ${input.taskId} preflight 埋点被条件写拦下（状态已被其他写者转移），弃权`)
-      } else {
-        input.taskForTrace.trace = pfTrace
-      }
-    }
-  } catch (err) {
-    console.warn(`[execution] 任务 ${input.taskId} preflight 采集失败（不穿透）: ${err instanceof Error ? err.message : String(err)}`)
-  }
-}
-
-// ── 5. Completion gate sequence shared by U14 and legacy ─────────────────────
+// ── 4. Completion gate sequence shared by U14 and legacy ─────────────────────
 
 export interface CompletionQualityGateInput {
   taskId: string
@@ -324,7 +286,7 @@ export async function runCompletionQualityGates(
     // check without fixing the code tasks it reported.
   } else if (structured.verdict === 'audit_unavailable') {
     // Audit unavailable is a measurement fault, not an agent content defect.
-  } else if (isStructuredMonitorOn() && structured.verdict === 'correction') {
+  } else if (structured.verdict === 'correction') {
     await applyStructuredCorrection({
       taskId: input.taskId,
       signals: structured.signals,
@@ -343,16 +305,6 @@ export async function runCompletionQualityGates(
       sessionId: input.sessionId,
       orchSessionId: input.orchSessionId,
       applyCorrection: input.applyCorrection,
-    })
-  }
-
-  // A correction resets the task to pending; preflight only samples an attempt
-  // that survived the quality gates (completed in legacy, reviewing in U14).
-  if (isPreflightVerifyOn() && (input.taskForTrace.status === 'completed' || input.taskForTrace.status === 'reviewing')) {
-    await recordPreflightOutcome({
-      taskId: input.taskId,
-      projectRoot: input.projectRoot,
-      taskForTrace: input.taskForTrace,
     })
   }
 

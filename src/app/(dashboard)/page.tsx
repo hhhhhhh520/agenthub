@@ -26,6 +26,7 @@ import { SessionActionsMenu } from "@/components/session-actions-menu"
 import { SessionConfirmDialog } from "@/components/session-confirm-dialog"
 import { SessionRenameDialog } from "@/components/session-rename-dialog"
 import { EmptyState } from "@/components/empty-state"
+import { readHttpError } from "@/lib/http-error"
 import { EXAMPLE_PROMPTS } from "@/lib/onboarding"
 import {
   filterSessions,
@@ -47,16 +48,6 @@ interface Session {
   isArchived: boolean
   _count: { messages: number; members: number }
   members?: Array<{ agentId: string; agent?: { name: string; accentColor: string } }>
-}
-
-async function readError(res: Response, fallback: string): Promise<string> {
-  try {
-    const data = await res.json() as { error?: unknown }
-    if (typeof data?.error === 'string' && data.error) return data.error
-  } catch {
-    // ignore non-JSON error bodies
-  }
-  return `${fallback} (${res.status})`
 }
 
 export default function WorkspacePage() {
@@ -170,7 +161,7 @@ export default function WorkspacePage() {
         body: JSON.stringify({ isPinned: !current }),
       })
       if (!res.ok) {
-        toast.error(await readError(res, '更新置顶失败'))
+        toast.error(await readHttpError(res, '更新置顶失败'))
         return
       }
       await refreshSessions()
@@ -190,7 +181,7 @@ export default function WorkspacePage() {
           body: JSON.stringify({ isArchived: archived }),
         })
         if (res.ok) succeeded.push(id)
-        else failed.push({ id, error: await readError(res, archived ? '归档失败' : '恢复失败') })
+        else failed.push({ id, error: await readHttpError(res, archived ? '归档失败' : '恢复失败') })
       } catch (err) {
         failed.push({ id, error: err instanceof Error ? err.message : '操作失败' })
       }
@@ -212,7 +203,7 @@ export default function WorkspacePage() {
       try {
         const res = await fetch(`/api/sessions/${id}`, { method: 'DELETE' })
         if (res.ok) succeeded.push(id)
-        else failed.push({ id, error: await readError(res, '删除失败') })
+        else failed.push({ id, error: await readHttpError(res, '删除失败') })
       } catch (err) {
         failed.push({ id, error: err instanceof Error ? err.message : '删除失败' })
       }
@@ -235,7 +226,7 @@ export default function WorkspacePage() {
         body: JSON.stringify({ title }),
       })
       if (!res.ok) {
-        toast.error(await readError(res, '重命名失败'))
+        toast.error(await readHttpError(res, '重命名失败'))
         return false
       }
       await refreshSessions()

@@ -426,7 +426,7 @@ export async function handleArchitectPlan(
         })
       }
 
-      if (codeTasks.length > 0 && process.env.EXPERIMENT_VERIFY !== 'off') {
+      if (codeTasks.length > 0) {
         const existingVerify = await tx.task.findFirst({ where: { sessionId, id: { startsWith: 'verify-' } } })
         const createVerify = (tasks: ScheduledTask[]) =>
           tx.task.create({

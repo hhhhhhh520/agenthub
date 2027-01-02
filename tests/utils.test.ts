@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cn, maskApiKey } from '../src/lib/utils'
+import { cn, maskApiKey, formatDuration, formatTokens } from '../src/lib/utils'
 
 describe('cn (className merge)', () => {
   it('should merge class names', () => {
@@ -59,5 +59,22 @@ describe('maskApiKey', () => {
 
   it('should show last 4 chars for 5-char keys', () => {
     expect(maskApiKey('abcde')).toBe('***bcde')
+  })
+})
+
+describe('formatDuration & formatTokens', () => {
+  it('formats durations across seconds, minutes, and hours', () => {
+    expect(formatDuration(0)).toBe('0s')
+    expect(formatDuration(-500)).toBe('0s')
+    expect(formatDuration(45_000)).toBe('45s')
+    expect(formatDuration(125_000)).toBe('2m 5s')
+    expect(formatDuration(3_720_000)).toBe('1h 2m')
+  })
+
+  it('formats token counts across raw, k, and M scales', () => {
+    expect(formatTokens(0)).toBe('0')
+    expect(formatTokens(950)).toBe('950')
+    expect(formatTokens(12_340)).toBe('12.3k')
+    expect(formatTokens(1_550_000)).toBe('1.55M')
   })
 })

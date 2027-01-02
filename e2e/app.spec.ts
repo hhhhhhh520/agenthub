@@ -79,10 +79,11 @@ test.describe("聊天页面", () => {
 })
 
 test.describe("项目页面", () => {
-  test("页面可访问", async ({ page }) => {
+  test("旧 /projects 书签自动重定向至工作区首页", async ({ page }) => {
     await page.goto("/projects")
-    await page.waitForSelector("body")
-    await expect(page).toHaveURL(/\/projects/)
+    await page.waitForSelector("h1")
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.locator("h1")).toHaveText("工作区")
   })
 })
 

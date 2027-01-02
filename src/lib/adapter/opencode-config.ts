@@ -1,24 +1,11 @@
 import { createHash } from 'node:crypto'
+import { assertSafeBaseUrl } from '@/lib/url-safety'
 
 /**
  * Shared OpenCode configuration helpers used by the ACP transport and the
  * legacy config-directory sweeper. The legacy CLI adapter used to own these;
  * they live here so removing that adapter does not break ACP provider routing.
  */
-
-/** opencode 平台的 baseUrl scheme 校验（与 claude-code-env.assertSafeBaseUrl 同规则） */
-function assertSafeBaseUrl(baseUrl: string): void {
-  let url: URL
-  try {
-    url = new URL(baseUrl)
-  } catch {
-    throw new Error(`AGENTHUB: agent baseUrl 无法解析为 URL，拒绝写入 opencode 配置: ${JSON.stringify(baseUrl.slice(0, 60))}`)
-  }
-  if (url.protocol === 'https:') return
-  const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]' || url.hostname === '::1'
-  if (url.protocol === 'http:' && loopback) return
-  throw new Error(`AGENTHUB: agent baseUrl 必须为 https 或 http 回环地址（明文凭据保护），实际: ${url.protocol}//${url.hostname}`)
-}
 
 /** 与 process-registry 的 model 清洗同款：括号后缀不参与身份 */
 function cleanModel(model?: string): string {

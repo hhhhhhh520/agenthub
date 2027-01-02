@@ -15,6 +15,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { assertSafeBaseUrl } from '@/lib/url-safety'
+
+export { assertSafeBaseUrl }
 
 export interface ClaudeProviderConfig {
   baseUrl?: string
@@ -37,24 +40,6 @@ function cleanModel(model?: string): string {
 
 function defaultRoot(): string {
   return process.env.AGENTHUB_CLAUDE_CFG_ROOT || join(homedir(), '.agenthub', 'claude-cfg')
-}
-
-/**
- * baseUrl 投递终点校验（攻击者审查 🟡）：settings.json 是 ANTHROPIC_AUTH_TOKEN（明文凭据）的
- * 权威投递终点——拒绝把鉴权头发往非 https / 非回环目标（http 明文可被链路窃听）。
- * 回环 http 放行以兼容本地协议桥（p5 local-anthropic-bridge 场景）。
- */
-export function assertSafeBaseUrl(baseUrl: string): void {
-  let url: URL
-  try {
-    url = new URL(baseUrl)
-  } catch {
-    throw new Error(`AGENTHUB: agent baseUrl 无法解析为 URL，拒绝写入受管配置: ${JSON.stringify(baseUrl.slice(0, 60))}`)
-  }
-  if (url.protocol === 'https:') return
-  const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]' || url.hostname === '::1'
-  if (url.protocol === 'http:' && loopback) return
-  throw new Error(`AGENTHUB: agent baseUrl 必须为 https 或 http 回环地址（明文凭据保护），实际: ${url.protocol}//${url.hostname}`)
 }
 
 /** settings.json env 块内容；baseUrl/apiKey 任一缺失 → null（保留旧路径） */

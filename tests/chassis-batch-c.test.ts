@@ -12,7 +12,7 @@ import { validateAgainstSchema } from '@/lib/services/schema-validator'
 import { parseArchitectPlanOutput, stripBrokenJsonFences } from '@/lib/services/architect-plan-prompts'
 import { compilePlan } from '@/lib/services/plan-compiler'
 import { classifyAcceptanceCommand, isTestArtifactForEcosystem } from '@/lib/services/plan-satisfiability'
-import { isCreateAgentIntent, resolveExplicitIntentAction } from '@/lib/services/explicit-intent'
+import { resolveExplicitIntentAction } from '@/lib/services/explicit-intent'
 import { isCodeTask, isExplicitPlanApproval } from '@/lib/services/alignment/plan-protocol'
 import { sanitizeGatewayBody, callDecisionLLM } from '@/lib/orchestrator/decision-llm'
 import { withTimeout, TimeoutError } from '@/lib/orchestrator/timeout'
@@ -286,12 +286,7 @@ describe('Chassis Batch C — P1-10 Satisfiability scoping, path traversal rejec
 })
 
 describe('Chassis Batch C — P1-11 Explicit intent, approval alignment & isCodeTask', () => {
-  it('blocks RBAC role-management prompts from triggering create-agent and aligns approval phrases', () => {
-    expect(isCreateAgentIntent('添加用户角色权限管理')).toBe(false)
-    expect(isCreateAgentIntent('新增角色管理菜单和鉴权表')).toBe(false)
-    expect(isCreateAgentIntent('帮我创建一个 Agent，负责代码审查')).toBe(true)
-    expect(isCreateAgentIntent('帮我创建一个测试 Agent')).toBe(true)
-
+  it('aligns explicit intent routing, approval phrases, and isCodeTask detection', () => {
     // Never override execute in idle state (must preserve idleExecuteGate)
     expect(resolveExplicitIntentAction('confirm_execution', {
       state: 'idle', pendingTasks: 2, executeTransitionAllowed: true,

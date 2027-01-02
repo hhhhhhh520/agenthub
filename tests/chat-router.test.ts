@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // --- Mocks ---
 const { mockMessageFindMany, mockTaskCount, mockTaskFindMany, mockTaskFindFirst, mockSessionUpdate, mockSessionUpdateMany, mockSessionFindUnique, mockMessageCreate, mockAgentFindFirst } = vi.hoisted(() => ({
@@ -44,7 +44,6 @@ const { mockDelegateToAgent, mockRunMultiAgentDiscussion } = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/services/review', () => ({
-  reviewResult: vi.fn(),
   delegateToAgent: mockDelegateToAgent,
   runMultiAgentDiscussion: mockRunMultiAgentDiscussion,
 }))
@@ -67,10 +66,8 @@ vi.mock('@/lib/services/alignment', () => ({
   recordPlanApproval: mockRecordPlanApproval,
 }))
 
-import { handleOrchestratorDecision, handleOrchestratorChat, isCreateAgentIntent, parseDeclaredFiles, canDirectReplySelf } from '@/lib/services/chat-router'
-import { applyTransition } from '@/lib/orchestrator/state-machine'
+import { handleOrchestratorDecision, handleOrchestratorChat, parseDeclaredFiles, canDirectReplySelf } from '@/lib/services/chat-router'
 import { TimeoutError } from '@/lib/orchestrator/timeout'
-import { prisma } from '@/lib/db'
 
 const sendEvent = vi.fn()
 const agents = [
@@ -109,7 +106,7 @@ describe('handleOrchestratorDecision', () => {
   it('action=delegate → calls delegateToAgent', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'delegate', target: 'PM', message: 'do it', reason: 'r' }, sessionId: 'orch-ses' })
     await handleOrchestratorDecision('hello', 's1', agents, sendEvent, idle)
-    expect(mockDelegateToAgent).toHaveBeenCalledWith('PM', 'do it', 's1', agents, sendEvent, undefined, 'orch-ses')
+    expect(mockDelegateToAgent).toHaveBeenCalledWith('PM', 'do it', 's1', agents, sendEvent, undefined)
   })
 
   it('action=discuss → calls runMultiAgentDiscussion', async () => {
@@ -191,7 +188,7 @@ describe('handleOrchestratorDecision', () => {
   it('action=verify with target → calls delegateToAgent（验证不静默丢失）', async () => {
     mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'verify', target: '架构师', message: '请验证产出物', reason: 'r' }, sessionId: 'orch-ses' })
     await handleOrchestratorDecision('hello', 's1', agents, sendEvent, exec)
-    expect(mockDelegateToAgent).toHaveBeenCalledWith('架构师', '请验证产出物', 's1', agents, sendEvent, undefined, 'orch-ses')
+    expect(mockDelegateToAgent).toHaveBeenCalledWith('架构师', '请验证产出物', 's1', agents, sendEvent, undefined)
   })
 
   it('action=verify without target → Orchestrator 自己验证（走 CLI 执行）', async () => {
@@ -412,36 +409,6 @@ describe('handleOrchestratorDecision', () => {
   })
 })
 
-describe('isCreateAgentIntent', () => {
-  it('显式创建 Agent 意图 → true', () => {
-    expect(isCreateAgentIntent('帮我创建一个 Agent，负责代码审查')).toBe(true)
-    expect(isCreateAgentIntent('新建一个智能体')).toBe(true)
-    expect(isCreateAgentIntent('添加一个助手，专门处理数据清洗')).toBe(true)
-    expect(isCreateAgentIntent('请创建一个 code-review agent')).toBe(true)
-    expect(isCreateAgentIntent('create an agent for testing')).toBe(true) // 纯英文旧行为保留
-  })
-
-  it('普通文件操作 + AgentHub 产品名 → false（本次修复的误判回归守卫）', () => {
-    // "Hello AgentHub" 的 Agent 是产品名的一部分，不是独立 agent 关键词
-    expect(isCreateAgentIntent('在当前目录创建一个 hello.txt，内容写入 Hello AgentHub')).toBe(false)
-    expect(isCreateAgentIntent('创建 helloAgent.txt 文件')).toBe(false)
-  })
-
-  it('Phase 2.9 回归守卫：“创建可运行代码 + 助手”及开发“XX助手”应用不误判为创建 Agent', () => {
-    expect(isCreateAgentIntent('从零实现一个中文“手机选购助手”Web 应用。实际创建可运行代码，不只输出设计文档')).toBe(false)
-    expect(isCreateAgentIntent('请阅读 EVAL_SPEC.md，创建可运行代码实现手机选购助手')).toBe(false)
-    expect(isCreateAgentIntent('创建一个手机选购助手 Web 应用（FastAPI + React）')).toBe(false)
-    expect(isCreateAgentIntent('帮我创建一个语音助手项目，包含前端和后端接口')).toBe(false)
-  })
-
-  it('缺创建动词或缺 agent 关键词 → false', () => {
-    expect(isCreateAgentIntent('分析一下这个项目')).toBe(false)
-    expect(isCreateAgentIntent('agent 是什么？')).toBe(false) // 有关键词无创建动词
-    expect(isCreateAgentIntent('创建目录')).toBe(false) // 有创建动词无关键词
-    expect(isCreateAgentIntent('')).toBe(false)
-  })
-})
-
 describe('parseDeclaredFiles (P2 安全解析,审查整改)', () => {
   it('畸形 JSON（字符串/数字/非数组）→ 降级为 []，不击穿决策点', () => {
     expect(parseDeclaredFiles('"src/login.ts"')).toEqual([]) // LLM 输出字符串而非数组
@@ -457,122 +424,6 @@ describe('parseDeclaredFiles (P2 安全解析,审查整改)', () => {
 
   it('合法数组原样返回', () => {
     expect(parseDeclaredFiles('["src/a.ts", "src/b.ts"]')).toEqual(['src/a.ts', 'src/b.ts'])
-  })
-})
-
-describe('P5: OFF 开关（EXPERIMENT_STATE_MACHINE=off）', () => {
-  const prevEnv = process.env.EXPERIMENT_STATE_MACHINE
-
-  afterEach(() => {
-    if (prevEnv === undefined) delete process.env.EXPERIMENT_STATE_MACHINE
-    else process.env.EXPERIMENT_STATE_MACHINE = prevEnv
-  })
-
-  it('OFF 下表外 action：不 escalate，直派 handler，trace 记 applied:false', async () => {
-    process.env.EXPERIMENT_STATE_MACHINE = 'off'
-    // idle 态提表外 align_qa（idle 转移表无 align_qa）→ 不弹 escalate，调 handleAgentQA
-    mockGetOrchestratorDecision.mockResolvedValue({
-      decision: { action: 'align_qa', target: null, targets: null, message: '问一下', reason: '需要澄清' },
-      sessionId: 'cli-1',
-    })
-    mockMessageFindMany.mockResolvedValue([])
-    mockTaskFindMany.mockResolvedValue([])
-    await handleOrchestratorDecision('澄清一下', 's1', [], sendEvent, { phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-
-    // 断言：escalate 事件没发（OFF 放行）
-    const escalateEvents = sendEvent.mock.calls.filter(c => c[0].type === 'awaiting_user_input' && c[0].content === 'escalate')
-    expect(escalateEvents.length).toBe(0)
-    // 断言：trace 落库一次，validator=experiment-off、applied:false
-    expect(mockSessionUpdateMany).toHaveBeenCalledTimes(1)
-    const traceArg = mockSessionUpdateMany.mock.calls[0][0].data.decisionTrace
-    const parsed = JSON.parse(traceArg)
-    expect(parsed.length).toBe(1)
-    expect(parsed[0].validation.validator).toBe('experiment-off')
-    expect(parsed[0].actualTransition.applied).toBe(false)
-    expect(parsed[0].actualTransition.escalated).toBe(false)
-    expect(parsed[0].llmProposal.action).toBe('align_qa') // 原提议保留
-  })
-
-  it('默认（无 env）ON 行为不变：表外 action 仍 escalate', async () => {
-    // 与上例同输入，但无 EXPERIMENT_STATE_MACHINE
-    mockGetOrchestratorDecision.mockResolvedValue({
-      decision: { action: 'align_qa', target: null, targets: null, message: '问一下', reason: '需要澄清' },
-      sessionId: 'cli-1',
-    })
-    mockMessageFindMany.mockResolvedValue([])
-    await handleOrchestratorDecision('澄清一下', 's1', [], sendEvent, { phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-    const escalateEvents = sendEvent.mock.calls.filter(c => c[0].type === 'awaiting_user_input' && c[0].content === 'escalate')
-    expect(escalateEvents.length).toBe(1)
-  })
-
-  it('OFF 下表内 action：跳过纠正直派 handler，trace 记 applied:true + validator=experiment-off', async () => {
-    process.env.EXPERIMENT_STATE_MACHINE = 'off'
-    // align_arch 态提 align_qa 且 Q&A 已答：ON 模式规则3纠正→execute；OFF 跳过纠正 → 直派 handleAgentQA
-    mockGetOrchestratorDecision.mockResolvedValue({
-      decision: { action: 'align_qa', target: null, targets: null, message: '确认一下', reason: '需要澄清' },
-      sessionId: 'cli-1',
-    })
-    mockMessageFindMany.mockResolvedValue([
-      { role: 'agent', agentId: '前端工程师', rawContent: '用什么框架？' },
-      { role: 'user', agentId: null, rawContent: 'React' },
-    ])
-    await handleOrchestratorDecision('确认一下', 's1', [], sendEvent, { phase: 'alignment', phaseStep: 'architect_plan', decisionTrace: '[]' })
-
-    const escalateEvents = sendEvent.mock.calls.filter(c => c[0].type === 'awaiting_user_input' && c[0].content === 'escalate')
-    expect(escalateEvents.length).toBe(0)
-    expect(mockHandleAgentQA).toHaveBeenCalled()
-    expect(mockTransitionToExecution).not.toHaveBeenCalled() // OFF 跳过规则3纠正
-    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
-    const parsed = JSON.parse(traceCall![0].data.decisionTrace)
-    expect(parsed.length).toBe(1)
-    expect(parsed[0].validation.validator).toBe('experiment-off')
-    expect(parsed[0].corrections).toEqual([])
-    expect(parsed[0].actualTransition).toEqual({ from: 'align_arch', to: 'align_qa', action: 'align_qa', applied: true, escalated: false })
-  })
-
-  it('OFF 下表外且无 case 的 action：不 escalate，兜底走聊天回复（不静默吞掉）', async () => {
-    process.env.EXPERIMENT_STATE_MACHINE = 'off'
-    // 对抗性/未知 action（toString）在 OFF 下无对应 case → 兜底 handleOrchestratorChat，UI/实验驱动不悬挂
-    mockGetOrchestratorDecision.mockResolvedValue({
-      decision: { action: 'toString', target: null, targets: null, message: 'hi', reason: 'r' },
-      sessionId: 'orch-ses',
-    })
-    mockMessageFindMany.mockResolvedValue([])
-    mockSessionFindUnique.mockResolvedValueOnce({ projectDir: '/dir' }) // handleOrchestratorChat 读 projectDir
-    await handleOrchestratorDecision('hi', 's1', [], sendEvent, { phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-
-    const escalateEvents = sendEvent.mock.calls.filter(c => c[0].type === 'awaiting_user_input' && c[0].content === 'escalate')
-    expect(escalateEvents.length).toBe(0)
-    expect(mockExecuteSingleAgent).toHaveBeenCalled() // 兜底走 handleOrchestratorChat
-    // trace 仍照记 applied:false（不因兜底而丢失）
-    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
-    const parsed = JSON.parse(traceCall![0].data.decisionTrace)
-    expect(parsed[0].actualTransition).toMatchObject({ action: 'toString', applied: false, escalated: false })
-  })
-
-  it('P6 A0: OFF 表外 no-op → 不抑制 handler 补记（recordExecuteTrace 传 true）', async () => {
-    process.env.EXPERIMENT_STATE_MACHINE = 'off'
-    // align_pm 提 execute = 表外（TRANSITIONS.align_pm 无 execute，state-machine.ts:62-65）→ 决策点记 applied:false no-op
-    mockGetOrchestratorDecision.mockResolvedValue({
-      decision: { action: 'execute', target: null, targets: null, message: '直接执行', reason: '直接执行' },
-      sessionId: 'cli-1',
-    })
-    await handleOrchestratorDecision('执行', 's1', agents, sendEvent, { phase: 'alignment', phaseStep: 'pm_confirm', decisionTrace: '[]' })
-    // OFF 表外决策点没记真实推进(applied:false) → handler 的 transitionPhase 必须补记(recordExecuteTrace:true),
-    // 否则该次实际 phase 写入无 trace,oracle ② 判 no-pass（执行成功被判失败）——回归 P4「每个实际 phase 写入都入 trace」
-    expect(mockTransitionToExecution).toHaveBeenCalledWith('s1', agents, sendEvent, '执行', 'cli-1', undefined, expect.objectContaining({ recordExecuteTrace: true }))
-  })
-
-  it('P6 A0: OFF 表内合法转移 → 决策点已记 applied:true → 仍抑制补记', async () => {
-    process.env.EXPERIMENT_STATE_MACHINE = 'off'
-    // align_arch 提 align_qa = 表内（TRANSITIONS.align_arch 含 align_qa，state-machine.ts:67）→ applied:true → 决策点已记真实转移
-    mockGetOrchestratorDecision.mockResolvedValue({
-      decision: { action: 'align_qa', target: null, targets: null, message: '需要澄清', reason: '需要澄清' },
-      sessionId: 'cli-1',
-    })
-    await handleOrchestratorDecision('澄清', 's1', agents, sendEvent, { phase: 'alignment', phaseStep: 'architect_plan', decisionTrace: '[]' })
-    // 表内 applied:true → 决策点已记,handler 补记必须被抑制(recordTrace:false)防双记
-    expect(mockHandleAgentQA).toHaveBeenCalledWith('澄清', 's1', agents, sendEvent, undefined, expect.objectContaining({ recordTrace: false }))
   })
 })
 
@@ -593,79 +444,6 @@ describe('handleOrchestratorChat', () => {
     const config = mockExecuteSingleAgent.mock.calls[0][0]
     expect(config.workDir).not.toBe(process.cwd())
     expect(config.workDir).toContain('agenthub-scratch')
-  })
-})
-
-// ── P9-乙 seqgate 决策点接线：idle 态过早 done 且零任务 → redirect align_decompose ──
-describe('P9-乙 seqgate 决策点接线', () => {
-  const prevSeqgate = process.env.EXPERIMENT_SEQGATE
-
-  afterEach(() => {
-    // 还原 spyOn 安装的包装（如 prisma.task.count 的 countSpy），防泄漏到后续测试
-    vi.restoreAllMocks()
-    if (prevSeqgate === undefined) delete process.env.EXPERIMENT_SEQGATE
-    else process.env.EXPERIMENT_SEQGATE = prevSeqgate
-  })
-
-  it('SEQGATE=on + idle + done + 零任务 → corrections 记 done→align_decompose，action 变 align_decompose', async () => {
-    process.env.EXPERIMENT_SEQGATE = 'on'
-    mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '收工', reason: 'r' }, sessionId: 'orch-ses' })
-    // idle + done 不进 exec done 守卫，Task.count 由 seqgate 守卫读 → 0 任务
-    mockTaskCount.mockResolvedValueOnce(0)
-    await handleOrchestratorDecision('做完了', 's1', agents, sendEvent, { phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-    // redirect 走 handleArchitectPlan 补拆解
-    expect(mockHandleArchitectPlan).toHaveBeenCalled()
-    expect(mockTransitionToExecution).not.toHaveBeenCalled()
-    // trace: corrections 记 done→align_decompose；actualTransition.action 已变
-    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
-    const entry = JSON.parse(traceCall![0].data.decisionTrace)[0]
-    expect(entry.corrections).toEqual([{ from: 'done', to: 'align_decompose', reason: expect.stringContaining('序列闸门') }])
-    expect(entry.actualTransition.action).toBe('align_decompose')
-    expect(entry.llmProposal).toMatchObject({ action: 'done' }) // 原始提议保留
-  })
-
-  it('SEQGATE=on + idle + done + 有任务 → 不拦（放行走 done handler）', async () => {
-    process.env.EXPERIMENT_SEQGATE = 'on'
-    mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: 'all done', reason: 'r' }, sessionId: 'orch-ses' })
-    mockTaskCount.mockResolvedValueOnce(1) // 有任务 → gate 放行
-    mockSessionFindUnique.mockResolvedValueOnce({ phase: 'idle', phaseStep: '', decisionTrace: '[]' }) // transitionPhase 读态
-    await handleOrchestratorDecision('做完了', 's1', agents, sendEvent, { phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
-    const entry = JSON.parse(traceCall![0].data.decisionTrace)[0]
-    expect(entry.corrections).toEqual([]) // 未拦
-    expect(entry.actualTransition.action).toBe('done')
-    expect(mockHandleArchitectPlan).not.toHaveBeenCalled()
-    expect(mockSessionUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 's1' }), data: { phase: 'done', phaseStep: '' } })) // §3.2: 快照条件写 // done handler 正常走
-  })
-
-  it('SEQGATE 未设 + 同输入 → 行为与 HEAD 完全一致（生产行为不变对照）', async () => {
-    delete process.env.EXPERIMENT_SEQGATE
-    mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '收工', reason: 'r' }, sessionId: 'orch-ses' })
-    mockSessionFindUnique.mockResolvedValueOnce({ phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-    const countSpy = vi.spyOn(prisma.task, 'count') // 审查 C：零额外 DB 查询用测试钉死
-    await handleOrchestratorDecision('做完了', 's1', agents, sendEvent, { phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
-    const entry = JSON.parse(traceCall![0].data.decisionTrace)[0]
-    expect(entry.corrections).toEqual([]) // 现状：idle+done 表内容错边直通
-    expect(entry.actualTransition.action).toBe('done')
-    expect(mockSessionUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 's1' }), data: { phase: 'done', phaseStep: '' } })) // §3.2: 快照条件写
-    expect(countSpy).not.toHaveBeenCalled() // 短路结构：未设开关不产生任何 task.count 查询
-  })
-
-  it("SEQGATE='1'（残留值形态）→ 不激活", async () => {
-    process.env.EXPERIMENT_SEQGATE = '1'
-    mockGetOrchestratorDecision.mockResolvedValueOnce({ decision: { action: 'done', message: '收工', reason: 'r' }, sessionId: 'orch-ses' })
-    mockSessionFindUnique.mockResolvedValueOnce({ phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-    await handleOrchestratorDecision('做完了', 's1', agents, sendEvent, { phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-    const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
-    const entry = JSON.parse(traceCall![0].data.decisionTrace)[0]
-    expect(entry.corrections).toEqual([])
-    expect(entry.actualTransition.action).toBe('done')
-    expect(mockHandleArchitectPlan).not.toHaveBeenCalled()
-  })
-
-  it('表内断言（F6）：redirect 目标 idle→align_decompose 在 TRANSITIONS 表内', () => {
-    expect(applyTransition('idle', 'align_decompose')).toMatchObject({ ok: true, nextState: 'align_arch' })
   })
 })
 

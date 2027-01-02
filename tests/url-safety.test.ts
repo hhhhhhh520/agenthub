@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isValidDownloadUrl } from '@/lib/url-safety'
+import { isValidDownloadUrl, assertSafeBaseUrl } from '@/lib/url-safety'
 
 describe('isValidDownloadUrl — XSS scheme guard for FileCard', () => {
   // ─── XSS 攻击向量必须全部拒 ───
@@ -61,5 +61,21 @@ describe('isValidDownloadUrl — XSS scheme guard for FileCard', () => {
     // ../etc/passwd 等不该作为 downloadUrl
     expect(isValidDownloadUrl('../etc/passwd')).toBe(false)
     expect(isValidDownloadUrl('foo/bar')).toBe(false)
+  })
+})
+
+describe('assertSafeBaseUrl — unified credential URL guard', () => {
+  it('accepts https and loopback http', () => {
+    expect(() => assertSafeBaseUrl('https://api.example.com/v1')).not.toThrow()
+    expect(() => assertSafeBaseUrl('http://localhost:8080/v1')).not.toThrow()
+    expect(() => assertSafeBaseUrl('http://127.0.0.1:4096')).not.toThrow()
+    expect(() => assertSafeBaseUrl('http://[::1]:3000/v1')).not.toThrow()
+  })
+
+  it('rejects non-https non-loopback and unparseable URLs', () => {
+    expect(() => assertSafeBaseUrl('http://evil.example.com/v1')).toThrow(/不安全/)
+    expect(() => assertSafeBaseUrl('http://evil.example.com/v1')).toThrow(/https/i)
+    expect(() => assertSafeBaseUrl('ftp://example.com')).toThrow(/https/i)
+    expect(() => assertSafeBaseUrl('not-a-url')).toThrow(/解析/)
   })
 })

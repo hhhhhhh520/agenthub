@@ -16,11 +16,9 @@ const mocks = vi.hoisted(() => ({
   releaseLock: vi.fn(),
   createEventLogger: vi.fn(),
   executeSingleAgent: vi.fn(),
-  handleCreateAgent: vi.fn(),
   handleOrchestratorDecision: vi.fn(),
   handleMentionAllDiscussion: vi.fn(),
   handleDirectAgentChat: vi.fn(),
-  isCreateAgentIntent: vi.fn(),
 }))
 
 vi.mock('@/lib/db', () => ({
@@ -53,15 +51,10 @@ vi.mock('@/lib/orchestrator', () => ({
   executeSingleAgent: mocks.executeSingleAgent,
 }))
 
-vi.mock('@/lib/services/agent-factory', () => ({
-  handleCreateAgent: mocks.handleCreateAgent,
-}))
-
 vi.mock('@/lib/services/chat-router', () => ({
   handleOrchestratorDecision: mocks.handleOrchestratorDecision,
   handleMentionAllDiscussion: mocks.handleMentionAllDiscussion,
   handleDirectAgentChat: mocks.handleDirectAgentChat,
-  isCreateAgentIntent: mocks.isCreateAgentIntent,
 }))
 
 vi.mock('@/lib/services/event-log', () => ({
@@ -122,11 +115,9 @@ beforeEach(() => {
     sendEvent: (event: unknown) => opts?.stream?.(event),
     flush: vi.fn().mockResolvedValue(undefined),
   }))
-  mocks.isCreateAgentIntent.mockReturnValue(false)
   mocks.handleOrchestratorDecision.mockResolvedValue(undefined)
   mocks.handleMentionAllDiscussion.mockResolvedValue(undefined)
   mocks.handleDirectAgentChat.mockResolvedValue(undefined)
-  mocks.handleCreateAgent.mockResolvedValue(undefined)
   mocks.executeSingleAgent.mockResolvedValue({ result: 'ok' })
 })
 

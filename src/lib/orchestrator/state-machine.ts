@@ -84,38 +84,6 @@ export function applyTransition(state: State, action: string): { ok: true; nextS
 }
 
 /**
- * P5 受控实验：状态机 off 开关的转移校验。
- * bypass=true（EXPERIMENT_STATE_MACHINE=off）时只关 enforcement 不关 trace：
- * - 表内 action → 表值（inTable:true）
- * - 旁路 action（NON_TRANSITIONING）→ 当前态（inTable:true，任意状态合法）
- * - 表外 action → 当前态（inTable:false，保持 state 不制造幻 phase）
- * inTable 标志供决策点区分 trace 的 applied（表外 no-op 是预期实验条件，不判非法）。
- * 非 bypass → 原 applyTransition 语义（纯函数，测试依赖）。
- */
-export function applyTransitionWithOverride(
-  state: State,
-  action: string,
-  bypass: boolean
-): { ok: true; nextState: State; inTable: boolean } | { ok: true; nextState: State } | { ok: false; reason: string } {
-  if (bypass) {
-    const row = TRANSITIONS[state]
-    if (row && Object.hasOwn(row, action)) {
-      return { ok: true, nextState: row[action as Action] as State, inTable: true }
-    }
-    if (NON_TRANSITIONING.has(action as Action)) {
-      return { ok: true, nextState: state, inTable: true }
-    }
-    return { ok: true, nextState: state, inTable: false }
-  }
-  return applyTransition(state, action)
-}
-
-/** P5 受控实验开关：`EXPERIMENT_STATE_MACHINE=off` 时状态机 enforcement 关闭 */
-export function isExperimentOff(): boolean {
-  return process.env.EXPERIMENT_STATE_MACHINE === 'off'
-}
-
-/**
  * idle→execute 确定性闸门（P2，已拍板决定 3）：跳步不是"LLM 说简单就简单"，
  * 是代码看任务数据决定——与 ISSUE-008（LLM 自证"验证过了"）同构，不可自证。
  * - 无任务：连"简单"都无从证明 → 拒绝跳步（须先对齐拆解）
@@ -125,20 +93,6 @@ export function isExperimentOff(): boolean {
 export function idleExecuteGate(taskCount: number, hasCodeTask: boolean): boolean {
   if (taskCount === 0) return false
   return !hasCodeTask
-}
-
-/** P9-乙 seqgate 开关：严格相等语义（spec F4），'1'/'true'/残留值一律不激活 */
-export function isSeqgateOn(): boolean {
-  return process.env.EXPERIMENT_SEQGATE === 'on'
-}
-
-/**
- * P9-乙 idle 过早 done 闸门（spec v3.1 靶点裁定）：66/77 缺边会话 = bypass 循环后
- * 从 idle 直接 done 收尾（taskCount 全 0）。判定信号 taskCount 由代码查库，不可 LLM 自证。
- * 拦截返回 true（调用方 redirect align_decompose，表内合法目标）；false = 放行。
- */
-export function idlePrematureDoneGate(state: State, action: string, taskCount: number): boolean {
-  return state === 'idle' && action === 'done' && taskCount === 0
 }
 
 /**
@@ -258,7 +212,7 @@ export async function transitionPhase(
     if (!base) return { ok: false, reason: 'session 不存在' }
     for (let attempt = 0; attempt < TRANSITION_CAS_RETRIES; attempt++) {
       const state = stateFromSession(base.phase, base.phaseStep)
-      const result = applyTransitionWithOverride(state, action, isExperimentOff())
+      const result = applyTransition(state, action)
       if (!result.ok) {
         console.warn(`[state-machine] transitionPhase 拒绝: ${result.reason}（不写库，避免 phase 越界）`)
         // ISSUE-025: 合法性翻转拒绝（决策点快照合法预记 applied:true，DB 状态已被并发改写）——
@@ -281,7 +235,7 @@ export async function transitionPhase(
             llmProposal: { action, reason: '代码驱动转移（不经决策点）' },
             corrections: [],
             validation: { passed: true, validator: 'transitionPhase' },
-            actualTransition: { from: state, to: result.nextState, action, applied: 'inTable' in result ? result.inTable : true, escalated: false },
+            actualTransition: { from: state, to: result.nextState, action, applied: true, escalated: false },
           }
           // 审查整改(生命周期⚠️Q3): append 整体再包一层 try/catch 双保险——即使 append 内部抛错
           // （如重试路径读库异常）也不把"phase 已写成功"误报为失败(redo 会据此 500)

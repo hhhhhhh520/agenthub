@@ -102,9 +102,8 @@ function makeTask(overrides: Record<string, unknown> = {}) {
   }
 }
 
-describe('§3.4 结构化监控接线（EXPERIMENT_STRUCTURED_MONITOR）', () => {
+describe('§3.4 结构化监控接线（常驻启用）', () => {
   let warnSpy: ReturnType<typeof vi.spyOn>
-  const prevEnv = process.env.EXPERIMENT_STRUCTURED_MONITOR
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -118,8 +117,6 @@ describe('§3.4 结构化监控接线（EXPERIMENT_STRUCTURED_MONITOR）', () =>
 
   afterEach(() => {
     warnSpy.mockRestore()
-    if (prevEnv === undefined) delete process.env.EXPERIMENT_STRUCTURED_MONITOR
-    else process.env.EXPERIMENT_STRUCTURED_MONITOR = prevEnv
   })
 
   async function runHandleExecution() {
@@ -133,55 +130,7 @@ describe('§3.4 结构化监控接线（EXPERIMENT_STRUCTURED_MONITOR）', () =>
     return { handleExecution, task }
   }
 
-  it('on + S1 命中（声明文件零变更）→ 结构化纠偏，LLM 不跑（降级第二道）', async () => {
-    process.env.EXPERIMENT_STRUCTURED_MONITOR = 'on'
-    const { handleExecution } = await runHandleExecution()
-    // batch diff 非空但不含声明文件 → S1 命中
-    mocks.mockGetChangedFiles.mockReturnValue(['src/lib/other.ts'])
-    mocks.mockExecuteSingleAgent.mockResolvedValue({ result: '{"needsCorrection":false}' })
-
-    const sendEvent = vi.fn()
-    await handleExecution('test', 'sess-1', AGENTS, sendEvent)
-
-    // LLM 审查不跑（结构化 correction 短路）
-    expect(mocks.mockExecuteSingleAgent).not.toHaveBeenCalled()
-    // 纠偏走统一入口：invalidateCliSession 条件写 expectedFrom='completed'（变异锚点）
-    const invalidateWrite = mocks.mockTaskUpdateMany.mock.calls.find(c => c[0].data?.status === 'pending')
-    expect(invalidateWrite).toBeTruthy()
-    expect(invalidateWrite![0].where).toEqual({ id: 'task-1', status: { in: ['completed'] } })
-    // on 臂信号命中同样记 monitor 埋点（纠偏 trace 以其基串继续，反事实样本两臂同构）
-    const monitorWrite = mocks.mockTaskUpdateMany.mock.calls.find(
-      c => typeof c[0].data?.trace === 'string' && c[0].data.trace.includes('"event":"monitor"')
-    )
-    expect(monitorWrite).toBeTruthy()
-    // 纠偏消息可见
-    expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'text', content: expect.stringContaining('纠偏') }))
-  })
-
-  it('on + 结构化 pass + LLM needsCorrection → LLM 第二道照常触发纠偏（漏检率数据面）', async () => {
-    process.env.EXPERIMENT_STRUCTURED_MONITOR = 'on'
-    const { handleExecution } = await runHandleExecution()
-    // 声明文件有变更 → S1 pass；无 outputSchema → S2 pass
-    mocks.mockGetChangedFiles.mockReturnValue(['src/app/page.tsx'])
-    // 第 1 次 LLM 判纠偏 → 重跑后第 2 次 LLM 判通过（避免纠偏循环跑满）
-    mocks.mockExecuteSingleAgent
-      .mockResolvedValueOnce({ result: JSON.stringify({ needsCorrection: true, correctionNote: '缺少错误处理' }) })
-      .mockResolvedValue({ result: JSON.stringify({ needsCorrection: false }) })
-
-    const sendEvent = vi.fn()
-    await handleExecution('test', 'sess-1', AGENTS, sendEvent)
-
-    // LLM 第二道跑了：初跑监控 1 次 + 纠偏重跑后监控 1 次 = 恰 2 次
-    expect(mocks.mockExecuteSingleAgent).toHaveBeenCalledTimes(2)
-    // 纠偏照常触发（LLM 驱动）
-    const invalidateWrite = mocks.mockTaskUpdateMany.mock.calls.find(c => c[0].data?.status === 'pending')
-    expect(invalidateWrite).toBeTruthy()
-    expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('缺少错误处理') }))
-  })
-
-  it('未设（转正后生产默认）+ S1 命中 → 结构化纠偏（LLM 短路）+ monitor 埋点照记', async () => {
-    // 转正（roadmap v12）：未设 = 结构化先行，S1 命中即纠偏——与 on 臂同语义
-    delete process.env.EXPERIMENT_STRUCTURED_MONITOR
+  it('S1 命中（声明文件零变更）→ 结构化纠偏，LLM 不跑 + monitor 埋点照记', async () => {
     const { handleExecution } = await runHandleExecution()
     mocks.mockGetChangedFiles.mockReturnValue(['src/lib/other.ts'])
     mocks.mockExecuteSingleAgent.mockResolvedValue({ result: '{"needsCorrection":false}' })
@@ -191,11 +140,11 @@ describe('§3.4 结构化监控接线（EXPERIMENT_STRUCTURED_MONITOR）', () =>
 
     // LLM 审查不跑（结构化 correction 短路）
     expect(mocks.mockExecuteSingleAgent).not.toHaveBeenCalled()
-    // 结构化纠偏走统一入口
+    // 纠偏走统一入口：invalidateCliSession 条件写 expectedFrom='completed'
     const invalidateWrite = mocks.mockTaskUpdateMany.mock.calls.find(c => c[0].data?.status === 'pending')
     expect(invalidateWrite).toBeTruthy()
     expect(invalidateWrite![0].where).toEqual({ id: 'task-1', status: { in: ['completed'] } })
-    // 信号埋点：monitor trace 事件照记（反事实样本两臂同构语义保留）
+    // 信号埋点：monitor trace 事件照记（基串必须含 success 事件）
     const monitorWrite = mocks.mockTaskUpdateMany.mock.calls.find(
       c => typeof c[0].data?.trace === 'string' && c[0].data.trace.includes('"event":"monitor"')
     )
@@ -204,30 +153,23 @@ describe('§3.4 结构化监控接线（EXPERIMENT_STRUCTURED_MONITOR）', () =>
     const traceArr = JSON.parse(monitorWrite![0].data.trace)
     expect(traceArr.at(-1).event).toBe('monitor')
     expect(traceArr.at(-1).message).toContain('src/app/page.tsx')
-    // 审查收编（⚠️-1 变异锚点）：埋点基串必须是 B2 落库的 successTrace——
-    // 退化为内存过期 trace（缺 success 事件）时此断言红
-    expect(traceArr.some(e => e.event === 'success')).toBe(true)
+    expect(traceArr.some((e: { event: string }) => e.event === 'success')).toBe(true)
+    expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'text', content: expect.stringContaining('纠偏') }))
   })
 
-  it("显式 'off'（逃生门）+ S1 命中 + LLM pass → 不纠偏（转正前旧行为可达），信号仍记 monitor trace", async () => {
-    process.env.EXPERIMENT_STRUCTURED_MONITOR = 'off'
+  it('结构化 pass + LLM needsCorrection → LLM 第二道照常触发纠偏', async () => {
     const { handleExecution } = await runHandleExecution()
-    mocks.mockGetChangedFiles.mockReturnValue(['src/lib/other.ts'])
-    mocks.mockExecuteSingleAgent.mockResolvedValue({ result: '{"needsCorrection":false}' })
+    mocks.mockGetChangedFiles.mockReturnValue(['src/app/page.tsx'])
+    mocks.mockExecuteSingleAgent
+      .mockResolvedValueOnce({ result: JSON.stringify({ needsCorrection: true, correctionNote: '缺少错误处理' }) })
+      .mockResolvedValue({ result: JSON.stringify({ needsCorrection: false }) })
 
     const sendEvent = vi.fn()
     await handleExecution('test', 'sess-1', AGENTS, sendEvent)
 
-    // LLM 照跑（旧行为：结构化信号只记录不参与判定）
-    expect(mocks.mockExecuteSingleAgent).toHaveBeenCalledTimes(1)
-    // 不纠偏
+    expect(mocks.mockExecuteSingleAgent).toHaveBeenCalledTimes(2)
     const invalidateWrite = mocks.mockTaskUpdateMany.mock.calls.find(c => c[0].data?.status === 'pending')
-    expect(invalidateWrite).toBeUndefined()
-    // 信号埋点照记（条件写 where status=completed）
-    const monitorWrite = mocks.mockTaskUpdateMany.mock.calls.find(
-      c => typeof c[0].data?.trace === 'string' && c[0].data.trace.includes('"event":"monitor"')
-    )
-    expect(monitorWrite).toBeTruthy()
-    expect(monitorWrite![0].where).toEqual({ id: 'task-1', status: 'completed' })
+    expect(invalidateWrite).toBeTruthy()
+    expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining('缺少错误处理') }))
   })
 })

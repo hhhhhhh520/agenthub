@@ -106,7 +106,6 @@ function makeTask(overrides: Record<string, unknown> = {}) {
 
 describe('监控 prompt 审计诚实性（audit.declared = 真实交集）', () => {
   let warnSpy: ReturnType<typeof vi.spyOn>
-  const prevEnv = process.env.EXPERIMENT_STRUCTURED_MONITOR
   // fs 隔离：projectDir 用临时目录——共享目录已不再自动删除，但仍避免测试写入真实 cwd
   let tmpDir: string
 
@@ -124,14 +123,11 @@ describe('监控 prompt 审计诚实性（audit.declared = 真实交集）', () 
   afterEach(() => {
     warnSpy.mockRestore()
     rmSync(tmpDir, { recursive: true, force: true })
-    if (prevEnv === undefined) delete process.env.EXPERIMENT_STRUCTURED_MONITOR
-    else process.env.EXPERIMENT_STRUCTURED_MONITOR = prevEnv
   })
 
-  async function runGhostScenario(changedFiles: string[]) {
-    process.env.EXPERIMENT_STRUCTURED_MONITOR = 'off' // LLM 审照跑臂（转正后生产默认=结构化先行，本用例测 LLM prompt 需显式 off）
+  async function runScenario(changedFiles: string[], declaredFiles = '["src/app/page.tsx"]') {
     const { handleExecution } = await import('@/lib/services/execution')
-    mocks.mockTaskFindMany.mockResolvedValue([makeTask()])
+    mocks.mockTaskFindMany.mockResolvedValue([makeTask({ declaredFiles })])
     mocks.mockExecuteTaskBatch.mockResolvedValue({
       results: new Map([['task-1', { result: 'R', sessionId: 'cli-1' }]]),
       failedTaskIds: [],
@@ -143,39 +139,27 @@ describe('监控 prompt 审计诚实性（audit.declared = 真实交集）', () 
     return mocks.mockBuildMonitoringPrompt.mock.calls[0][3] as { declared: string[]; undeclared: string[] }
   }
 
-  it('ghost 场景（声明文件未动，只写杂散文件）→ audit.declared 为空，undeclared 如实上报', async () => {
-    const audit = await runGhostScenario(['src/lib/other.ts'])
+  it('存在未声明文件且部分命中声明文件 → audit.declared 仅含交集，undeclared 如实上报', async () => {
+    const audit = await runScenario(['src/app/page.tsx', 'src/lib/other.ts'], '["src/app/page.tsx","src/app/layout.tsx"]')
     // 共享 projectDir 不再自动清理；批次级未声明文件必须如实喂给审查，不能谎报为空
     expect(audit.undeclared).toEqual(['src/lib/other.ts'])
-    expect(audit.declared).toEqual([])
+    expect(audit.declared).toEqual(['src/app/page.tsx'])
   })
 
   it('命中场景（声明文件确实修改）→ audit.declared 为真实交集', async () => {
-    const audit = await runGhostScenario(['src/app/page.tsx'])
+    const audit = await runScenario(['src/app/page.tsx'])
     expect(audit.declared).toEqual(['src/app/page.tsx'])
     expect(audit.undeclared).toEqual([])
   })
 
   it('执行层把 projectRoot 透传给 monitor prompt 第 6 参（projectDir 语义锚点）', async () => {
-    await runGhostScenario(['src/app/page.tsx'])
+    await runScenario(['src/app/page.tsx'])
     expect(mocks.mockBuildMonitoringPrompt.mock.calls[0][5]).toBe(tmpDir)
   })
 
-  it('部分命中（声明 2 文件只动了 1 个）→ audit.declared 只含真实触达的', async () => {
-    const { handleExecution } = await import('@/lib/services/execution')
-    delete process.env.EXPERIMENT_STRUCTURED_MONITOR
-    mocks.mockTaskFindMany.mockResolvedValue([
-      makeTask({ declaredFiles: '["src/app/page.tsx","src/app/layout.tsx"]' }),
-    ])
-    mocks.mockExecuteTaskBatch.mockResolvedValue({
-      results: new Map([['task-1', { result: 'R', sessionId: 'cli-1' }]]),
-      failedTaskIds: [],
-    })
-    mocks.mockGetChangedFiles.mockReturnValue(['src/app/page.tsx'])
-    mocks.mockExecuteSingleAgent.mockResolvedValue({ result: '{"needsCorrection":false}' })
-    await handleExecution('test', 'sess-1', AGENTS, vi.fn())
-    expect(mocks.mockBuildMonitoringPrompt).toHaveBeenCalled()
-    const audit = mocks.mockBuildMonitoringPrompt.mock.calls[0][3] as { declared: string[] }
+  it('部分命中（声明 2 文件只动了 1 个 + 1 个未声明）→ audit.declared 只含真实触达的，undeclared 如实上报', async () => {
+    const audit = await runScenario(['src/app/page.tsx', 'src/lib/other.ts'], '["src/app/page.tsx","src/app/layout.tsx"]')
     expect(audit.declared).toEqual(['src/app/page.tsx'])
+    expect(audit.undeclared).toEqual(['src/lib/other.ts'])
   })
 })

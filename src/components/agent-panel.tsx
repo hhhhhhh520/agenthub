@@ -135,11 +135,16 @@ export function AgentPanel({
     const targetSessionId = sessionId
     setAgentsLoading(true)
     try {
-      const res = await fetch(`/api/sessions/${targetSessionId}/agents`, { signal: controller.signal })
+      const res = await fetch(`/api/sessions/${targetSessionId}/members`, { signal: controller.signal })
       if (!res.ok) throw new Error(`${res.status}`)
-      const sessionAgents = await res.json()
+      const members = await res.json()
       if (controller.signal.aborted || sessionIdRef.current !== targetSessionId) return
-      if (Array.isArray(sessionAgents) && sessionAgents.length > 0) {
+      const sessionAgents: Agent[] = Array.isArray(members)
+        ? members
+            .filter((m: { agent?: Agent | null }) => Boolean(m?.agent))
+            .map((m: { status?: string; agent: Agent }) => ({ ...m.agent, status: m.status || 'idle' }))
+        : []
+      if (sessionAgents.length > 0) {
         setAgents(sessionAgents.map((a: Agent) => ({ ...a, parsedCapabilities: parseCaps(a.capabilities) })))
       } else {
         // Session has no agent members — fall back to global agent list

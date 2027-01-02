@@ -1,6 +1,6 @@
 # 测试地图
 
-> 基线（2026-12-31）：**214 个测试文件（212 passed / 2 skipped）/ 1,927 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
+> 基线（2027-01-01）：**209 个测试文件（207 passed / 2 skipped）/ 1,847 passed / 4 skipped**。根 `npm test` = `vitest run --coverage`，只收 `tests/**/*.test.ts`。
 >
 > 目标：知道“改哪块，跑哪组”，而不是每次全量盲跑。
 
@@ -18,7 +18,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - 根配置：[`vitest.config.ts`](../vitest.config.ts)；`@` 指向 `src/`。
 - 测试在 Windows 假设下编写（进程信号、路径、opencode 虚拟路径、元字符目录名）；CI 跑 `windows-latest`。
 - 覆盖率门槛：lines 70 / branches 60 / functions 65 / statements 70。
-- `experiments/p5` **不在**根 `npm test` 内；它有自己的 [`vitest.config.ts`](../experiments/p5/vitest.config.ts)、独立 DB（`p5.db`）和 35 分钟级 timeout。跑它必须带 `--config experiments/p5/vitest.config.ts`。
+- P5 消融实验装置（原 `experiments/p5/`）已归档至 Git 标签 `archive/p5-ablation-experiments` 并移出主干。
 
 ---
 
@@ -39,7 +39,7 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `decision-trace.test.ts`
 - `execution-audit.test.ts`、`execution-edge-cases.test.ts`、`execution-trace.test.ts`
 - `e2e-contract.test.ts`、`task-result-persistence.test.ts`
-- `review.test.ts`、`review-extended.test.ts`
+- `review-extended.test.ts`
 - `scheduler.test.ts`、`prompts.test.ts`、`context-builder.test.ts`
 - `reconcile.test.ts`、`startup-reconcile.test.ts`、`chat-recovery-route.test.ts`
 - `session-lock.test.ts`、`chat-lock-release.test.ts`、`session-stop-delete.test.ts`
@@ -83,7 +83,6 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `sensitive-paths.test.ts`、`wave0-archaeology-fixes.test.ts`
 - `structured-monitor.test.ts`、`structured-monitor-wiring.test.ts`、`monitoring-prompt-audit.test.ts`
 - `schema-validator.test.ts`
-- `preflight-verify.test.ts`、`preflight-wiring.test.ts`
 - `attachments-path-guard.test.ts`、`path-safety.test.ts`
 - `execution-audit.test.ts`（也属 core-flow）
 
@@ -120,7 +119,6 @@ npm run test:e2e                         # Playwright UI E2E（e2e/app.spec.ts�
 - `architecture-phase-guard.test.ts`、`architecture-cohesion-coupling.test.ts`、`ci-coverage-gate.test.ts`
 - `api-safety.test.ts`、`http-error.test.ts`、`url-safety.test.ts`、`utils.test.ts`
 - `team-access-auth.test.ts`、`team-config.test.ts`、`team-webhook.test.ts` — 小团队内网共用三件套：`AGENTHUB_ACCESS_TOKEN` / `AGENTHUB_READONLY_TOKEN` 门禁与 HttpOnly 签名 Cookie、无密钥 `.agenthub/team-config.json` 导出导入、飞书/钉钉/Slack/通用 HMAC 签名 Webhook 与 SSRF 护栏
-- `p5-config.test.ts`（只校验实验配置，不跑 p5 harness）
 
 ### u14（隔离工作区 / 审查恢复）
 
@@ -163,12 +161,6 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 - `process-tree.test.ts` — Windows 父树遍历、task 级残留清理、短通用 taskId 不误匹配、保护当前进程及祖先进程链
 - `acp-real-smoke.test.ts` / `acp-real-mcp.test.ts` — 可选真实助手冒烟（默认 skip，需 `AGENTHUB_ACP_REAL=1`）
 
-### experiments（独立实验，不在 npm test）
-
-- `experiments/p5/`：P5/P6/P9 实验装置；独立 vitest config、独立 `p5.db`、真实 LLM run。
-- 根 `npm test` 不会收这里的文件；从根直接跑 p5 文件会报 “No test files found”。
-- 只在做实验/复核报告时运行，不要把 p5 结果当生产回归。
-
 ### e2e（独立 Playwright）
 
 - `e2e/app.spec.ts`，`npm run test:e2e`。
@@ -199,4 +191,3 @@ U14 默认开启；这些测试用临时目录 + 真实 git，不启动真实 CL
 - 适配器/进程测试优先 mock 或本地脚本，**不要把真实 LLM 调用塞进 `npm test`**；真实 CLI 验证放手工/golden path。
 - 涉及 Task 状态写入的测试，要断言 `updateMany` 的 `where.status` 形状（防转发 shim 剥掉前置条件）。
 - 涉及 `phase` 写入的测试，必须走 `transitionPhase`；架构守卫会拦截散点写入。
-- 实验测试放 `experiments/p5/`，并同步扩它的 `include`；不要混进根测试。

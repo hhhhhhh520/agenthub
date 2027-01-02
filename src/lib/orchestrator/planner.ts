@@ -1,9 +1,8 @@
 /**
- * Orchestrator decision making, scene/role generation, task decomposition,
- * and Markdown plan formatting.
+ * Orchestrator decision making, task decomposition, and Markdown plan formatting.
  */
 import { parseJSON } from '@/lib/contracts/json-extract'
-import { SCENE_ANALYSIS_PROMPT, ROLE_GENERATION_PROMPT, TASK_DECOMPOSITION_PROMPT, ORCHESTRATOR_DECISION_PROMPT } from './prompts'
+import { TASK_DECOMPOSITION_PROMPT, ORCHESTRATOR_DECISION_PROMPT } from './prompts'
 import { topologicalSort, type ScheduledTask } from './scheduler'
 import { ANALYSIS_WORKDIR, getOrchestratorAgent, callDecisionLLMIfConfigured, callLLM } from './llm-gateway'
 import { executeSingleAgent } from './agent-executor'
@@ -31,14 +30,6 @@ function normalizeDecision(raw: Partial<OrchestratorDecision>): OrchestratorDeci
     message: raw.message || '',
     reason: raw.reason || '模型未提供原因',
   }
-}
-
-export async function analyzeScene(
-  userMessage: string,
-  chatSessionId?: string,
-): Promise<{ type: string; complexity: string; description: string }> {
-  const response = await callLLM(SCENE_ANALYSIS_PROMPT, userMessage, chatSessionId)
-  return parseJSON(response, ['type', 'complexity', 'description'])
 }
 
 export async function getOrchestratorDecision(
@@ -90,17 +81,6 @@ ${context}
   )
 
   return { decision: normalizeDecision(parseJSON(response, ['action'])), sessionId }
-}
-
-export async function generateRoles(
-  taskType: string,
-  taskDescription: string,
-  chatSessionId?: string,
-): Promise<Array<{ name: string; expertise: string; systemPrompt: string; platform: string }>> {
-  const response = await callLLM(ROLE_GENERATION_PROMPT, `任务类型：${taskType}\n任务描述：${taskDescription}`, chatSessionId)
-  const parsed = parseJSON<{ agents: Array<{ name: string; expertise: string; systemPrompt: string; platform: string }> }>(response, ['agents'])
-  if (!parsed.agents || parsed.agents.length === 0) throw new Error('generateRoles returned empty agents list')
-  return parsed.agents
 }
 
 export async function decomposeTasks(

@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // --- Mocks ---
-const { mockEnsureOrchestratorAgent, mockGetOrchestratorConfig, mockAgentFindFirst, mockSessionMemberUpdateMany, mockAgentFindById } = vi.hoisted(() => ({
+const { mockEnsureOrchestratorAgent, mockGetOrchestratorConfig, mockAgentFindFirst, mockSessionMemberUpdateMany } = vi.hoisted(() => ({
   mockEnsureOrchestratorAgent: vi.fn().mockResolvedValue(undefined),
   mockGetOrchestratorConfig: vi.fn().mockResolvedValue({ apiKey: 'sk', model: 'test', baseUrl: '' }),
   mockAgentFindFirst: vi.fn().mockResolvedValue({ id: 'orch-1', platform: 'claude-code', model: 'test', baseUrl: '', apiKey: 'sk' }),
   mockSessionMemberUpdateMany: vi.fn(),
-  mockAgentFindById: vi.fn(),
 }))
 
 vi.mock('@/lib/app-config', () => ({
@@ -50,9 +49,7 @@ import {
   getOrchestratorAgent,
   callLLMForAnalysis,
   parseJSON,
-  analyzeScene,
   getOrchestratorDecision,
-  generateRoles,
   decomposeTasks,
   executeSingleAgent,
   executeTaskBatch,
@@ -146,17 +143,6 @@ describe('parseJSON', () => {
   })
 })
 
-describe('analyzeScene', () => {
-  it('calls LLM and parses response', async () => {
-    mockAdapterSend.mockImplementation(async function* () {
-      yield { type: 'text', content: JSON.stringify({ type: 'code', complexity: 'simple', description: 'build a todo app' }) }
-    })
-    const result = await analyzeScene('build a todo app')
-    expect(result.type).toBe('code')
-    expect(result.complexity).toBe('simple')
-  })
-})
-
 describe('getOrchestratorDecision', () => {
   it('calls LLM and parses decision', async () => {
     mockAdapterSend.mockImplementation(async function* () {
@@ -180,24 +166,6 @@ describe('getOrchestratorDecision', () => {
       yield { type: 'text', content: JSON.stringify({ action: 'not-an-action' }) }
     })
     await expect(getOrchestratorDecision('hello', [], 'context')).rejects.toThrow('Invalid orchestrator action')
-  })
-})
-
-describe('generateRoles', () => {
-  it('calls LLM and parses agents list', async () => {
-    mockAdapterSend.mockImplementation(async function* () {
-      yield { type: 'text', content: JSON.stringify({ agents: [{ name: 'PM', expertise: 'product', systemPrompt: 'you are PM', platform: 'claude-code' }] }) }
-    })
-    const result = await generateRoles('code', 'build a todo app')
-    expect(result).toHaveLength(1)
-    expect(result[0].name).toBe('PM')
-  })
-
-  it('throws when agents list is empty', async () => {
-    mockAdapterSend.mockImplementation(async function* () {
-      yield { type: 'text', content: JSON.stringify({ agents: [] }) }
-    })
-    await expect(generateRoles('code', 'task')).rejects.toThrow('empty agents list')
   })
 })
 

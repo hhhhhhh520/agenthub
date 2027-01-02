@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // --- Mocks ---
 // P4 T1: transitionPhase 补记代码驱动转移 -> appendDecisionTrace 用 session.updateMany,加 mock
@@ -20,10 +20,6 @@ import {
   canonicalCorrect,
   transitionPhase,
   idleExecuteGate,
-  applyTransitionWithOverride,
-  isExperimentOff,
-  isSeqgateOn,
-  idlePrematureDoneGate,
   STATE_PHASE,
   type State,
 } from '@/lib/orchestrator/state-machine'
@@ -321,104 +317,5 @@ describe('idleExecuteGate (P2 idle→execute 确定性闸门)', () => {
   it('有任务且全非代码 -> 允许简单任务跳步', () => {
     expect(idleExecuteGate(1, false)).toBe(true)
     expect(idleExecuteGate(5, false)).toBe(true)
-  })
-})
-
-describe('P5: applyTransitionWithOverride（状态机 off 开关）', () => {
-  it('bypass + 表内 action → 表值 + inTable:true', () => {
-    expect(applyTransitionWithOverride('idle', 'execute', true)).toEqual({ ok: true, nextState: 'exec', inTable: true })
-  })
-  it('bypass + 旁路 action → 当前态 + inTable:true（任意状态合法）', () => {
-    expect(applyTransitionWithOverride('idle', 'self', true)).toEqual({ ok: true, nextState: 'idle', inTable: true })
-  })
-  it('bypass + 表外 action → 当前态 + inTable:false（无幻 phase）', () => {
-    expect(applyTransitionWithOverride('idle', 'align_qa', true)).toEqual({ ok: true, nextState: 'idle', inTable: false })
-  })
-  it('非 bypass → 与 applyTransition 完全一致', () => {
-    expect(applyTransitionWithOverride('idle', 'execute', false)).toEqual(applyTransition('idle', 'execute'))
-    expect(applyTransitionWithOverride('idle', 'align_qa', false)).toEqual(applyTransition('idle', 'align_qa'))
-  })
-  it('isExperimentOff: off 时 true / 缺省时 false', () => {
-    const prev = process.env.EXPERIMENT_STATE_MACHINE
-    try {
-      process.env.EXPERIMENT_STATE_MACHINE = 'off'
-      expect(isExperimentOff()).toBe(true)
-      delete process.env.EXPERIMENT_STATE_MACHINE
-      expect(isExperimentOff()).toBe(false)
-    } finally {
-      // 断言失败也恢复 env，防 'off' 残留污染后续测试（审查整改：try/finally）
-      if (prev === undefined) delete process.env.EXPERIMENT_STATE_MACHINE
-      else process.env.EXPERIMENT_STATE_MACHINE = prev
-    }
-  })
-  it('off 接线：transitionPhase 表外 action 不再 fail-closed（写当前态 + ok:true，无幻 phase）', async () => {
-    const prev = process.env.EXPERIMENT_STATE_MACHINE
-    try {
-      process.env.EXPERIMENT_STATE_MACHINE = 'off'
-      // align_pm + execute：转移表非法（applyTransition fail-closed）→ bypass 下变 ok:true + 当前态
-      mockSessionFindUnique.mockResolvedValue({ phase: 'alignment', phaseStep: 'pm_confirm', decisionTrace: '[]' })
-      const r = await transitionPhase('s1', 'execute')
-      expect(r.ok).toBe(true)
-      if (r.ok) expect(r.nextState).toBe('align_pm') // 表外 → 当前态，不制造幻 phase
-      expect(mockSessionUpdate).not.toHaveBeenCalled()
-      expect(mockSessionUpdateMany).toHaveBeenCalledWith({
-        where: { id: 's1', phase: 'alignment', phaseStep: 'pm_confirm' },
-        data: STATE_PHASE.align_pm,
-      })
-    } finally {
-      if (prev === undefined) delete process.env.EXPERIMENT_STATE_MACHINE
-      else process.env.EXPERIMENT_STATE_MACHINE = prev
-    }
-  })
-  it('P6 A0: transitionPhase 补记 OFF 表外 self-edge 记 applied:false', async () => {
-    const prev = process.env.EXPERIMENT_STATE_MACHINE
-    process.env.EXPERIMENT_STATE_MACHINE = 'off'
-    try {
-      // 隔离本用例的 updateMany 调用历史：全文件跑时前面测试（代码驱动转移 applied:true）也写过 trace,
-      // find 会命中旧调用导致误判——mockClear 后只剩本用例自生的调用
-      mockSessionUpdateMany.mockClear()
-      mockSessionFindUnique.mockResolvedValue({ id: 's1', phase: 'idle', phaseStep: '', decisionTrace: '[]' })
-      await transitionPhase('s1', 'align_qa')  // idle→align_qa 表外
-      const traceCall = mockSessionUpdateMany.mock.calls.find(c => c[0].data?.decisionTrace)
-      const entry = JSON.parse(traceCall![0].data.decisionTrace)
-      expect(entry[0].actualTransition.applied).toBe(false)
-    } finally { if (prev === undefined) delete process.env.EXPERIMENT_STATE_MACHINE; else process.env.EXPERIMENT_STATE_MACHINE = prev }
-  })
-})
-
-describe('P9-乙 idlePrematureDoneGate', () => {
-  afterEach(() => { delete process.env.EXPERIMENT_SEQGATE })
-
-  it('idle+done+零任务 → 拦截', () => {
-    expect(idlePrematureDoneGate('idle', 'done', 0)).toBe(true)
-  })
-  it('idle+done+有任务 → 放行（合法性交还转移表）', () => {
-    expect(idlePrematureDoneGate('idle', 'done', 2)).toBe(false)
-  })
-  it('非 idle 态的 done → 放行', () => {
-    expect(idlePrematureDoneGate('exec', 'done', 0)).toBe(false)
-    expect(idlePrematureDoneGate('align_pm', 'done', 0)).toBe(false)
-  })
-  it('idle 态非 done action → 放行', () => {
-    expect(idlePrematureDoneGate('idle', 'execute', 0)).toBe(false)
-    expect(idlePrematureDoneGate('idle', 'self', 0)).toBe(false)
-  })
-})
-
-describe('P9-乙 EXPERIMENT_SEQGATE 严格相等语义（F4）', () => {
-  afterEach(() => { delete process.env.EXPERIMENT_SEQGATE })
-  it("仅 'on' 激活", () => {
-    process.env.EXPERIMENT_SEQGATE = 'on'
-    expect(isSeqgateOn()).toBe(true)
-  })
-  it("真值字符串 '1'/'true'/'ON'/空串 均不激活（防残留值 fail-unsafe）", () => {
-    for (const v of ['1', 'true', 'ON', '']) {
-      process.env.EXPERIMENT_SEQGATE = v
-      expect(isSeqgateOn()).toBe(false)
-    }
-  })
-  it('未设 → 不激活（生产行为不变）', () => {
-    delete process.env.EXPERIMENT_SEQGATE
-    expect(isSeqgateOn()).toBe(false)
   })
 })

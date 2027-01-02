@@ -351,7 +351,7 @@ describe('UI de-AI-slop & icon hygiene guards', () => {
     expect(dialog).not.toContain('/api/sessions/recommend-agents')
     expect(dialog).toContain('DEFAULT_CORE_ROLE_NAMES')
 
-    const sidebar = read('src/components-v2/app-sidebar.tsx')
+    const sidebar = read('src/components/app-sidebar.tsx')
     expect(sidebar).not.toContain('href: "/projects"')
   })
 })
