@@ -233,10 +233,13 @@ export async function runIndependentCodeReview(
         model: orch.model || undefined,
         baseUrl: orch.baseUrl || undefined,
         apiKey: orch.apiKey || undefined,
-        // Always fresh session + strictly read-only tools + default permissionMode
+        // Always fresh session + strictly read-only tools + headless permissionMode
+        // (undefined auto-rejects interactive asks instead of hanging on empty onChunk)
+        // and zero MCP servers (prevents write-capable agenthub/external MCP access).
         sessionId: undefined,
         tools: READ_ONLY_REVIEW_TOOLS,
-        permissionMode: 'default',
+        permissionMode: undefined,
+        disableMcp: true,
         workDir: input.workDir,
         timeoutMs: TIMEOUT.MONITORING,
         rawSystemPrompt: true,

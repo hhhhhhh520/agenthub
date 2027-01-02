@@ -14,7 +14,9 @@ export function proxy(request: NextRequest) {
   })
 
   if (!decision.enabled) {
-    return NextResponse.next()
+    const requestHeaders = new Headers(request.headers)
+    requestHeaders.delete('x-agenthub-access-role')
+    return NextResponse.next({ request: { headers: requestHeaders } })
   }
 
   if (!decision.allowed) {
@@ -30,7 +32,9 @@ export function proxy(request: NextRequest) {
     )
   }
 
-  const response = NextResponse.next()
+  const requestHeaders = new Headers(request.headers)
+  requestHeaders.set('x-agenthub-access-role', decision.role)
+  const response = NextResponse.next({ request: { headers: requestHeaders } })
   response.headers.set('x-agenthub-access-role', decision.role)
   return response
 }

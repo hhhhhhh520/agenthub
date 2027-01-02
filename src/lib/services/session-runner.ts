@@ -9,8 +9,9 @@
  *   `releaseLock()` in `finally` even if the client disconnects, times out, or
  *   reloads mid-run.
  */
-import { clearSessionCancel, isSessionCancelled } from '@/lib/cancellation'
+import { clearSessionCancel, isSessionCancelled, pruneIdleCancelSignal } from '@/lib/cancellation'
 import { isSessionDeleting } from '@/lib/session-lifecycle'
+import { isSessionLocked } from '@/lib/session-lock'
 import { processRegistry } from '@/lib/adapter/process-registry'
 import { createEventLogger, type EventLogger } from './event-log'
 import { sessionEventBus, type SessionBusEvent } from './session-event-bus'
@@ -135,14 +136,17 @@ export function startSessionRun(params: StartSessionRunParams): SessionRunHandle
       resolveBeforeLockRelease()
       releaseLock()
       // If a /stop returned 202 while an acceptance command or long cleanup was finishing,
-      // clear the sticky cancel flag once this run exits cleanly with no lingering processes
-      // and no concurrent DELETE in flight, so the session does not stay bricked with 409.
-      if (
-        isSessionCancelled(sessionId)
+      // clear the sticky cancel flag ONLY once the session lock is genuinely idle (no queued
+      // waiter took ownership via releaseLock handoff), no processes linger, and no DELETE is active.
+      const fullyIdle = !isSessionLocked(sessionId)
         && !isSessionDeleting(sessionId)
         && !processRegistry?.hasTrackedProcessByOwnerSession?.(sessionId)
-      ) {
-        clearSessionCancel(sessionId)
+      if (fullyIdle) {
+        if (isSessionCancelled(sessionId)) {
+          clearSessionCancel(sessionId)
+        } else {
+          pruneIdleCancelSignal(sessionId)
+        }
       }
     }
   })()

@@ -36,6 +36,15 @@ export async function POST(request: Request) {
       select: { apiKey: true, model: true, baseUrl: true },
     })
     if (orch?.apiKey) {
+      const savedBaseUrl = (orch.baseUrl || '').trim().replace(/\/+$/, '')
+      const requestedBaseUrl = baseUrl.replace(/\/+$/, '')
+      // Never send persisted secret API key to an unverified custom baseUrl.
+      if (requestedBaseUrl && requestedBaseUrl !== savedBaseUrl) {
+        return NextResponse.json(
+          { success: false, error: '修改接口地址时请重新填写 API Key，不能将已保存密钥发往新地址' },
+          { status: 400 },
+        )
+      }
       apiKey = orch.apiKey
       if (!model && orch.model) model = orch.model
       if (!baseUrl && orch.baseUrl) baseUrl = orch.baseUrl

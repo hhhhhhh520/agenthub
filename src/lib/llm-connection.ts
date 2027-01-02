@@ -87,6 +87,7 @@ export async function testLLMConnection(config: DraftLLMConfig): Promise<string>
   const res = await fetch(url, {
     method: 'POST',
     headers,
+    redirect: 'error',
     body: JSON.stringify({
       model,
       max_tokens: 16,

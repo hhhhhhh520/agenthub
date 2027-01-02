@@ -167,7 +167,7 @@ export class AcpAdapter implements AgentAdapter {
 
     try {
       this.effectiveRegistryKey = processRegistry.registerExternal(baseKey, child, processConfig, {
-        cancel: () => this.cancelByProtocol(),
+        cancel: () => { if (!this.closing) this.disposed = true; return this.cancelByProtocol() },
         permission: (requestId, result) => this.resolvePermission(requestId, result),
       })
 
@@ -394,7 +394,7 @@ export class AcpAdapter implements AgentAdapter {
     let confirmed = false
     try {
       confirmed = await processRegistry.terminateUnregistered(baseKey, child, processConfig, {
-        cancel: () => this.cancelByProtocol(),
+        cancel: () => { if (!this.closing) this.disposed = true; return this.cancelByProtocol() },
         permission: (requestId, result) => this.resolvePermission(requestId, result),
       })
     } catch (err) {

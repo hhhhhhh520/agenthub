@@ -663,6 +663,7 @@ export async function processBatchReviewAndCompletion(
       } catch (reviewErr) {
         console.warn(`[u14] 任务 ${taskId} 自动只读审阅跳过:`, reviewErr instanceof Error ? reviewErr.message : String(reviewErr))
       }
+      if (isSessionCancelled(sessionId)) break
     }
 
     const review = buildReviewEvent({

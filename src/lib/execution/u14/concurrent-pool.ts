@@ -62,7 +62,9 @@ import {
 } from './graph-helpers'
 import { processBatchReviewAndCompletion, type WorktreeBatchInfo } from './task-review-stage'
 
-const MAX_DISPATCHES_FACTOR = MAX_CORRECTION_RETRIES + 1
+// Allow enough dispatches for normal retries + 2B cross-task blocked rollbacks
+// (which reset upstream tasks within the same execution round).
+const MAX_DISPATCHES_FACTOR = MAX_CORRECTION_RETRIES + 3
 
 export interface ConcurrentRoundContext {
   sessionId: string
@@ -130,8 +132,8 @@ export async function runEventDrivenExecutionRound(
     sendEvent,
   } = ctx
 
-  const maxDispatches = Math.max(1, getTasks().length * MAX_DISPATCHES_FACTOR)
-  const maxLoopTicks = Math.max(20, getTasks().length * (MAX_DISPATCHES_FACTOR + 3) + 10)
+  const maxDispatches = Math.max(12, getTasks().length * MAX_DISPATCHES_FACTOR)
+  const maxLoopTicks = Math.max(30, getTasks().length * (MAX_DISPATCHES_FACTOR + 4) + 12)
   const tasksDir = getWorkspacePaths(sessionId, workspaceRoot).tasksDir
 
   const inFlight = new Map<string, Promise<SlotSettlement>>()
@@ -199,8 +201,14 @@ export async function runEventDrivenExecutionRound(
         try {
           const retried = await retryPendingWorkspaceCleanups({ sessionId, workspaceRoot })
           for (const cleanedId of retried.cleaned) {
+            // Only clear DB workspacePath for tasks that were genuinely deferred waiting
+            // for cleanup — never wipe an active/completed `slotFreed: true` task's new worktree.
+            if (!cleanupDeferredTaskIds.has(cleanedId)) continue
             cleanupDeferredTaskIds.delete(cleanedId)
-            await prisma.task.updateMany({ where: { id: cleanedId }, data: { workspacePath: null } })
+            await prisma.task.updateMany({
+              where: { id: cleanedId, status: 'pending' },
+              data: { workspacePath: null },
+            })
           }
         } catch {
           // Best-effort sweep
@@ -510,6 +518,16 @@ export async function runEventDrivenExecutionRound(
       }
 
       if (inFlight.size === 0) {
+        if (!stopLaunching && dispatchCount >= maxDispatches) {
+          const remainingPending = getTasks().filter(t => t.status === 'pending').length
+          if (remainingPending > 0) {
+            sendEvent({
+              agentId: 'orchestrator',
+              type: 'error',
+              content: `本轮调度次数达到上限（${maxDispatches} 次），仍有 ${remainingPending} 个待执行任务未派发；请检查是否存在循环回退后重试。`,
+            })
+          }
+        }
         break
       }
 
@@ -573,8 +591,12 @@ export async function runEventDrivenExecutionRound(
           sendEvent,
         })
       } finally {
-        activeTaskIds.delete(settled.taskId)
-        syncActiveBatchMeta(sessionId, workspaceRoot, activeTaskIds)
+        // If session was cancelled mid-review, keep settled.taskId in activeTaskIds so
+        // post-loop resetTasks([...activeTaskIds]) resets interrupted reviewing/in_progress rows.
+        if (!isSessionCancelled(sessionId)) {
+          activeTaskIds.delete(settled.taskId)
+          syncActiveBatchMeta(sessionId, workspaceRoot, activeTaskIds)
+        }
       }
 
       await refreshTasks()
@@ -586,17 +608,17 @@ export async function runEventDrivenExecutionRound(
       }
     }
 
-    // Drain any remaining in-flight slots cleanly (e.g. after cancellation)
+    // Drain any remaining in-flight slots cleanly (e.g. after cancellation or maxLoopTicks)
     if (inFlight.size > 0) {
       await Promise.allSettled(inFlight.values())
       inFlight.clear()
     }
     if (cancelled || isSessionCancelled(sessionId)) {
       cancelled = true
-      if (activeTaskIds.size > 0) {
-        await resetTasks([...activeTaskIds])
-        activeTaskIds.clear()
-      }
+    }
+    if (activeTaskIds.size > 0) {
+      await resetTasks([...activeTaskIds])
+      activeTaskIds.clear()
     }
   } finally {
     clearInterval(leaseTimer)

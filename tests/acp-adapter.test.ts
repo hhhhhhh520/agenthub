@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdtempSync, rmSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 
@@ -576,4 +576,36 @@ describe('AcpAdapter', () => {
       else process.env.AGENTHUB_U14_ISOLATION = prevU14
     }
   })
+
+  it('P0-6: task-level cancelByTaskWorkDir disposes adapter without resurrecting zombie process or recreating deleted workDir', async () => {
+    process.env.FAKE_ACP_NO_RESULT = '1'
+    const chatSessionId = sessionId()
+    const taskDir = join(workDir, 'task-sibling')
+    mkdirSync(taskDir, { recursive: true })
+    const run = connect({ chatSessionId, workDir: taskDir })
+    await run.promise
+
+    const chunks: StreamChunk[] = []
+    const sendErrorPromise = (async () => {
+      for await (const chunk of run.adapter.send({ prompt: 'work', context: '' })) {
+        chunks.push(chunk)
+      }
+      return null
+    })().catch((err: unknown) => err)
+
+    // Wait briefly for prompt to be active (hadSideEffect === false), then kill ONLY this task workDir
+    await new Promise(r => setTimeout(r, 150))
+    const killed = await processRegistry.cancelByTaskWorkDir(chatSessionId, taskDir, { graceMs: 500, forceMs: 2_000 })
+    expect(killed.total).toBe(1)
+    expect(killed.unconfirmed).toEqual([])
+    rmSync(taskDir, { recursive: true, force: true })
+
+    const sendErr = await sendErrorPromise
+    expect(sendErr).toBeInstanceOf(Error)
+    // Ensure no zombie retry fired after 500ms backoff and recreated the deleted workDir
+    await new Promise(r => setTimeout(r, 650))
+    expect(existsSync(taskDir)).toBe(false)
+    expect(chunks.some(c => c.type === 'status' && typeof c.data?.retry === 'number')).toBe(false)
+    await run.adapter.close()
+  }, 15_000)
 })

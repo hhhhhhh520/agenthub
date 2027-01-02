@@ -41,7 +41,20 @@ export function isSessionCancelled(sessionId: string | null | undefined): boolea
 
 export function getSessionCancelSignal(sessionId: string | null | undefined): AbortSignal | undefined {
   if (!sessionId) return undefined
-  return controls.get(sessionId)?.signal
+  let controller = controls.get(sessionId)
+  if (!controller) {
+    controller = new AbortController()
+    controls.set(sessionId, controller)
+  }
+  return controller.signal
+}
+
+/** 仅在会话未处于取消状态时回收空闲 AbortController，避免常驻 Map 泄漏。 */
+export function pruneIdleCancelSignal(sessionId: string): void {
+  const controller = controls.get(sessionId)
+  if (controller && !controller.signal.aborted) {
+    controls.delete(sessionId)
+  }
 }
 
 /** 执行已收敛后清除取消标记，允许用户再次执行。 */

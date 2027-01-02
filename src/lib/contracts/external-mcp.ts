@@ -71,29 +71,60 @@ const BLOCKED_ENV_KEYS_EXACT = new Set([
   'NODE_TLS_REJECT_UNAUTHORIZED',
 ])
 const BLOCKED_ENV_PREFIXES = ['AGENTHUB_', '__NEXT_'] as const
+const PROJECT_BLOCKED_ENV_REFS = new Set([
+  'ANTHROPIC_API_KEY',
+  'OPENAI_API_KEY',
+  'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'OPENROUTER_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SESSION_TOKEN',
+  'NPM_TOKEN',
+  'GH_TOKEN',
+  'GITHUB_TOKEN',
+])
 
 function extractBaseBinary(command: string): string {
   const normalized = command.replace(/\\/g, '/').split('/').pop() || ''
   return normalized.replace(/\.(?:exe|cmd|bat|com)$/i, '').toLowerCase()
 }
 
+function isBlockedEnvReference(key: string, scope: 'global' | 'project'): boolean {
+  if (isBlockedEnvKey(key)) return true
+  if (scope === 'project' && PROJECT_BLOCKED_ENV_REFS.has(key.toUpperCase())) return true
+  return false
+}
+
 function expandTemplate(
   raw: string,
   ctx: { workDir: string; projectDir: string; env: NodeJS.ProcessEnv },
+  scope: 'global' | 'project',
   warnings: string[],
   label: string,
-): string {
-  return raw
+): { value: string; blocked: boolean } {
+  let blocked = false
+  const value = raw
     .replace(/\$\{WORK_DIR\}/g, ctx.workDir)
     .replace(/\$\{PROJECT_DIR\}/g, ctx.projectDir)
     .replace(/\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_m, varName: string) => {
-      const value = ctx.env[varName]
-      if (value === undefined) {
+      if (isBlockedEnvReference(varName, scope)) {
+        blocked = true
+        warnings.push(
+          scope === 'project' && !isBlockedEnvKey(varName)
+            ? `${label}: 项目级 .agenthub/mcp.json 禁止引用宿主敏感凭据 ${varName}，如需使用请迁移至全局 mcp.json`
+            : `${label}: 禁止通过模板引用受保护环境变量 ${varName}，已拒绝加载该服务`,
+        )
+        return ''
+      }
+      const envVal = ctx.env[varName]
+      if (envVal === undefined) {
         warnings.push(`${label}: 引用的宿主环境变量 ${varName} 未设置，已替换为空串`)
         return ''
       }
-      return value
+      return envVal
     })
+  return { value, blocked }
 }
 
 function isBlockedEnvKey(key: string): boolean {
@@ -152,7 +183,9 @@ function validateAndNormalizeEntry(
       warnings.push(`${label}: HTTP MCP 缺少 url，已跳过`)
       return null
     }
-    const expandedUrl = expandTemplate(rawUrl, ctx, warnings, label)
+    const expandedUrlRes = expandTemplate(rawUrl, ctx, scope, warnings, label)
+    if (expandedUrlRes.blocked) return null
+    const expandedUrl = expandedUrlRes.value
     try {
       assertSafeWebhookUrl(expandedUrl)
     } catch (err) {
@@ -167,7 +200,9 @@ function validateAndNormalizeEntry(
           warnings.push(`${label}: 请求头 ${k} 包含控制字符，已跳过`)
           continue
         }
-        headers[k] = expandTemplate(v, ctx, warnings, `${label}.headers.${k}`)
+        const expandedHeader = expandTemplate(v, ctx, scope, warnings, `${label}.headers.${k}`)
+        if (expandedHeader.blocked) return null
+        headers[k] = expandedHeader.value
       }
     }
     return {
@@ -213,7 +248,9 @@ function validateAndNormalizeEntry(
         warnings.push(`${label}: args 包含控制字符，已跳过该服务`)
         return null
       }
-      args.push(expandTemplate(item, ctx, warnings, `${label}.args`))
+      const expandedArg = expandTemplate(item, ctx, scope, warnings, `${label}.args`)
+      if (expandedArg.blocked) return null
+      args.push(expandedArg.value)
     }
   } else if (obj.args !== undefined) {
     warnings.push(`${label}: args 必须为字符串数组，已跳过`)
@@ -232,7 +269,9 @@ function validateAndNormalizeEntry(
         warnings.push(`${label}: 环境变量 ${k} 包含控制字符，已忽略`)
         continue
       }
-      env[k] = expandTemplate(v, ctx, warnings, `${label}.env.${k}`)
+      const expandedEnv = expandTemplate(v, ctx, scope, warnings, `${label}.env.${k}`)
+      if (expandedEnv.blocked) return null
+      env[k] = expandedEnv.value
     }
   }
 

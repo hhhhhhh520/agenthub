@@ -45,6 +45,16 @@ function resolveSessionCancelSignal(sessionId?: string): AbortSignal | undefined
   }
 }
 
+function checkSessionCancelled(sessionId?: string): boolean {
+  if (!sessionId) return false
+  try {
+    const fn = (cancellation as { isSessionCancelled?: (id: string) => boolean }).isSessionCancelled
+    return typeof fn === 'function' ? fn(sessionId) : false
+  } catch {
+    return false
+  }
+}
+
 export interface TaskProofDeliverableResult {
   path: string
   kind: 'file' | 'test' | 'command-result'
@@ -592,7 +602,7 @@ export async function verifyTaskProof(input: VerifyTaskProofInput): Promise<Task
   const commands: TaskProofCommandResult[] = []
   if (diffState !== 'audit_unavailable') {
     for (const cmd of commandsToRun) {
-      if (effectiveCancelSignal?.aborted) {
+      if (effectiveCancelSignal?.aborted || checkSessionCancelled(input.sessionId)) {
         failureReasons.push('会话已取消，中止验收命令')
         break
       }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { clearSessionCancel, requestSessionCancel } from '@/lib/cancellation'
 
 /**
  * Stage 2 (P1-3): Event-driven U14 concurrency pool regression tests.
@@ -25,6 +26,7 @@ const state = vi.hoisted(() => ({
     failedTaskReasons: Record<string, string>
   }>),
   skipInitialWriteFor: new Set<string>(),
+  cancelOnReviewingFor: new Set<string>(),
 }))
 
 function makeTask(
@@ -68,6 +70,9 @@ vi.mock('@/lib/db', () => {
           return { count: 0 }
         }
         Object.assign(row, data)
+        if (data.status === 'reviewing' && state.cancelOnReviewingFor.has(String(where.id))) {
+          requestSessionCancel('s-pool')
+        }
         return { count: 1 }
       },
       update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
@@ -273,5 +278,24 @@ describe('U14 event-driven concurrent pool (P1-3)', () => {
     expect(state.rows.get('t-boom')?.status).toBe('failed')
     expect(state.rows.get('t-ok')?.status).toBe('completed')
     expect(state.transitionCalls).not.toContain('done')
+  })
+
+  it('P0-5: cancelling while a settled task is in reviewing resets it to pending instead of bricking it', async () => {
+    state.rows.set('t-rev', makeTask('t-rev', 'cancelled mid-review', ['t-rev.md']))
+    state.cancelOnReviewingFor.add('t-rev')
+
+    state.executeImpl = async (tasks) => {
+      const t = tasks[0]
+      return { results: new Map([[t.id, { result: 'done', sessionId: 'c-rev' }]]), preloadedIds: [], failedTaskIds: [], failedTaskReasons: {} }
+    }
+
+    try {
+      await handleExecutionU14('go', 's-pool', agents, vi.fn())
+      expect(state.rows.get('t-rev')?.status).toBe('pending')
+      expect(state.rows.get('t-rev')?.workspacePath).toBeNull()
+    } finally {
+      state.cancelOnReviewingFor.clear()
+      clearSessionCancel('s-pool')
+    }
   })
 })

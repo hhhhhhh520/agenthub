@@ -482,7 +482,7 @@ export async function executeTaskBatch(
 }
 
 export async function executeSingleAgent(
-  agent: { name: string; systemPrompt: string; platform: string; model?: string; baseUrl?: string; apiKey?: string; sessionId?: string; workDir?: string; permissionMode?: string; id?: string; tools?: string; rawSystemPrompt?: boolean; timeoutMs?: number },
+  agent: { name: string; systemPrompt: string; platform: string; model?: string; baseUrl?: string; apiKey?: string; sessionId?: string; workDir?: string; permissionMode?: string; id?: string; tools?: string; rawSystemPrompt?: boolean; timeoutMs?: number; disableMcp?: boolean },
   prompt: string,
   context: string,
   onChunk: (agentId: string, chunk: StreamChunk) => void,
@@ -505,7 +505,7 @@ export async function executeSingleAgent(
 
   try {
     const adapter = createAdapter({ platform })
-    const mcpServers = chatSessionId
+    const mcpServers = chatSessionId && !agent.disableMcp
       ? buildMCPConfig(chatSessionId, agent.name, projectDir || agent.workDir || '', {
           projectDir: projectDir || agent.workDir || undefined,
         })
